@@ -1,11 +1,15 @@
 //! Made-up people for trying the app with a big tree (plan 1.2: "10 000 people scroll
-//! smoothly"). The UI offers this only in development builds.
+//! smoothly"), with births, deaths and places. The UI offers this only in development
+//! builds.
 
 use super::TreeFile;
+use super::dates::{Calendar, DateKind, DatePart, DateValue};
+use super::events::{EventData, EventKind, PlaceRef};
 use super::history::{Action, ChangeLabel};
 use super::people::{
     LivingStatus, NameFields, OtherName, OtherNameKind, PersonData, Sex, insert_person,
 };
+use super::places::resolve_place;
 use crate::error::{AppError, AppResult, ErrorCode};
 
 /// The most people one call may add.
@@ -95,6 +99,28 @@ const SURNAMES: &[&str] = &[
     "Бакалов",
 ];
 
+/// Where the made-up people are born and die (created on first use, then reused).
+const PLACES: &[&str] = &[
+    "с. Баня, обл. Пловдив, България",
+    "гр. Карлово, обл. Пловдив, България",
+    "гр. Пловдив, обл. Пловдив, България",
+    "с. Брестник, обл. Пловдив, България",
+    "гр. Банско, обл. Благоевград, България",
+    "с. Добърско, обл. Благоевград, България",
+    "гр. Разлог, обл. Благоевград, България",
+    "гр. София, обл. София, България",
+    "с. Чепинци, обл. София, България",
+    "гр. Габрово, обл. Габрово, България",
+    "с. Боженци, обл. Габрово, България",
+    "гр. Велико Търново, обл. Велико Търново, България",
+    "с. Арбанаси, обл. Велико Търново, България",
+    "гр. Солун, Гърция",
+    "гр. Одрин, Турция",
+];
+
+/// The last year a made-up person can die in.
+const LAST_YEAR: i32 = 2025;
+
 /// A small, fixed pseudo-random generator (xorshift), so the app needs no extra crate.
 struct Rng(u64);
 
@@ -123,7 +149,87 @@ fn feminine(surname: &str) -> String {
     format!("{surname}а")
 }
 
-fn sample_person(rng: &mut Rng) -> PersonData {
+/// A date in `year`: mostly exact, sometimes only the year, "about" or month and year.
+/// Some dates before 1916 are old style.
+fn sample_date(rng: &mut Rng, year: i32) -> DateValue {
+    let month = Some(1 + rng.below(12) as u8);
+    let day = Some(1 + rng.below(28) as u8);
+    let roll = rng.below(100);
+    let (kind, start) = match roll {
+        0..55 => (DateKind::Plain, DatePart { year, month, day }),
+        55..80 => (
+            DateKind::Plain,
+            DatePart {
+                year,
+                month: None,
+                day: None,
+            },
+        ),
+        80..90 => (
+            DateKind::About,
+            DatePart {
+                year,
+                month: None,
+                day: None,
+            },
+        ),
+        _ => (
+            DateKind::Plain,
+            DatePart {
+                year,
+                month,
+                day: None,
+            },
+        ),
+    };
+    let calendar = if year < 1916 && start.month.is_some() && rng.chance(30) {
+        Calendar::Julian
+    } else {
+        Calendar::Gregorian
+    };
+    DateValue {
+        kind,
+        calendar,
+        start: Some(start),
+        end: None,
+        text: String::new(),
+    }
+}
+
+fn sample_event(
+    rng: &mut Rng,
+    kind: EventKind,
+    year: i32,
+    places: &[i64],
+    place_percent: usize,
+) -> EventData {
+    EventData {
+        id: None,
+        kind,
+        custom_kind: String::new(),
+        date: rng.chance(95).then(|| sample_date(rng, year)),
+        place: rng
+            .chance(place_percent)
+            .then(|| PlaceRef::Id(*rng.pick(places))),
+        description: String::new(),
+    }
+}
+
+/// Births for most people, deaths for most of those born before 1945.
+fn sample_events(rng: &mut Rng, places: &[i64]) -> Vec<EventData> {
+    let born = 1820 + rng.below(196) as i32;
+    let mut events = Vec::new();
+    if rng.chance(90) {
+        events.push(sample_event(rng, EventKind::Birth, born, places, 75));
+    }
+    if (born < 1945 && rng.chance(85)) || rng.chance(5) {
+        let died = (born + 1 + rng.below(95) as i32).min(LAST_YEAR);
+        events.push(sample_event(rng, EventKind::Death, died, places, 50));
+    }
+    events
+}
+
+fn sample_person(rng: &mut Rng, places: &[i64]) -> PersonData {
     let female = rng.chance(50);
     let (_, father_root, _) = *rng.pick(MALE_NAMES);
     let surname = *rng.pick(SURNAMES);
@@ -160,6 +266,7 @@ fn sample_person(rng: &mut Rng) -> PersonData {
                 surname: birth_surname.clone(),
                 ..NameFields::default()
             },
+            date: None,
         });
     }
     if rng.chance(10) {
@@ -170,16 +277,14 @@ fn sample_person(rng: &mut Rng) -> PersonData {
                 given: latin_given.into(),
                 ..NameFields::default()
             },
+            date: None,
         });
     }
 
     PersonData {
         sex,
-        living: if rng.chance(60) {
-            LivingStatus::Deceased
-        } else {
-            LivingStatus::Auto
-        },
+        // Worked out from the events.
+        living: LivingStatus::Auto,
         name: NameFields {
             given: given.into(),
             patronymic,
@@ -188,6 +293,7 @@ fn sample_person(rng: &mut Rng) -> PersonData {
             ..NameFields::default()
         },
         other_names,
+        events: sample_events(rng, places),
     }
 }
 
@@ -205,8 +311,12 @@ impl TreeFile {
         // xorshift must not start at zero.
         let mut rng = Rng(seed | 1);
         self.edit(label, |edit| {
+            let places = PLACES
+                .iter()
+                .map(|path| resolve_place(edit, path))
+                .collect::<AppResult<Vec<_>>>()?;
             for _ in 0..count {
-                insert_person(edit, &sample_person(&mut rng), now)?;
+                insert_person(edit, &sample_person(&mut rng, &places), now)?;
             }
             Ok(())
         })
@@ -234,6 +344,17 @@ mod tests {
         assert!(people.iter().all(|p| !p.name.given.is_empty()));
         assert!(people.iter().any(|p| p.sex == Sex::Female));
         assert!(people.iter().any(|p| !p.other_names.is_empty()));
+        let born_somewhere = people
+            .iter()
+            .filter(|p| {
+                p.birth
+                    .as_ref()
+                    .is_some_and(|b| b.place.ends_with("България"))
+            })
+            .count();
+        assert!(born_somewhere > 5_000, "{born_somewhere}");
+        assert!(people.iter().any(|p| p.deceased) && people.iter().any(|p| !p.deceased));
+        assert_eq!(tree.list_places().unwrap().len(), 23);
 
         assert_eq!(
             tree.history_state().undo,
@@ -264,11 +385,32 @@ mod tests {
     fn female_names_get_feminine_surnames() {
         let mut rng = Rng(7);
         for _ in 0..200 {
-            let person = sample_person(&mut rng);
+            let person = sample_person(&mut rng, &[1]);
             if person.sex == Sex::Female {
                 assert!(person.name.surname.ends_with('а'), "{:?}", person.name);
                 assert!(person.name.patronymic.ends_with('а'), "{:?}", person.name);
             }
         }
+    }
+
+    #[test]
+    fn made_up_dates_are_valid_and_reuse_the_places() {
+        let mut rng = Rng(11);
+        for _ in 0..2_000 {
+            for event in sample_events(&mut rng, &[1, 2]) {
+                if let Some(date) = event.date {
+                    assert!(date.clone().cleaned().is_ok(), "{date:?}");
+                }
+            }
+        }
+
+        let (_dir, mut tree) = new_tree();
+        tree.add_sample_people(10, 1).unwrap();
+        tree.add_sample_people(10, 2).unwrap();
+        assert_eq!(
+            tree.list_places().unwrap().len(),
+            23,
+            "the second call reuses them"
+        );
     }
 }

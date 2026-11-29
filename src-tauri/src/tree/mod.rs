@@ -3,8 +3,47 @@
 //! While a tree is open its file stays locked (`locking_mode = EXCLUSIVE`), so a second
 //! window or program cannot open and change it at the same time.
 
+/// An enum stored as text. The same text is used in the database and in JSON.
+/// Defined before the modules below so that all of them can use it.
+macro_rules! text_enum {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, ::serde::Serialize, ::serde::Deserialize)]
+        pub enum $name {
+            $(#[serde(rename = $text)] $variant),+
+        }
+
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text),+
+                }
+            }
+
+            pub fn parse(text: &str) -> $crate::error::AppResult<Self> {
+                match text {
+                    $($text => Ok(Self::$variant),)+
+                    other => Err($crate::error::AppError::new(
+                        $crate::error::ErrorCode::Database,
+                        format!("unknown {} {other:?}", stringify!($name)),
+                    )),
+                }
+            }
+        }
+
+        impl From<$name> for ::rusqlite::types::Value {
+            fn from(value: $name) -> ::rusqlite::types::Value {
+                ::rusqlite::types::Value::Text(value.as_str().to_string())
+            }
+        }
+    };
+}
+
+pub mod dates;
+pub mod events;
 pub mod history;
 pub mod people;
+pub mod places;
 pub mod sample;
 pub mod schema;
 
@@ -183,6 +222,18 @@ pub fn tree_name(path: &Path) -> String {
     path.file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// Trims a text field and checks that it has at most `max` characters.
+pub(crate) fn trimmed_text(text: &str, max: usize, what: &str) -> AppResult<String> {
+    let trimmed = text.trim();
+    if trimmed.chars().count() > max {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            format!("the {what} is longer than {max} characters"),
+        ));
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Milliseconds since the Unix epoch.

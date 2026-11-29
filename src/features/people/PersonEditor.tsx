@@ -32,7 +32,14 @@ import {
   type OtherNameKind,
   type PersonData,
 } from "../../api/people";
+import { placesApi } from "../../api/places";
+import { DateInput } from "../dates/DateInput";
+import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
+import type { PlaceIndex } from "../places/placeIndex";
+import { usePlaceIndex } from "../places/usePlaceIndex";
 import { useOpenTree } from "../trees/treeContext";
+import { eventFromRow, eventToRow, type EventRow } from "./eventRows";
+import { EventsEditor } from "./EventsEditor";
 import { formatName, useNameFormat } from "./names";
 
 interface PersonEditorProps {
@@ -42,7 +49,7 @@ interface PersonEditorProps {
   onClose: () => void;
 }
 
-/** The form for adding and editing a person: sex, living or deceased, and all names. */
+/** The form for adding and editing a person: sex, living or deceased, names and events. */
 export function PersonEditor({ opened, personId, onClose }: PersonEditorProps) {
   const { t } = useTranslation();
   return (
@@ -58,35 +65,63 @@ export function PersonEditor({ opened, personId, onClose }: PersonEditorProps) {
   );
 }
 
-/** A form row for an additional name; `key` keeps React rows stable before saving. */
+/**
+ * A form row for an additional name; `key` keeps React rows stable before saving.
+ * The period is kept as typed and read when saving.
+ */
 interface OtherNameRow {
   key: number;
   value: OtherName;
+  dateText: string;
 }
 
 interface FormState {
   data: PersonData;
   others: OtherNameRow[];
+  events: EventRow[];
 }
 
 function newPerson(): PersonData {
-  return { sex: "unknown", living: "auto", name: emptyName(), otherNames: [] };
+  return { sex: "unknown", living: "auto", name: emptyName(), otherNames: [], events: [] };
 }
 
 function EditorBody({ personId, onClose }: { personId: number | null; onClose: () => void }) {
   const { t } = useTranslation();
   const { changed } = useOpenTree();
   const nameFormat = useNameFormat();
+  const formatDate = useFormatDate();
+  const { index: places } = usePlaceIndex();
+  const [customKinds, setCustomKinds] = useState<string[]>([]);
   const nextKey = useRef(0);
-  const toRows = (names: OtherName[]) => names.map((value) => ({ key: nextKey.current++, value }));
+  const newKey = () => nextKey.current++;
+  const toRows = (names: OtherName[]) =>
+    names.map((value) => ({
+      key: newKey(),
+      value,
+      dateText: dateToText(value.date, formatDate),
+    }));
 
   const [form, setForm] = useState<FormState | null>(() =>
-    personId === null ? { data: newPerson(), others: [] } : null,
+    personId === null ? { data: newPerson(), others: [], events: [] } : null,
   );
   const [savedName, setSavedName] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    placesApi
+      .customEventKinds()
+      .then((kinds) => {
+        if (!cancelled) setCustomKinds(kinds);
+      })
+      // Only suggestions; the form works without them.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (personId === null) return;
@@ -95,8 +130,12 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
       .get(personId)
       .then((person) => {
         if (cancelled) return;
-        const { sex, living, name, otherNames } = person;
-        setForm({ data: { sex, living, name, otherNames }, others: toRows(otherNames) });
+        const { sex, living, name, otherNames, events } = person;
+        setForm({
+          data: { sex, living, name, otherNames, events },
+          others: toRows(otherNames),
+          events: events.map((event) => eventToRow(event, newKey(), formatDate)),
+        });
         setSavedName(formatName(name, nameFormat));
       })
       .catch((err: unknown) => {
@@ -105,7 +144,7 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
     return () => {
       cancelled = true;
     };
-    // Load once per opened person; the name format does not matter here.
+    // Load once per opened person; the name and date formats do not matter here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personId]);
 
@@ -148,7 +187,11 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    const data = { ...form.data, otherNames: form.others.map((row) => row.value) };
+    const data: PersonData = {
+      ...form.data,
+      otherNames: form.others.map((row) => ({ ...row.value, date: textToDate(row.dateText) })),
+      events: form.events.map(eventFromRow),
+    };
     void run(async () => {
       if (personId === null) changed((await peopleApi.create(data)).history);
       else changed(await peopleApi.update(personId, data));
@@ -235,24 +278,44 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
           {form.others.map((row) => (
             <Paper key={row.key} withBorder p="sm">
               <Stack gap="xs">
-                <Group justify="space-between" wrap="nowrap">
-                  <Select
-                    label={t("person.otherNameKind")}
-                    value={row.value.kind}
-                    onChange={(value) =>
-                      value && updateOther(row.key, { kind: value as OtherNameKind })
-                    }
-                    data={OTHER_NAME_KINDS.map((kind) => ({
-                      value: kind,
-                      label: t(`person.kinds.${kind}`),
-                    }))}
-                    allowDeselect={false}
-                    w={260}
-                  />
+                <Group justify="space-between" align="flex-start" wrap="nowrap">
+                  <Group align="flex-start" wrap="nowrap" gap="sm" style={{ flex: 1 }}>
+                    <Select
+                      label={t("person.otherNameKind")}
+                      value={row.value.kind}
+                      onChange={(value) =>
+                        value && updateOther(row.key, { kind: value as OtherNameKind })
+                      }
+                      data={OTHER_NAME_KINDS.map((kind) => ({
+                        value: kind,
+                        label: t(`person.kinds.${kind}`),
+                      }))}
+                      allowDeselect={false}
+                      w={220}
+                    />
+                    <DateInput
+                      label={t("person.period")}
+                      placeholder={t("person.periodPlaceholder")}
+                      value={row.dateText}
+                      onChange={(dateText) =>
+                        setForm(
+                          (current) =>
+                            current && {
+                              ...current,
+                              others: current.others.map((other) =>
+                                other.key === row.key ? { ...other, dateText } : other,
+                              ),
+                            },
+                        )
+                      }
+                      style={{ flex: 1 }}
+                    />
+                  </Group>
                   <Tooltip label={t("person.removeOtherName")}>
                     <ActionIcon
                       variant="subtle"
                       color="red"
+                      mt={26}
                       aria-label={t("person.removeOtherName")}
                       onClick={() =>
                         setForm(
@@ -286,7 +349,7 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
                       ...current,
                       others: [
                         ...current.others,
-                        ...toRows([{ id: null, kind: "birth", name: emptyName() }]),
+                        ...toRows([{ id: null, kind: "birth", name: emptyName(), date: null }]),
                       ],
                     },
                 )
@@ -296,6 +359,14 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
             </Button>
           </Group>
         </Stack>
+
+        <EventsSection
+          rows={form.events}
+          onChange={(events) => setForm((current) => current && { ...current, events })}
+          places={places}
+          customKinds={customKinds}
+          newKey={newKey}
+        />
 
         {error !== null && (
           <Alert color="red" role="alert">
@@ -368,5 +439,38 @@ function NameInputs({
         {input("suffix", { placeholder: t("person.placeholders.suffix") })}
       </SimpleGrid>
     </SimpleGrid>
+  );
+}
+
+/** The events of the person; waits for the places, which the place fields need. */
+function EventsSection({
+  rows,
+  onChange,
+  places,
+  customKinds,
+  newKey,
+}: {
+  rows: EventRow[];
+  onChange: (rows: EventRow[]) => void;
+  places: PlaceIndex | null;
+  customKinds: string[];
+  newKey: () => number;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Stack gap="xs">
+      <Title order={5}>{t("events.title")}</Title>
+      {places ? (
+        <EventsEditor
+          rows={rows}
+          onChange={onChange}
+          places={places}
+          customKinds={customKinds}
+          newKey={newKey}
+        />
+      ) : (
+        <Loader size="sm" />
+      )}
+    </Stack>
   );
 }

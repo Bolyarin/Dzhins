@@ -1,11 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** What a step of the history did (see `Action` in `src-tauri/src/tree/history.rs`). */
-export type HistoryAction = "addPerson" | "editPerson" | "deletePerson" | "addSamplePeople";
+export type HistoryAction =
+  | "addPerson"
+  | "editPerson"
+  | "deletePerson"
+  | "addPlace"
+  | "editPlace"
+  | "deletePlace"
+  | "addSamplePeople";
 
 export interface ChangeLabel {
   action: HistoryAction;
-  /** Usually the name of the person; may be empty. */
+  /** Usually the name of the person or the place; may be empty. */
   subject: string;
 }
 

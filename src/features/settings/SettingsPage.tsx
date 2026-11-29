@@ -9,7 +9,12 @@ import {
 } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { LANGUAGES, currentLanguage, isLanguage, setLanguage } from "../../i18n";
+import { DATE_STYLES, formatDate, type DateStyle } from "../../lib/dates";
+import { dateStyleSetting, useDateStyle } from "../dates/dateFormat";
 import { NAME_FORMATS, nameFormatSetting, useNameFormat, type NameFormat } from "../people/names";
+
+/** The date shown as an example of each date format. */
+const EXAMPLE_DATE = { kind: "plain", start: { year: 1890, month: 3, day: 5 } } as const;
 
 const COLOR_SCHEMES: readonly MantineColorScheme[] = ["auto", "light", "dark"];
 
@@ -21,6 +26,8 @@ export function SettingsPage() {
   const { t } = useTranslation();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const nameFormat = useNameFormat();
+  const dateStyle = useDateStyle();
+  const language = currentLanguage();
 
   const themeLabels: Record<MantineColorScheme, string> = {
     auto: t("settings.themeAuto"),
@@ -76,6 +83,21 @@ export function SettingsPage() {
               data={NAME_FORMATS.map((format) => ({
                 value: format,
                 label: t(`settings.nameFormats.${format}`),
+              }))}
+            />
+          </Stack>
+
+          <Stack gap={6}>
+            <Text fw={500} id="settings-date-format">
+              {t("settings.dateFormat")}
+            </Text>
+            <SegmentedControl
+              aria-labelledby="settings-date-format"
+              value={dateStyle}
+              onChange={(value) => dateStyleSetting.set(value as DateStyle)}
+              data={DATE_STYLES.map((style) => ({
+                value: style,
+                label: formatDate(EXAMPLE_DATE, { language, style }),
               }))}
             />
           </Stack>

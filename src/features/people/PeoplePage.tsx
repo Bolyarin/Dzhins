@@ -23,6 +23,7 @@ import type { SortingState } from "@tanstack/react-table";
 import { errorMessage } from "../../api/errors";
 import { peopleApi, type PersonSummary } from "../../api/people";
 import { matchesKeys, queryKeys } from "../../lib/search";
+import { useFormatDate } from "../dates/dateFormat";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
 import { useNameFormat } from "./names";
@@ -35,6 +36,7 @@ export function PeoplePage() {
   const { t } = useTranslation();
   const { tree, ready, revision } = useOpenTree();
   const nameFormat = useNameFormat();
+  const formatDate = useFormatDate();
   const columns = useStoredValue(peopleColumnsSetting);
 
   const [people, setPeople] = useState<PersonSummary[] | null>(null);
@@ -65,8 +67,8 @@ export function PeoplePage() {
   }, [path, revision]);
 
   const rows = useMemo(
-    () => (people ?? []).map((person) => toRow(person, nameFormat)),
-    [people, nameFormat],
+    () => (people ?? []).map((person) => toRow(person, nameFormat, formatDate)),
+    [people, nameFormat, formatDate],
   );
   const shown = useMemo(() => {
     const keys = queryKeys(deferredQuery);

@@ -1,7 +1,8 @@
 //! Dzhins (Джинс) — family tree desktop app.
 //!
-//! The Rust side owns the tree files (SQLite) with the people in them, undo/redo, the list
-//! of trees on the start screen and, in later steps, media, GEDCOM import/export and backups.
+//! The Rust side owns the tree files (SQLite) with the people, events and places in them,
+//! undo/redo, the list of trees on the start screen and, in later steps, media, GEDCOM
+//! import/export and backups.
 
 mod commands;
 mod error;
@@ -49,6 +50,12 @@ pub fn run() {
             commands::people::update_person,
             commands::people::delete_person,
             commands::people::add_sample_people,
+            commands::places::list_places,
+            commands::places::get_place,
+            commands::places::create_place,
+            commands::places::update_place,
+            commands::places::delete_place,
+            commands::places::custom_event_kinds,
             commands::people::history_state,
             commands::people::undo,
             commands::people::redo,

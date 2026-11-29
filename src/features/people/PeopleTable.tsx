@@ -44,6 +44,15 @@ const byText = {
   sortUndefined: "last" as const,
 };
 
+/** Date columns sort by the day the date means (spec 5.4); no date or free text last. */
+const byDay = {
+  sortFn: (a: { getValue: (id: string) => unknown }, b: typeof a, id: string) =>
+    Number(a.getValue(id)) - Number(b.getValue(id)),
+  sortUndefined: "last" as const,
+  // Numbers would start with the newest; dates read better oldest first.
+  sortDescFirst: false,
+};
+
 /** Column widths: a base width in pixels and how much of the spare room it takes. */
 const LAYOUT: Record<string, { basis: number; grow: number }> = {
   name: { basis: 260, grow: 3 },
@@ -51,6 +60,10 @@ const LAYOUT: Record<string, { basis: number; grow: number }> = {
   status: { basis: 120, grow: 0 },
   prefix: { basis: 100, grow: 0 },
   otherNames: { basis: 220, grow: 2 },
+  birthDate: { basis: 180, grow: 0 },
+  deathDate: { basis: 180, grow: 0 },
+  birthPlace: { basis: 200, grow: 2 },
+  deathPlace: { basis: 200, grow: 2 },
   updatedAt: { basis: 170, grow: 0 },
 };
 const DEFAULT_LAYOUT = { basis: 150, grow: 1 };
@@ -118,6 +131,30 @@ function buildColumns(t: TFunction, language: string) {
     helper.accessor((row) => row.otherNames || undefined, {
       id: "otherNames",
       header: t("people.columns.otherNames"),
+      cell: (info) => info.getValue() ?? "",
+      ...byText,
+    }),
+    helper.accessor((row) => row.person.birth?.sortDay ?? undefined, {
+      id: "birthDate",
+      header: t("people.columns.birthDate"),
+      cell: (info) => info.row.original.birthDate,
+      ...byDay,
+    }),
+    helper.accessor((row) => row.person.birth?.place || undefined, {
+      id: "birthPlace",
+      header: t("people.columns.birthPlace"),
+      cell: (info) => info.getValue() ?? "",
+      ...byText,
+    }),
+    helper.accessor((row) => row.person.death?.sortDay ?? undefined, {
+      id: "deathDate",
+      header: t("people.columns.deathDate"),
+      cell: (info) => info.row.original.deathDate,
+      ...byDay,
+    }),
+    helper.accessor((row) => row.person.death?.place || undefined, {
+      id: "deathPlace",
+      header: t("people.columns.deathPlace"),
       cell: (info) => info.getValue() ?? "",
       ...byText,
     }),

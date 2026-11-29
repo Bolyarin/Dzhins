@@ -26,6 +26,11 @@ class ResizeObserverStub {
   disconnect() {}
 }
 window.ResizeObserver = ResizeObserverStub;
+// Mantine's autosizing Textarea listens for web fonts loading.
+Object.defineProperty(document, "fonts", {
+  configurable: true,
+  value: { addEventListener: () => {}, removeEventListener: () => {} },
+});
 window.HTMLElement.prototype.scrollIntoView = () => {};
 
 // jsdom has no layout, so every element is 0×0 and a virtual list would show no rows.

@@ -1,9 +1,12 @@
-//! People and their names (spec 5.1 and 5.2).
+//! People, their names and events (spec 5.1–5.3).
 //!
 //! Every person has one main name and any number of other names (birth, married, …).
 //! All changes go through the undo history (`history.rs`).
 
+use super::dates::{self, DateValue, date_from_column, date_values};
+use super::events::{EventData, EventKind, person_events, save_person_events};
 use super::history::{Action, ChangeLabel, Edit};
+use super::places::place_titles;
 use super::{TreeFile, now_millis};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
@@ -13,41 +16,6 @@ use std::collections::HashMap;
 
 /// Longest value of a name field, in characters.
 pub const MAX_FIELD_CHARS: usize = 200;
-
-/// An enum stored as text. The same text is used in the database and in JSON.
-macro_rules! text_enum {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-        pub enum $name {
-            $(#[serde(rename = $text)] $variant),+
-        }
-
-        impl $name {
-            pub fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $text),+
-                }
-            }
-
-            pub fn parse(text: &str) -> AppResult<Self> {
-                match text {
-                    $($text => Ok(Self::$variant),)+
-                    other => Err(AppError::new(
-                        ErrorCode::Database,
-                        format!("unknown {} {other:?}", stringify!($name)),
-                    )),
-                }
-            }
-        }
-
-        impl From<$name> for Value {
-            fn from(value: $name) -> Value {
-                Value::Text(value.as_str().to_string())
-            }
-        }
-    };
-}
 
 text_enum!(Sex {
     Male = "male",
@@ -78,7 +46,7 @@ text_enum!(
     }
 );
 
-const MAIN_KIND: &str = "main";
+pub(super) const MAIN_KIND: &str = "main";
 
 /// The parts of a name. Any of them may be empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +61,7 @@ pub struct NameFields {
     pub suffix: String,
 }
 
-const NAME_COLUMNS: [&str; 7] = [
+pub(super) const NAME_COLUMNS: [&str; 7] = [
     "prefix",
     "given",
     "patronymic",
@@ -166,7 +134,7 @@ impl NameFields {
     }
 
     /// Reads the seven name columns starting at column `first`.
-    fn from_row(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Self> {
+    pub(super) fn from_row(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Self> {
         let mut name = Self::default();
         for (offset, part) in name.parts_mut().into_iter().enumerate() {
             *part = row.get(first + offset)?;
@@ -183,6 +151,9 @@ pub struct OtherName {
     pub id: Option<i64>,
     pub kind: OtherNameKind,
     pub name: NameFields,
+    /// When the name was used, e.g. "от 1912".
+    #[serde(default)]
+    pub date: Option<DateValue>,
 }
 
 /// Everything about a person that the edit form changes.
@@ -194,21 +165,35 @@ pub struct PersonData {
     pub name: NameFields,
     #[serde(default)]
     pub other_names: Vec<OtherName>,
+    #[serde(default)]
+    pub events: Vec<EventData>,
 }
 
 impl PersonData {
-    /// Trims the names, checks their length and drops additional names that are empty.
+    /// Trims the names and texts, checks their length and the dates, and drops
+    /// additional names that are empty.
     fn cleaned(self) -> AppResult<Self> {
         let mut other_names = Vec::with_capacity(self.other_names.len());
         for other in self.other_names {
             let name = other.name.cleaned()?;
             if !name.is_empty() {
-                other_names.push(OtherName { name, ..other });
+                let date = other.date.map(DateValue::cleaned).transpose()?.flatten();
+                other_names.push(OtherName {
+                    name,
+                    date,
+                    ..other
+                });
             }
         }
+        let events = self
+            .events
+            .into_iter()
+            .map(EventData::cleaned)
+            .collect::<AppResult<_>>()?;
         Ok(Self {
             name: self.name.cleaned()?,
             other_names,
+            events,
             ..self
         })
     }
@@ -224,6 +209,16 @@ pub struct Person {
     pub updated_at: i64,
 }
 
+/// The date and place of a birth or a death, for the people list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventSummary {
+    pub date: Option<DateValue>,
+    pub sort_day: Option<i64>,
+    /// The full name of the place ("Баня, Пловдив, България"); "" without a place.
+    pub place: String,
+}
+
 /// A row of the people list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -233,16 +228,88 @@ pub struct PersonSummary {
     pub deceased: bool,
     pub name: NameFields,
     pub other_names: Vec<NameFields>,
+    /// The first birth and the first death (by date), if there are any.
+    pub birth: Option<EventSummary>,
+    pub death: Option<EventSummary>,
     pub updated_at: i64,
 }
 
-/// Whether a person counts as deceased (spec 5.1). Events join in with step 1.3.
-fn is_deceased(living: LivingStatus) -> bool {
-    living == LivingStatus::Deceased
+/// What the birth and death events of a person tell (see `list_people`).
+#[derive(Default)]
+struct LifeEvents {
+    birth: Option<EventSummary>,
+    death: Option<EventSummary>,
+    /// There is a death or a burial.
+    died: bool,
+    /// The earliest dated birth or baptism.
+    born_on: Option<i64>,
+}
+
+/// Whether a person counts as deceased (spec 5.1): set by hand, or a death or burial,
+/// or born (or baptised) more than 110 years ago.
+fn is_deceased(living: LivingStatus, life: &LifeEvents, cutoff: i64) -> bool {
+    match living {
+        LivingStatus::Living => false,
+        LivingStatus::Deceased => true,
+        LivingStatus::Auto => life.died || life.born_on.is_some_and(|day| day < cutoff),
+    }
+}
+
+/// The birth, baptism, death and burial events of everybody, read once for the list.
+fn life_events(conn: &Connection) -> AppResult<HashMap<i64, LifeEvents>> {
+    let titles = place_titles(conn)?;
+    let mut stmt = conn.prepare(
+        "SELECT person_id, kind, date, date_sort, place_id FROM event
+         WHERE person_id IS NOT NULL AND kind IN ('birth', 'baptism', 'death', 'burial')
+         ORDER BY person_id, date_sort IS NULL, date_sort, id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<i64>>(3)?,
+            row.get::<_, Option<i64>>(4)?,
+        ))
+    })?;
+    let mut people: HashMap<i64, LifeEvents> = HashMap::new();
+    for row in rows {
+        let (person_id, kind, date, sort_day, place_id) = row?;
+        let life = people.entry(person_id).or_default();
+        let kind = EventKind::parse(&kind)?;
+        let summary = |date| -> AppResult<EventSummary> {
+            Ok(EventSummary {
+                date: date_from_column(date)?,
+                sort_day,
+                place: place_id
+                    .and_then(|id| titles.get(&id).cloned())
+                    .unwrap_or_default(),
+            })
+        };
+        match kind {
+            EventKind::Birth | EventKind::Baptism => {
+                if life.born_on.is_none() {
+                    life.born_on = sort_day;
+                }
+                if kind == EventKind::Birth && life.birth.is_none() {
+                    life.birth = Some(summary(date)?);
+                }
+            }
+            _ => {
+                life.died = true;
+                if kind == EventKind::Death && life.death.is_none() {
+                    life.death = Some(summary(date)?);
+                }
+            }
+        }
+    }
+    Ok(people)
 }
 
 impl TreeFile {
     pub fn list_people(&self) -> AppResult<Vec<PersonSummary>> {
+        let mut life_events = life_events(&self.conn)?;
+        let cutoff = dates::lifespan_cutoff(dates::today());
         let mut other_names: HashMap<i64, Vec<NameFields>> = HashMap::new();
         let mut stmt = self.conn.prepare(&format!(
             "SELECT person_id, {} FROM person_name WHERE kind <> '{MAIN_KIND}' ORDER BY person_id, id",
@@ -279,12 +346,15 @@ impl TreeFile {
         let mut people = Vec::new();
         for row in rows {
             let (id, sex, living, updated_at, name) = row?;
+            let life = life_events.remove(&id).unwrap_or_default();
             people.push(PersonSummary {
                 id,
                 sex: Sex::parse(&sex)?,
-                deceased: is_deceased(LivingStatus::parse(&living)?),
+                deceased: is_deceased(LivingStatus::parse(&living)?, &life, cutoff),
                 name,
                 other_names: other_names.remove(&id).unwrap_or_default(),
+                birth: life.birth,
+                death: life.death,
                 updated_at,
             });
         }
@@ -311,18 +381,19 @@ impl TreeFile {
         let mut name = NameFields::default();
         let mut other_names = Vec::new();
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, kind, {} FROM person_name WHERE person_id = ?1 ORDER BY id",
+            "SELECT id, kind, date, {} FROM person_name WHERE person_id = ?1 ORDER BY id",
             NAME_COLUMNS.join(", ")
         ))?;
         let rows = stmt.query_map([id], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
-                NameFields::from_row(row, 2)?,
+                row.get::<_, Option<String>>(2)?,
+                NameFields::from_row(row, 3)?,
             ))
         })?;
         for row in rows {
-            let (name_id, kind, fields) = row?;
+            let (name_id, kind, date, fields) = row?;
             if kind == MAIN_KIND {
                 name = fields;
             } else {
@@ -330,6 +401,7 @@ impl TreeFile {
                     id: Some(name_id),
                     kind: OtherNameKind::parse(&kind)?,
                     name: fields,
+                    date: date_from_column(date)?,
                 });
             }
         }
@@ -341,6 +413,7 @@ impl TreeFile {
                 living: LivingStatus::parse(&living)?,
                 name,
                 other_names,
+                events: person_events(&self.conn, id)?,
             },
             updated_at,
         })
@@ -353,8 +426,8 @@ impl TreeFile {
         self.edit(label, |edit| insert_person(edit, &data, now()))
     }
 
-    /// Saves the edit form. Additional names without an id are added, the ones missing
-    /// from `data` are deleted.
+    /// Saves the edit form. Additional names and events without an id are added, the
+    /// ones missing from `data` are deleted.
     pub fn update_person(&mut self, id: i64, data: PersonData) -> AppResult<()> {
         let data = data.cleaned()?;
         let label = ChangeLabel::new(Action::EditPerson, data.name.short());
@@ -380,37 +453,17 @@ impl TreeFile {
             match main_id {
                 Some(main_id) => edit.update("person_name", main_id, &data.name.values())?,
                 None => {
-                    insert_name(edit, id, MAIN_KIND, &data.name)?;
+                    insert_name(edit, id, MAIN_KIND, &data.name, None)?;
                 }
             }
-
-            for other in &data.other_names {
-                match other.id {
-                    Some(name_id) if old_other_ids.contains(&name_id) => {
-                        let mut values = other.name.values();
-                        values.push(("kind", other.kind.into()));
-                        edit.update("person_name", name_id, &values)?;
-                    }
-                    Some(name_id) => {
-                        return Err(AppError::new(
-                            ErrorCode::RecordNotFound,
-                            format!("name {name_id} does not belong to person {id}"),
-                        ));
-                    }
-                    None => {
-                        insert_name(edit, id, other.kind.as_str(), &other.name)?;
-                    }
-                }
-            }
-            for name_id in old_other_ids {
-                if !data
-                    .other_names
-                    .iter()
-                    .any(|other| other.id == Some(name_id))
-                {
-                    edit.delete("person_name", name_id)?;
-                }
-            }
+            edit.sync(
+                "person_name",
+                &old_other_ids,
+                &data.other_names,
+                |other| other.id,
+                |_, other| other_name_values(id, other),
+            )?;
+            save_person_events(edit, id, &data.events)?;
 
             if edit.has_changes() {
                 edit.update("person", id, &[("updated_at", now().into())])?;
@@ -422,6 +475,7 @@ impl TreeFile {
     pub fn delete_person(&mut self, id: i64) -> AppResult<()> {
         let subject = self.get_person(id)?.data.name.short();
         self.edit(ChangeLabel::new(Action::DeletePerson, subject), |edit| {
+            save_person_events(edit, id, &[])?;
             for (name_id, _) in name_ids(edit.conn(), id)? {
                 edit.delete("person_name", name_id)?;
             }
@@ -441,10 +495,11 @@ pub(super) fn insert_person(edit: &mut Edit<'_>, data: &PersonData, now: i64) ->
             ("updated_at", now.into()),
         ],
     )?;
-    insert_name(edit, id, MAIN_KIND, &data.name)?;
+    insert_name(edit, id, MAIN_KIND, &data.name, None)?;
     for other in &data.other_names {
-        insert_name(edit, id, other.kind.as_str(), &other.name)?;
+        edit.insert("person_name", &other_name_values(id, other)?)?;
     }
+    save_person_events(edit, id, &data.events)?;
     Ok(id)
 }
 
@@ -453,11 +508,25 @@ fn insert_name(
     person_id: i64,
     kind: &str,
     name: &NameFields,
+    date: Option<&DateValue>,
 ) -> AppResult<i64> {
     let mut values = name.values();
     values.push(("person_id", person_id.into()));
     values.push(("kind", Value::Text(kind.to_string())));
+    let [date, date_sort] = date_values(date)?;
+    values.push(("date", date));
+    values.push(("date_sort", date_sort));
     edit.insert("person_name", &values)
+}
+
+fn other_name_values(person_id: i64, other: &OtherName) -> AppResult<Vec<(&'static str, Value)>> {
+    let mut values = other.name.values();
+    values.push(("person_id", person_id.into()));
+    values.push(("kind", other.kind.into()));
+    let [date, date_sort] = date_values(other.date.as_ref())?;
+    values.push(("date", date));
+    values.push(("date_sort", date_sort));
+    Ok(values)
 }
 
 fn person_exists(conn: &Connection, id: i64) -> AppResult<bool> {
@@ -490,6 +559,9 @@ pub(super) fn now() -> i64 {
 pub(super) mod tests {
     use super::*;
     use crate::tree::TREE_EXTENSION;
+    use crate::tree::dates::tests::{date, on, text, year};
+    use crate::tree::dates::{Calendar, DateKind};
+    use crate::tree::events::PlaceRef;
     use tempfile::TempDir;
 
     pub fn new_tree() -> (TempDir, TreeFile) {
@@ -512,6 +584,7 @@ pub(super) mod tests {
             living: LivingStatus::Auto,
             name: name(given, surname),
             other_names: Vec::new(),
+            events: Vec::new(),
         }
     }
 
@@ -520,6 +593,7 @@ pub(super) mod tests {
             id: None,
             kind,
             name: name(given, surname),
+            date: None,
         }
     }
 
@@ -548,6 +622,7 @@ pub(super) mod tests {
                 other(OtherNameKind::Latin, "Maria", "Petrova"),
                 other(OtherNameKind::Religious, "Магдалина", ""),
             ],
+            events: Vec::new(),
         };
         let id = tree.create_person(data.clone()).unwrap();
 
@@ -833,5 +908,335 @@ pub(super) mod tests {
         assert_eq!(data.sex, Sex::Female);
         assert_eq!(data.name.birth_surname, "Георгиева");
         assert_eq!(data.other_names[0].kind, OtherNameKind::Latin);
+    }
+
+    fn event(kind: EventKind, date: Option<DateValue>, place: Option<PlaceRef>) -> EventData {
+        EventData {
+            id: None,
+            kind,
+            custom_kind: String::new(),
+            date,
+            place,
+            description: String::new(),
+        }
+    }
+
+    fn julian(mut value: DateValue) -> DateValue {
+        value.calendar = Calendar::Julian;
+        value
+    }
+
+    #[test]
+    fn saves_events_with_dates_and_places_and_reads_them_in_date_order() {
+        let (_dir, mut tree) = new_tree();
+        let mut data = person("Иван", "Петров");
+        let mut custom = event(EventKind::Other, None, None);
+        custom.custom_kind = "  Кумство ".into();
+        custom.description = " на Мария ".into();
+        let mut residence = event(
+            EventKind::Residence,
+            Some(date(DateKind::Plain, year(1900))),
+            None,
+        );
+        // Only "other" keeps a custom type.
+        residence.custom_kind = "ignored".into();
+        data.events = vec![
+            event(EventKind::Death, None, None),
+            residence,
+            custom,
+            event(
+                EventKind::Birth,
+                Some(julian(date(DateKind::Plain, on(1890, 2, 21)))),
+                Some(PlaceRef::New(" с. Баня, обл. Пловдив, България ".into())),
+            ),
+            event(EventKind::Burial, Some(text("след войната")), None),
+        ];
+        let id = tree.create_person(data).unwrap();
+
+        let events = tree.get_person(id).unwrap().data.events;
+        let kinds: Vec<EventKind> = events.iter().map(|e| e.kind).collect();
+        // Dated first (by day), then undated: "other" before death and burial.
+        assert_eq!(
+            kinds,
+            vec![
+                EventKind::Birth,
+                EventKind::Residence,
+                EventKind::Other,
+                EventKind::Death,
+                EventKind::Burial,
+            ]
+        );
+        assert!(events.iter().all(|e| e.id.is_some()));
+        assert_eq!(
+            events[0].date,
+            Some(julian(date(DateKind::Plain, on(1890, 2, 21))))
+        );
+        assert_eq!(events[1].custom_kind, "");
+        assert_eq!(events[2].custom_kind, "Кумство");
+        assert_eq!(events[2].description, "на Мария");
+        assert_eq!(events[4].date, Some(text("след войната")));
+
+        let Some(PlaceRef::Id(banya)) = events[0].place else {
+            panic!("{:?}", events[0].place)
+        };
+        assert_eq!(tree.get_place(banya).unwrap().data.name, "Баня");
+        assert_eq!(
+            tree.custom_event_kinds().unwrap(),
+            vec!["Кумство".to_string()]
+        );
+    }
+
+    #[test]
+    fn updates_adds_and_removes_events_in_one_undo_step() {
+        let (_dir, mut tree) = new_tree();
+        let mut data = person("Иван", "Петров");
+        data.events = vec![
+            event(
+                EventKind::Birth,
+                Some(date(DateKind::Plain, year(1890))),
+                None,
+            ),
+            event(EventKind::Residence, None, None),
+        ];
+        let id = tree.create_person(data).unwrap();
+        let before = tree.get_person(id).unwrap();
+
+        let mut changed = before.data.clone();
+        changed.events[0].date = Some(date(DateKind::About, year(1891)));
+        changed.events[0].place = Some(PlaceRef::New("Карлово".into()));
+        changed.events.remove(1);
+        changed.events.push(event(
+            EventKind::Death,
+            Some(date(DateKind::Plain, year(1950))),
+            None,
+        ));
+        tree.update_person(id, changed).unwrap();
+
+        let after = tree.get_person(id).unwrap();
+        let kinds: Vec<EventKind> = after.data.events.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, vec![EventKind::Birth, EventKind::Death]);
+        assert_eq!(after.data.events[0].id, before.data.events[0].id);
+        assert_eq!(count(&tree, "place"), 1);
+
+        // One undo takes back the events and the new place.
+        tree.undo().unwrap();
+        assert_eq!(tree.get_person(id).unwrap(), before);
+        assert_eq!(count(&tree, "place"), 0);
+        tree.redo().unwrap();
+        assert_eq!(tree.get_person(id).unwrap(), after);
+    }
+
+    #[test]
+    fn refuses_an_event_of_another_person_a_missing_place_and_a_bad_date() {
+        let (_dir, mut tree) = new_tree();
+        let mut ivan = person("Иван", "");
+        ivan.events = vec![event(EventKind::Birth, None, None)];
+        let ivan = tree.create_person(ivan).unwrap();
+        let maria = tree.create_person(person("Мария", "")).unwrap();
+
+        let mut stolen = person("Мария", "");
+        stolen.events = tree.get_person(ivan).unwrap().data.events;
+        assert_eq!(
+            tree.update_person(maria, stolen).unwrap_err().code,
+            ErrorCode::RecordNotFound
+        );
+
+        let mut nowhere = person("Мария", "");
+        nowhere.events = vec![event(EventKind::Birth, None, Some(PlaceRef::Id(42)))];
+        assert_eq!(
+            tree.update_person(maria, nowhere).unwrap_err().code,
+            ErrorCode::RecordNotFound
+        );
+
+        let mut impossible = person("Мария", "");
+        impossible.events = vec![event(
+            EventKind::Birth,
+            Some(date(DateKind::Plain, on(1890, 2, 30))),
+            None,
+        )];
+        assert_eq!(
+            tree.update_person(maria, impossible).unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(count(&tree, "event"), 1);
+        assert_eq!(count(&tree, "place"), 0);
+    }
+
+    #[test]
+    fn deleting_a_person_deletes_the_events_but_keeps_the_places() {
+        let (_dir, mut tree) = new_tree();
+        let mut data = person("Иван", "");
+        data.events = vec![event(
+            EventKind::Birth,
+            None,
+            Some(PlaceRef::New("Баня, България".into())),
+        )];
+        let id = tree.create_person(data).unwrap();
+        let before = tree.get_person(id).unwrap();
+
+        tree.delete_person(id).unwrap();
+        assert_eq!(count(&tree, "event"), 0);
+        assert_eq!(count(&tree, "place"), 2);
+
+        tree.undo().unwrap();
+        assert_eq!(tree.get_person(id).unwrap(), before);
+    }
+
+    #[test]
+    fn additional_names_keep_their_period() {
+        let (_dir, mut tree) = new_tree();
+        let mut data = person("Мария", "Петрова");
+        let mut married = other(OtherNameKind::Married, "Мария", "Иванова");
+        married.date = Some(DateValue {
+            kind: DateKind::Period,
+            calendar: Calendar::Gregorian,
+            start: Some(year(1912)),
+            end: None,
+            text: String::new(),
+        });
+        data.other_names = vec![married.clone()];
+        let id = tree.create_person(data).unwrap();
+
+        let saved = tree.get_person(id).unwrap();
+        assert_eq!(saved.data.other_names[0].date, married.date);
+
+        let mut changed = saved.data.clone();
+        changed.other_names[0].date = None;
+        tree.update_person(id, changed).unwrap();
+        assert_eq!(tree.get_person(id).unwrap().data.other_names[0].date, None);
+    }
+
+    #[test]
+    fn the_list_shows_birth_and_death_with_full_place_names() {
+        let (_dir, mut tree) = new_tree();
+        let mut data = person("Иван", "Петров");
+        data.events = vec![
+            event(
+                EventKind::Death,
+                Some(date(DateKind::Plain, on(1950, 5, 1))),
+                None,
+            ),
+            event(
+                EventKind::Birth,
+                Some(date(DateKind::Plain, year(1890))),
+                Some(PlaceRef::New("с. Баня, обл. Пловдив, България".into())),
+            ),
+            // A second, later birth (another source): the list shows the first one.
+            event(
+                EventKind::Birth,
+                Some(date(DateKind::Plain, year(1891))),
+                None,
+            ),
+        ];
+        tree.create_person(data).unwrap();
+        tree.create_person(person("Мария", "")).unwrap();
+
+        let list = tree.list_people().unwrap();
+        let birth = list[0].birth.as_ref().unwrap();
+        assert_eq!(birth.date, Some(date(DateKind::Plain, year(1890))));
+        assert_eq!(birth.place, "Баня, Пловдив, България");
+        assert_eq!(
+            birth.sort_day,
+            Some(dates::day_number(Calendar::Gregorian, 1890, 1, 1))
+        );
+        let death = list[0].death.as_ref().unwrap();
+        assert_eq!(death.date, Some(date(DateKind::Plain, on(1950, 5, 1))));
+        assert_eq!(death.place, "");
+        assert!(list[0].deceased);
+        assert_eq!(list[1].birth, None);
+        assert_eq!(list[1].death, None);
+    }
+
+    #[test]
+    fn deceased_is_worked_out_from_the_events() {
+        let (_dir, mut tree) = new_tree();
+        let add = |tree: &mut TreeFile, living, events| {
+            let mut data = person("x", "");
+            data.living = living;
+            data.events = events;
+            tree.create_person(data).unwrap()
+        };
+        let this_year = dates::date_of_day(Calendar::Gregorian, dates::today()).0;
+        let long_ago = Some(date(DateKind::Plain, year(this_year - 111)));
+        let recently = Some(date(DateKind::Plain, year(this_year - 50)));
+
+        let ids = [
+            add(&mut tree, LivingStatus::Auto, vec![]),
+            add(
+                &mut tree,
+                LivingStatus::Auto,
+                vec![event(EventKind::Death, None, None)],
+            ),
+            add(
+                &mut tree,
+                LivingStatus::Auto,
+                vec![event(EventKind::Burial, None, None)],
+            ),
+            add(
+                &mut tree,
+                LivingStatus::Auto,
+                vec![event(EventKind::Birth, long_ago.clone(), None)],
+            ),
+            add(
+                &mut tree,
+                LivingStatus::Auto,
+                vec![event(EventKind::Baptism, long_ago.clone(), None)],
+            ),
+            add(
+                &mut tree,
+                LivingStatus::Auto,
+                vec![event(EventKind::Birth, recently, None)],
+            ),
+            add(
+                &mut tree,
+                LivingStatus::Auto,
+                vec![event(EventKind::Birth, Some(text("отдавна")), None)],
+            ),
+            add(
+                &mut tree,
+                LivingStatus::Living,
+                vec![event(EventKind::Death, None, None)],
+            ),
+            add(&mut tree, LivingStatus::Deceased, vec![]),
+        ];
+        let list = tree.list_people().unwrap();
+        let deceased: Vec<bool> = ids
+            .iter()
+            .map(|id| list.iter().find(|p| p.id == *id).unwrap().deceased)
+            .collect();
+        assert_eq!(
+            deceased,
+            vec![false, true, true, true, true, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn reads_events_in_the_json_the_ui_sends() {
+        let json = r#"{
+            "sex": "male",
+            "living": "auto",
+            "name": { "given": "Иван" },
+            "otherNames": [],
+            "events": [
+                { "id": null, "kind": "birth", "customKind": "",
+                  "date": { "kind": "about", "calendar": "julian", "start": { "year": 1890 } },
+                  "place": { "new": "с. Баня, България" }, "description": "" },
+                { "id": 7, "kind": "death", "date": null, "place": { "id": 3 } }
+            ]
+        }"#;
+        let data: PersonData = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            data.events[0].place,
+            Some(PlaceRef::New("с. Баня, България".into()))
+        );
+        assert_eq!(
+            data.events[0].date.as_ref().unwrap().calendar,
+            Calendar::Julian
+        );
+        assert_eq!(data.events[1].place, Some(PlaceRef::Id(3)));
+        assert_eq!(
+            serde_json::to_value(&data.events[1].place).unwrap(),
+            serde_json::json!({ "id": 3 })
+        );
     }
 }

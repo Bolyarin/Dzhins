@@ -4,6 +4,7 @@
 //! instead of blocking the window.
 
 pub mod people;
+pub mod places;
 pub mod trees;
 
 use crate::library::Library;

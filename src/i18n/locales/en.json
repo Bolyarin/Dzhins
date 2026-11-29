@@ -93,6 +93,10 @@
       "birthSurname": "Birth surname",
       "nickname": "Nickname",
       "otherNames": "Other names",
+      "birthDate": "Birth",
+      "birthPlace": "Birthplace",
+      "deathDate": "Death",
+      "deathPlace": "Place of death",
       "updatedAt": "Last changed"
     },
     "sampleData": "Sample data",
@@ -119,7 +123,7 @@
     "editTitle": "Edit person",
     "sex": "Sex",
     "living": "Living or deceased",
-    "livingHint": "“Automatic” will be worked out from the events (death, burial, year of birth) once there are any.",
+    "livingHint": "Automatic means deceased if there is a death or burial, or the birth was more than 110 years ago.",
     "mainName": "Name",
     "otherNames": "Other names",
     "otherNameKind": "Type of name",
@@ -152,7 +156,95 @@
     "delete": "Delete",
     "deleteTitle": "Delete person",
     "deleteText": "“{{name}}” will be deleted from the tree together with all their names. You can bring them back with Undo (Ctrl+Z).",
-    "deleteConfirm": "Delete"
+    "deleteConfirm": "Delete",
+    "period": "Period",
+    "periodPlaceholder": "e.g. from 1912"
+  },
+  "events": {
+    "title": "Events",
+    "none": "No events yet.",
+    "add": "Add event",
+    "remove": "Remove this event",
+    "kind": "Type",
+    "customKind": "Type name",
+    "customKindPlaceholder": "e.g. Godparent",
+    "date": "Date",
+    "place": "Place",
+    "description": "Description"
+  },
+  "eventKinds": {
+    "birth": "Birth",
+    "baptism": "Baptism",
+    "death": "Death",
+    "burial": "Burial",
+    "education": "Education",
+    "occupation": "Occupation",
+    "residence": "Residence",
+    "migration": "Migration",
+    "military": "Military service",
+    "religion": "Religion",
+    "award": "Award",
+    "other": "Other"
+  },
+  "dates": {
+    "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
+    "understood": "Read as: {{date}}",
+    "notRecognized": "Not a date the app understands. It will be saved as free text.",
+    "noSuchDate": "There is no such date. It will be saved as free text.",
+    "endBeforeStart": "The end is before the start. It will be saved as free text."
+  },
+  "places": {
+    "title": "Places",
+    "count_one": "{{count, number}} place",
+    "count_other": "{{count, number}} places",
+    "search": "Search places",
+    "searchPlaceholder": "Search by any name, old ones too, in Cyrillic or Latin",
+    "results": "Places found",
+    "add": "Add place",
+    "addFirst": "Add the first place",
+    "empty": "There are no places in this tree yet. They can also be added right from people's events.",
+    "events_one": "{{count, number}} event",
+    "events_other": "{{count, number}} events",
+    "expand": "Show the places in “{{name}}”",
+    "collapse": "Hide the places in “{{name}}”",
+    "newTitle": "New place",
+    "editTitle": "Edit place",
+    "fields": {
+      "name": "Name",
+      "kind": "Type",
+      "parent": "Part of",
+      "latitude": "Latitude",
+      "longitude": "Longitude",
+      "otherName": "Old or other name",
+      "period": "Period",
+      "note": "Note"
+    },
+    "periodPlaceholder": "e.g. to 1934",
+    "coordinatesHint": "In decimal degrees. You can paste both at once, e.g. “42.6977, 23.3219” copied from a map.",
+    "otherNames": "Old and other names",
+    "addOtherName": "Add name",
+    "removeOtherName": "Remove this name",
+    "usage": "Used in",
+    "unused": "Not used in any event.",
+    "delete": "Delete",
+    "inUse": "It cannot be deleted while events use it or other places lie in it.",
+    "deleteTitle": "Delete place",
+    "deleteText": "“{{name}}” will be deleted from the tree. Undo (Ctrl+Z) brings it back.",
+    "deleteConfirm": "Delete",
+    "inputPlaceholder": "e.g. с. Баня, обл. Пловдив, България",
+    "newPlaceHint": "A new place. It will be added on save.",
+    "pickFromList": "Choose a place from the list.",
+    "clear": "Clear the place"
+  },
+  "placeKinds": {
+    "hamlet": "hamlet",
+    "village": "village",
+    "town": "town",
+    "municipality": "municipality",
+    "district": "district (okoliya)",
+    "province": "province",
+    "country": "country",
+    "other": "other"
   },
   "history": {
     "undo": "Undo: {{change}}",
@@ -165,7 +257,10 @@
       "addPerson": "add {{subject}}",
       "editPerson": "edit {{subject}}",
       "deletePerson": "delete {{subject}}",
-      "addSamplePeople": "add {{subject, number}} made-up people"
+      "addSamplePeople": "add {{subject, number}} made-up people",
+      "addPlace": "add place {{subject}}",
+      "editPlace": "edit place {{subject}}",
+      "deletePlace": "delete place {{subject}}"
     }
   },
   "errors": {
@@ -182,7 +277,8 @@
     "invalidInput": "The data cannot be saved: {{details}}",
     "io": "File error: {{details}}",
     "database": "Database error: {{details}}",
-    "unknown": "Unexpected error: {{details}}"
+    "unknown": "Unexpected error: {{details}}",
+    "recordInUse": "This record is used elsewhere and cannot be deleted."
   },
   "settings": {
     "title": "Settings",
@@ -196,7 +292,8 @@
       "givenSurname": "Ivan Petrov",
       "givenPatronymicSurname": "Ivan Georgiev Petrov",
       "surnameGiven": "Petrov, Ivan"
-    }
+    },
+    "dateFormat": "Date format"
   },
   "languages": {
     "bg": "Български",
