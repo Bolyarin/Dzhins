@@ -68,6 +68,106 @@
     "close": "Close tree",
     "viewComingSoon": "This view arrives in step {{step}} of the plan."
   },
+  "people": {
+    "title": "People",
+    "count_one": "{{count, number}} person",
+    "count_other": "{{count, number}} people",
+    "shownOf": "{{shown, number}} of {{total, number}}",
+    "search": "Search people",
+    "searchPlaceholder": "Search by name, in Latin or Cyrillic…",
+    "clearSearch": "Clear search",
+    "add": "Add person",
+    "addFirst": "Add the first person",
+    "empty": "There is nobody in this tree yet.",
+    "noResults": "Nobody matches “{{query}}”.",
+    "unnamed": "(no name)",
+    "chooseColumns": "Columns",
+    "columns": {
+      "name": "Name",
+      "sex": "Sex",
+      "status": "Living/deceased",
+      "prefix": "Title",
+      "given": "Given name",
+      "patronymic": "Patronymic",
+      "surname": "Surname",
+      "birthSurname": "Birth surname",
+      "nickname": "Nickname",
+      "otherNames": "Other names",
+      "updatedAt": "Last changed"
+    },
+    "sampleData": "Sample data",
+    "devOnly": "Development only",
+    "addSamples": "Add {{count, number}} made-up people"
+  },
+  "sex": {
+    "male": "Male",
+    "female": "Female",
+    "other": "Other",
+    "unknown": "Unknown"
+  },
+  "status": {
+    "auto": "Automatic",
+    "living": "Living",
+    "living_male": "Living",
+    "living_female": "Living",
+    "deceased": "Deceased",
+    "deceased_male": "Deceased",
+    "deceased_female": "Deceased"
+  },
+  "person": {
+    "newTitle": "New person",
+    "editTitle": "Edit person",
+    "sex": "Sex",
+    "living": "Living or deceased",
+    "livingHint": "“Automatic” will be worked out from the events (death, burial, year of birth) once there are any.",
+    "mainName": "Name",
+    "otherNames": "Other names",
+    "otherNameKind": "Type of name",
+    "addOtherName": "Add another name",
+    "removeOtherName": "Remove this name",
+    "fields": {
+      "prefix": "Title",
+      "given": "Given name",
+      "patronymic": "Patronymic",
+      "surname": "Surname",
+      "birthSurname": "Birth surname",
+      "nickname": "Nickname",
+      "suffix": "Suffix"
+    },
+    "placeholders": {
+      "prefix": "Dr, Rev.",
+      "suffix": "Jr., Sr., III"
+    },
+    "kinds": {
+      "birth": "Birth name",
+      "married": "Married name",
+      "adopted": "Adoptive name",
+      "latin": "In Latin script",
+      "alias": "Alias",
+      "religious": "Religious (monastic) name",
+      "other": "Other"
+    },
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteTitle": "Delete person",
+    "deleteText": "“{{name}}” will be deleted from the tree together with all their names. You can bring them back with Undo (Ctrl+Z).",
+    "deleteConfirm": "Delete"
+  },
+  "history": {
+    "undo": "Undo: {{change}}",
+    "redo": "Redo: {{change}}",
+    "nothingToUndo": "Nothing to undo",
+    "nothingToRedo": "Nothing to redo",
+    "undone": "Undone: {{change}}",
+    "redone": "Redone: {{change}}",
+    "actions": {
+      "addPerson": "add {{subject}}",
+      "editPerson": "edit {{subject}}",
+      "deletePerson": "delete {{subject}}",
+      "addSamplePeople": "add {{subject, number}} made-up people"
+    }
+  },
   "errors": {
     "notFound": "The file does not exist. It may have been moved or deleted.",
     "alreadyExists": "This folder already has a tree with that name.",
@@ -77,6 +177,9 @@
     "corrupt": "The file is damaged and cannot be opened.",
     "inUse": "The tree is already open in another window or program.",
     "treeIsOpen": "Close the tree first.",
+    "noTreeOpen": "No tree is open.",
+    "recordNotFound": "This record no longer exists. It may have been deleted.",
+    "invalidInput": "The data cannot be saved: {{details}}",
     "io": "File error: {{details}}",
     "database": "Database error: {{details}}",
     "unknown": "Unexpected error: {{details}}"
@@ -87,7 +190,13 @@
     "theme": "Theme",
     "themeAuto": "System",
     "themeLight": "Light",
-    "themeDark": "Dark"
+    "themeDark": "Dark",
+    "nameFormat": "Name format",
+    "nameFormats": {
+      "givenSurname": "Ivan Petrov",
+      "givenPatronymicSurname": "Ivan Georgiev Petrov",
+      "surnameGiven": "Petrov, Ivan"
+    }
   },
   "languages": {
     "bg": "Български",

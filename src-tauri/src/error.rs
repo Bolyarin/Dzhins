@@ -26,6 +26,12 @@ pub enum ErrorCode {
     InUse,
     /// The operation is not allowed on the tree that is open right now.
     TreeIsOpen,
+    /// The operation needs an open tree, and none is open.
+    NoTreeOpen,
+    /// A person (or another record) does not exist, e.g. it was just deleted.
+    RecordNotFound,
+    /// The UI sent data that cannot be saved (e.g. a name part that is too long).
+    InvalidInput,
     /// Any other file system error.
     Io,
     /// Any other database error.

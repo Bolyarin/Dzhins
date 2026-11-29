@@ -16,10 +16,10 @@ describe("tree views", () => {
 
   it("shows when a view arrives while it is not built yet", async () => {
     new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
-    renderApp("/people");
+    renderApp("/places");
 
-    expect(await screen.findByRole("heading", { name: "Хора" })).toBeVisible();
-    expect(screen.getByText("Този изглед идва в стъпка 1.2 от плана.")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Места" })).toBeVisible();
+    expect(screen.getByText("Този изглед идва в стъпка 1.3 от плана.")).toBeVisible();
   });
 
   it("sends tree views back to the start screen when no tree is open", async () => {

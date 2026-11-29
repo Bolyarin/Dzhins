@@ -1,0 +1,81 @@
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.table {
+  display: block;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.head {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--mantine-color-body);
+}
+
+.body {
+  display: block;
+  position: relative;
+}
+
+.headRow,
+.row {
+  display: flex;
+  width: 100%;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.th,
+.td {
+  padding: 0 var(--mantine-spacing-sm);
+  line-height: 36px;
+  height: 36px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.th {
+  text-align: left;
+  font-weight: 600;
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-weight: inherit;
+}
+
+.unnamed {
+  color: var(--mantine-color-dimmed);
+  font-style: italic;
+}
+
+.icon {
+  vertical-align: -3px;
+  margin-right: 4px;
+}

@@ -28,6 +28,20 @@ class ResizeObserverStub {
 window.ResizeObserver = ResizeObserverStub;
 window.HTMLElement.prototype.scrollIntoView = () => {};
 
+// jsdom has no layout, so every element is 0×0 and a virtual list would show no rows.
+// Give the virtual lists' scroll boxes (marked `data-virtual-scroll`) a size.
+for (const [property, size] of [
+  ["clientHeight", 600],
+  ["clientWidth", 1000],
+] as const) {
+  Object.defineProperty(window.HTMLElement.prototype, property, {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-virtual-scroll") ? size : 0;
+    },
+  });
+}
+
 beforeEach(async () => {
   localStorage.clear();
   await i18n.changeLanguage("bg");

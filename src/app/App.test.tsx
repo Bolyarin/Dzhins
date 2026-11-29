@@ -41,6 +41,16 @@ describe("app shell", () => {
     expect(document.documentElement).toHaveAttribute("data-mantine-color-scheme", "light");
   });
 
+  it("chooses the name format in settings", async () => {
+    const user = userEvent.setup();
+    renderApp("/settings");
+
+    await user.click(await screen.findByText("Петров, Иван"));
+    expect(localStorage.getItem("dzhins.nameFormat")).toBe('"surnameGiven"');
+    await user.click(screen.getByText("Иван Георгиев Петров"));
+    expect(localStorage.getItem("dzhins.nameFormat")).toBe('"givenPatronymicSurname"');
+  });
+
   it("redirects unknown paths to the trees screen", async () => {
     renderApp("/no-such-page");
     expect(await screen.findByRole("heading", { name: "Твоите родословни дървета" })).toBeVisible();

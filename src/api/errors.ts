@@ -10,6 +10,9 @@ export const ERROR_CODES = [
   "corrupt",
   "inUse",
   "treeIsOpen",
+  "noTreeOpen",
+  "recordNotFound",
+  "invalidInput",
   "io",
   "database",
 ] as const;

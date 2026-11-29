@@ -1,0 +1,283 @@
+import { UnstyledButton } from "@mantine/core";
+import { IconArrowDown, IconArrowUp, IconGenderFemale, IconGenderMale } from "@tabler/icons-react";
+import {
+  columnVisibilityFeature,
+  createColumnHelper,
+  createSortedRowModel,
+  FlexRender,
+  rowSortingFeature,
+  tableFeatures,
+  useTable,
+  type Row,
+  type SortingState,
+} from "@tanstack/react-table";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import type { TFunction } from "i18next";
+import {
+  memo,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { useTranslation } from "react-i18next";
+import type { NameFields } from "../../api/people";
+import { compareText } from "../../lib/collation";
+import classes from "./PeopleTable.module.css";
+import type { ColumnChoice, PersonRow } from "./peopleRows";
+
+const ROW_HEIGHT = 36;
+
+const features = tableFeatures({
+  columnVisibilityFeature,
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+});
+
+const helper = createColumnHelper<typeof features, PersonRow>();
+
+/** Text columns sort by the Bulgarian alphabet; empty values always go last. */
+const byText = {
+  sortFn: (a: { getValue: (id: string) => unknown }, b: typeof a, id: string) =>
+    compareText(String(a.getValue(id)), String(b.getValue(id))),
+  sortUndefined: "last" as const,
+};
+
+/** Column widths: a base width in pixels and how much of the spare room it takes. */
+const LAYOUT: Record<string, { basis: number; grow: number }> = {
+  name: { basis: 260, grow: 3 },
+  sex: { basis: 110, grow: 0 },
+  status: { basis: 120, grow: 0 },
+  prefix: { basis: 100, grow: 0 },
+  otherNames: { basis: 220, grow: 2 },
+  updatedAt: { basis: 170, grow: 0 },
+};
+const DEFAULT_LAYOUT = { basis: 150, grow: 1 };
+
+function cellStyle(columnId: string): CSSProperties {
+  const { basis, grow } = LAYOUT[columnId] ?? DEFAULT_LAYOUT;
+  return { flex: `${grow} 0 ${basis}px` };
+}
+
+function nameColumn(id: Exclude<keyof NameFields, "suffix">, t: TFunction) {
+  return helper.accessor((row) => row.person.name[id] || undefined, {
+    id,
+    header: t(`people.columns.${id}`),
+    cell: (info) => info.getValue() ?? "",
+    ...byText,
+  });
+}
+
+function buildColumns(t: TFunction, language: string) {
+  const dateFormat = new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return helper.columns([
+    helper.accessor((row) => row.displayName || undefined, {
+      id: "name",
+      header: t("people.columns.name"),
+      cell: (info) =>
+        info.getValue() ?? <span className={classes.unnamed}>{t("people.unnamed")}</span>,
+      enableHiding: false,
+      ...byText,
+    }),
+    helper.accessor(
+      (row) => (row.person.sex === "unknown" ? undefined : t(`sex.${row.person.sex}`)),
+      {
+        id: "sex",
+        header: t("people.columns.sex"),
+        cell: (info) => {
+          const sex = info.row.original.person.sex;
+          const Icon = sex === "male" ? IconGenderMale : sex === "female" ? IconGenderFemale : null;
+          return (
+            <>
+              {Icon && <Icon size={16} className={classes.icon} aria-hidden />}
+              {info.getValue() ?? ""}
+            </>
+          );
+        },
+        ...byText,
+      },
+    ),
+    helper.accessor((row) => (row.person.deceased ? 1 : 0), {
+      id: "status",
+      header: t("people.columns.status"),
+      cell: (info) =>
+        t(info.getValue() ? "status.deceased" : "status.living", {
+          context: info.row.original.person.sex,
+        }),
+    }),
+    nameColumn("prefix", t),
+    nameColumn("given", t),
+    nameColumn("patronymic", t),
+    nameColumn("surname", t),
+    nameColumn("birthSurname", t),
+    nameColumn("nickname", t),
+    helper.accessor((row) => row.otherNames || undefined, {
+      id: "otherNames",
+      header: t("people.columns.otherNames"),
+      cell: (info) => info.getValue() ?? "",
+      ...byText,
+    }),
+    helper.accessor((row) => row.person.updatedAt, {
+      id: "updatedAt",
+      header: t("people.columns.updatedAt"),
+      cell: (info) => dateFormat.format(info.getValue()),
+      sortDescFirst: true,
+    }),
+  ]);
+}
+
+interface PeopleTableProps {
+  rows: PersonRow[];
+  columns: ColumnChoice;
+  /** Kept by the page, so it survives the table being hidden (e.g. no search results). */
+  sorting: SortingState;
+  onSortingChange: Dispatch<SetStateAction<SortingState>>;
+  onOpen: (personId: number) => void;
+}
+
+/**
+ * The people list (spec 6.3). Only the rows in view are in the page, so it stays fast
+ * with tens of thousands of people.
+ */
+export function PeopleTable({
+  rows: data,
+  columns: choice,
+  sorting,
+  onSortingChange,
+  onOpen,
+}: PeopleTableProps) {
+  const { t, i18n } = useTranslation();
+  const columns = useMemo(() => buildColumns(t, i18n.language), [t, i18n.language]);
+
+  const table = useTable({
+    features,
+    columns,
+    data,
+    getRowId: (row) => String(row.person.id),
+    state: { sorting, columnVisibility: choice },
+    onSortingChange,
+    enableSortingRemoval: false,
+  });
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rows = table.getRowModel().rows;
+  // No React Compiler here, so its warning about this hook does not apply.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    getItemKey: (index) => rows[index]?.id ?? index,
+    overscan: 12,
+  });
+
+  const visibleColumns = table.getVisibleLeafColumns();
+  const columnsKey = visibleColumns.map((column) => column.id).join();
+  const minWidth = visibleColumns.reduce(
+    (sum, column) => sum + (LAYOUT[column.id] ?? DEFAULT_LAYOUT).basis,
+    0,
+  );
+
+  return (
+    <div ref={scrollRef} className={classes.scroller} data-virtual-scroll>
+      <table
+        role="table"
+        className={classes.table}
+        style={{ minWidth }}
+        aria-label={t("people.title")}
+        aria-rowcount={rows.length + 1}
+      >
+        <thead role="rowgroup" className={classes.head}>
+          {table.getHeaderGroups().map((group) => (
+            <tr role="row" key={group.id} className={classes.headRow} aria-rowindex={1}>
+              {group.headers.map((header) => {
+                const sorted = header.column.getIsSorted();
+                return (
+                  <th
+                    role="columnheader"
+                    key={header.id}
+                    className={classes.th}
+                    style={cellStyle(header.column.id)}
+                    aria-sort={
+                      sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"
+                    }
+                  >
+                    <UnstyledButton
+                      className={classes.sortButton}
+                      onClick={header.column.getToggleSortingHandler()}
+                    >
+                      <table.FlexRender header={header} />
+                      {sorted === "asc" && <IconArrowUp size={14} aria-hidden />}
+                      {sorted === "desc" && <IconArrowDown size={14} aria-hidden />}
+                    </UnstyledButton>
+                  </th>
+                );
+              })}
+            </tr>
+          ))}
+        </thead>
+        <tbody
+          role="rowgroup"
+          className={classes.body}
+          style={{ height: virtualizer.getTotalSize() }}
+        >
+          {virtualizer.getVirtualItems().map((item) => {
+            const row = rows[item.index];
+            return (
+              row && (
+                <PeopleRow
+                  key={row.id}
+                  row={row}
+                  index={item.index}
+                  start={item.start}
+                  columnsKey={columnsKey}
+                  onOpen={onOpen}
+                />
+              )
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+interface PeopleRowProps {
+  row: Row<typeof features, PersonRow>;
+  index: number;
+  start: number;
+  /** Changes with the visible columns, so that the memoized rows redraw. */
+  columnsKey: string;
+  onOpen: (personId: number) => void;
+}
+
+/**
+ * One row. Memoized: while scrolling, a row that stays in view keeps its props (its
+ * position is fixed by its index), so only the rows coming into view are drawn.
+ */
+const PeopleRow = memo(function PeopleRow({ row, index, start, onOpen }: PeopleRowProps) {
+  const open = () => onOpen(row.original.person.id);
+  return (
+    <tr
+      role="row"
+      className={classes.row}
+      style={{ height: ROW_HEIGHT, transform: `translateY(${start}px)` }}
+      aria-rowindex={index + 2}
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") open();
+      }}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <td role="cell" key={cell.id} className={classes.td} style={cellStyle(cell.column.id)}>
+          <FlexRender cell={cell} />
+        </td>
+      ))}
+    </tr>
+  );
+});
