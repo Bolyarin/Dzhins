@@ -19,20 +19,25 @@ import {
   IconSettings,
   IconSun,
   IconTrees,
+  IconX,
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import { Link, Outlet, useLocation } from "react-router";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { treesApi } from "../api/trees";
+import { WindowTitleSync } from "../app/WindowTitleSync";
+import { useOpenTree } from "../features/trees/treeContext";
 import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
 import { TREE_NAV_ITEMS } from "./navItems";
 
 export function AppLayout() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  // Becomes real state in step 1.1 (open/close a tree file).
-  const treeOpen = false;
+  const { tree } = useOpenTree();
+  const treeOpen = tree !== null;
 
   return (
     <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 0 }} padding="lg">
+      <WindowTitleSync />
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap" w={240 - 16}>
@@ -71,9 +76,18 @@ export function AppLayout() {
             active={pathname === "/"}
           />
 
-          <Text size="xs" fw={600} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
-            {t("nav.treeSection")}
-          </Text>
+          {tree ? (
+            <Group gap={4} mt="md" mb={4} pl="sm" wrap="nowrap" justify="space-between">
+              <Text size="sm" fw={600} truncate title={tree.name}>
+                {tree.name}
+              </Text>
+              <CloseTreeButton />
+            </Group>
+          ) : (
+            <Text size="xs" fw={600} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
+              {t("nav.treeSection")}
+            </Text>
+          )}
           {TREE_NAV_ITEMS.map(({ key, path, icon: ItemIcon }) => (
             <Tooltip key={key} label={t("nav.openTreeFirst")} position="right" disabled={treeOpen}>
               <div>
@@ -105,6 +119,36 @@ export function AppLayout() {
         <Outlet />
       </AppShell.Main>
     </AppShell>
+  );
+}
+
+function CloseTreeButton() {
+  const { t } = useTranslation();
+  const { setTree } = useOpenTree();
+  const navigate = useNavigate();
+
+  const close = async () => {
+    try {
+      await treesApi.close();
+      setTree(null);
+    } catch (error) {
+      console.error("Could not close the tree", error);
+    }
+    void navigate("/");
+  };
+
+  return (
+    <Tooltip label={t("tree.close")}>
+      <ActionIcon
+        variant="subtle"
+        color="gray"
+        size="sm"
+        aria-label={t("tree.close")}
+        onClick={() => void close()}
+      >
+        <IconX size={14} />
+      </ActionIcon>
+    </Tooltip>
   );
 }
 

@@ -1,0 +1,146 @@
+//! Schema versions and migrations of a tree file.
+//!
+//! The schema version lives in SQLite's `PRAGMA user_version`. A new file starts at 0
+//! and gets every migration in order. Each migration runs in its own transaction
+//! together with the version bump, so a failed migration leaves the file untouched.
+//! A file with a higher version than this app knows is refused (made by a newer Dzhins).
+
+use crate::error::{AppError, AppResult, ErrorCode};
+use rusqlite::Connection;
+
+#[derive(Clone, Copy)]
+pub struct Migration {
+    pub version: u32,
+    pub sql: &'static str,
+}
+
+/// All migrations, in order. Never edit a released migration: add a new one instead.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: include_str!("migrations/0001_tree_meta.sql"),
+}];
+
+/// The schema version that this build of the app writes.
+pub fn latest_version(migrations: &[Migration]) -> u32 {
+    migrations.last().map_or(0, |m| m.version)
+}
+
+pub fn schema_version(conn: &Connection) -> AppResult<u32> {
+    Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+}
+
+/// Brings the schema up to the latest version. Returns the version the file had before.
+pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> AppResult<u32> {
+    let before = schema_version(conn)?;
+    let latest = latest_version(migrations);
+    if before > latest {
+        return Err(AppError::new(
+            ErrorCode::TooNew,
+            format!("schema version {before} is newer than the supported {latest}"),
+        ));
+    }
+
+    for migration in migrations.iter().filter(|m| m.version > before) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(migration.sql).map_err(|error| {
+            AppError::new(
+                ErrorCode::Database,
+                format!("migration {} failed: {error}", migration.version),
+            )
+        })?;
+        tx.pragma_update(None, "user_version", migration.version)?;
+        tx.commit()?;
+    }
+    Ok(before)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TWO: &[Migration] = &[
+        Migration {
+            version: 1,
+            sql: "CREATE TABLE a (x INTEGER);",
+        },
+        Migration {
+            version: 2,
+            sql: "CREATE TABLE b (y INTEGER);",
+        },
+    ];
+
+    fn table_exists(conn: &Connection, name: &str) -> bool {
+        conn.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+            [name],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 1
+    }
+
+    #[test]
+    fn real_migrations_are_numbered_from_one_without_gaps() {
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            assert_eq!(migration.version as usize, index + 1);
+        }
+    }
+
+    #[test]
+    fn real_migrations_apply_to_an_empty_database() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), latest_version(MIGRATIONS));
+        assert!(table_exists(&conn, "tree_meta"));
+    }
+
+    #[test]
+    fn applies_all_migrations_to_a_new_database() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        assert_eq!(migrate(&mut conn, TWO).unwrap(), 0);
+        assert_eq!(schema_version(&conn).unwrap(), 2);
+        assert!(table_exists(&conn, "a"));
+        assert!(table_exists(&conn, "b"));
+    }
+
+    #[test]
+    fn applies_only_the_missing_migrations() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &TWO[..1]).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), 1);
+
+        assert_eq!(migrate(&mut conn, TWO).unwrap(), 1);
+        assert_eq!(schema_version(&conn).unwrap(), 2);
+        assert!(table_exists(&conn, "b"));
+
+        // Nothing left to do: running again is a no-op.
+        assert_eq!(migrate(&mut conn, TWO).unwrap(), 2);
+    }
+
+    #[test]
+    fn a_failed_migration_is_rolled_back_completely() {
+        let broken: &[Migration] = &[
+            TWO[0],
+            Migration {
+                version: 2,
+                // The first statement succeeds, the second fails (table `a` exists).
+                sql: "CREATE TABLE c (z INTEGER); CREATE TABLE a (x INTEGER);",
+            },
+        ];
+        let mut conn = Connection::open_in_memory().unwrap();
+        let error = migrate(&mut conn, broken).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Database);
+        assert!(error.message.contains("migration 2"));
+        assert_eq!(schema_version(&conn).unwrap(), 1);
+        assert!(!table_exists(&conn, "c"));
+    }
+
+    #[test]
+    fn refuses_a_newer_schema() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        let error = migrate(&mut conn, TWO).unwrap_err();
+        assert_eq!(error.code, ErrorCode::TooNew);
+        assert_eq!(schema_version(&conn).unwrap(), 3);
+    }
+}
