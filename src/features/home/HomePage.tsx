@@ -1,9 +1,93 @@
-import { Button, Center, Group, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
-import { IconFileImport, IconFolderOpen, IconPlus, IconTrees } from "@tabler/icons-react";
+import {
+  Alert,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Paper,
+  Stack,
+  Text,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import {
+  IconAlertCircle,
+  IconFileImport,
+  IconFolderOpen,
+  IconPlus,
+  IconTrees,
+} from "@tabler/icons-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { pickTreeFile } from "../../api/dialogs";
+import { errorMessage } from "../../api/errors";
+import { treesApi, type TreeListItem } from "../../api/trees";
+import { useOpenTree } from "../trees/treeContext";
+import { DeleteTreeDialog, NewTreeDialog, TreeNameDialog } from "./TreeDialogs";
+import { TreeRow, type TreeRowActions } from "./TreeRow";
+
+type Dialog =
+  { kind: "new" } | { kind: "rename" | "duplicate" | "delete"; tree: TreeListItem } | null;
 
 export function HomePage() {
   const { t } = useTranslation();
+  const { setTree } = useOpenTree();
+  const [trees, setTrees] = useState<TreeListItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  // Bumped after every change to reload the list.
+  const [listVersion, setListVersion] = useState(0);
+  const reload = () => setListVersion((version) => version + 1);
+
+  useEffect(() => {
+    let cancelled = false;
+    treesApi
+      .list()
+      .then((list) => {
+        if (!cancelled) setTrees(list);
+      })
+      .catch((failure: unknown) => {
+        if (cancelled) return;
+        setTrees([]);
+        setError(errorMessage(t, failure));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [listVersion, t]);
+
+  /** Runs an action from the list; its error is shown above the list. */
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+    } catch (failure) {
+      setError(errorMessage(t, failure));
+    }
+    reload();
+  };
+
+  const openFile = () =>
+    run(async () => {
+      const path = await pickTreeFile(t("home.fileFilter"));
+      if (path) setTree(await treesApi.open(path));
+    });
+
+  const actions: TreeRowActions = {
+    open: (tree) => void run(async () => setTree(await treesApi.open(tree.path))),
+    close: () =>
+      void run(async () => {
+        await treesApi.close();
+        setTree(null);
+      }),
+    rename: (tree) => setDialog({ kind: "rename", tree }),
+    duplicate: (tree) => setDialog({ kind: "duplicate", tree }),
+    reveal: (tree) => void run(() => treesApi.reveal(tree.path)),
+    forget: (tree) => void run(() => treesApi.forget(tree.path)),
+    delete: (tree) => setDialog({ kind: "delete", tree }),
+  };
+
+  const closeDialog = () => setDialog(null);
   const soon = t("home.comingSoon");
 
   return (
@@ -11,16 +95,16 @@ export function HomePage() {
       <Group justify="space-between">
         <Title order={2}>{t("home.title")}</Title>
         <Group gap="sm">
-          <Tooltip label={soon}>
-            <Button leftSection={<IconPlus size={16} />} disabled>
-              {t("home.newTree")}
-            </Button>
-          </Tooltip>
-          <Tooltip label={soon}>
-            <Button variant="default" leftSection={<IconFolderOpen size={16} />} disabled>
-              {t("home.openFile")}
-            </Button>
-          </Tooltip>
+          <Button leftSection={<IconPlus size={16} />} onClick={() => setDialog({ kind: "new" })}>
+            {t("home.newTree")}
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconFolderOpen size={16} />}
+            onClick={() => void openFile()}
+          >
+            {t("home.openFile")}
+          </Button>
           <Tooltip label={soon}>
             <Button variant="default" leftSection={<IconFileImport size={16} />} disabled>
               {t("home.import")}
@@ -29,17 +113,86 @@ export function HomePage() {
         </Group>
       </Group>
 
-      <Paper withBorder p="xl">
-        <Center>
-          <Stack align="center" gap="xs">
-            <IconTrees size={48} stroke={1.2} color="var(--mantine-color-dimmed)" />
-            <Text fw={500}>{t("home.empty")}</Text>
-            <Text size="sm" c="dimmed" ta="center">
-              {t("home.emptyHint")}
-            </Text>
-          </Stack>
+      {error && (
+        <Alert
+          color="red"
+          icon={<IconAlertCircle size={18} />}
+          role="alert"
+          withCloseButton
+          closeButtonLabel={t("home.dismiss")}
+          onClose={() => setError(null)}
+        >
+          {error}
+        </Alert>
+      )}
+
+      {trees === null ? (
+        <Center h={120}>
+          <Loader />
         </Center>
-      </Paper>
+      ) : trees.length === 0 ? (
+        <Paper withBorder p="xl">
+          <Center>
+            <Stack align="center" gap="xs">
+              <IconTrees size={48} stroke={1.2} color="var(--mantine-color-dimmed)" />
+              <Text fw={500}>{t("home.empty")}</Text>
+              <Text size="sm" c="dimmed" ta="center">
+                {t("home.emptyHint")}
+              </Text>
+            </Stack>
+          </Center>
+        </Paper>
+      ) : (
+        <Stack gap="sm" role="list" aria-label={t("home.title")}>
+          {trees.map((tree) => (
+            <TreeRow key={tree.path} tree={tree} actions={actions} />
+          ))}
+        </Stack>
+      )}
+
+      {dialog?.kind === "new" && (
+        <NewTreeDialog
+          onClose={closeDialog}
+          onCreate={async (folder, name) => {
+            setTree(await treesApi.create(folder, name));
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "rename" && (
+        <TreeNameDialog
+          title={t("treeDialog.renameTitle")}
+          submitLabel={t("treeDialog.renameSubmit")}
+          initialName={dialog.tree.name}
+          onClose={closeDialog}
+          onSubmit={async (name) => {
+            await treesApi.rename(dialog.tree.path, name);
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "duplicate" && (
+        <TreeNameDialog
+          title={t("treeDialog.duplicateTitle")}
+          submitLabel={t("treeDialog.duplicateSubmit")}
+          initialName={t("treeDialog.copyName", { name: dialog.tree.name })}
+          onClose={closeDialog}
+          onSubmit={async (name) => {
+            await treesApi.duplicate(dialog.tree.path, name);
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "delete" && (
+        <DeleteTreeDialog
+          name={dialog.tree.name}
+          onClose={closeDialog}
+          onDelete={async () => {
+            await treesApi.trash(dialog.tree.path);
+            reload();
+          }}
+        />
+      )}
     </Stack>
   );
 }

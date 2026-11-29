@@ -1,7 +1,8 @@
 {
   "app": {
     "name": "Dzhins",
-    "tagline": "Family tree"
+    "tagline": "Family tree",
+    "windowTitle": "{{tree}} — Dzhins"
   },
   "nav": {
     "trees": "Trees",
@@ -25,11 +26,60 @@
   "home": {
     "title": "Your family trees",
     "empty": "You don't have any trees yet.",
-    "emptyHint": "Creating, opening and importing trees comes in the next step.",
+    "emptyHint": "Create a new tree or open a .dzhins file.",
     "newTree": "New tree",
     "openFile": "Open file",
     "import": "Import (GEDCOM)",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "fileFilter": "Dzhins tree",
+    "open": "Open",
+    "close": "Close",
+    "isOpen": "Open",
+    "missing": "File missing",
+    "lastOpened": "Opened: {{date}}",
+    "neverOpened": "Not opened yet",
+    "actionsFor": "Actions for {{name}}",
+    "rename": "Rename",
+    "duplicate": "Duplicate",
+    "reveal": "Show in folder",
+    "forget": "Remove from list",
+    "delete": "Delete",
+    "dismiss": "Dismiss"
+  },
+  "treeDialog": {
+    "newTitle": "New tree",
+    "name": "Tree name",
+    "nameHint": "This is also the file name.",
+    "namePlaceholder": "e.g. The Smith family",
+    "folder": "Folder",
+    "chooseFolder": "Choose…",
+    "create": "Create",
+    "cancel": "Cancel",
+    "renameTitle": "Rename tree",
+    "renameSubmit": "Rename",
+    "duplicateTitle": "Duplicate tree",
+    "duplicateSubmit": "Duplicate",
+    "copyName": "{{name}} (copy)",
+    "deleteTitle": "Delete tree",
+    "deleteText": "The tree “{{name}}” will be moved to the Recycle Bin. You can restore it from there until the Recycle Bin is emptied.",
+    "deleteSubmit": "Move to Recycle Bin"
+  },
+  "tree": {
+    "close": "Close tree",
+    "viewComingSoon": "This view arrives in step {{step}} of the plan."
+  },
+  "errors": {
+    "notFound": "The file does not exist. It may have been moved or deleted.",
+    "alreadyExists": "This folder already has a tree with that name.",
+    "invalidName": "The name cannot be empty, longer than 100 characters, end with a dot or contain \\ / : * ? \" < > |",
+    "notATree": "This file is not a Dzhins tree.",
+    "tooNew": "This tree was made with a newer version of Dzhins. Update the app to open it.",
+    "corrupt": "The file is damaged and cannot be opened.",
+    "inUse": "The tree is already open in another window or program.",
+    "treeIsOpen": "Close the tree first.",
+    "io": "File error: {{details}}",
+    "database": "Database error: {{details}}",
+    "unknown": "Unexpected error: {{details}}"
   },
   "settings": {
     "title": "Settings",

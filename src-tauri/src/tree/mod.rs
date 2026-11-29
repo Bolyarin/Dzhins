@@ -1,0 +1,325 @@
+//! One family tree = one `.dzhins` file (an SQLite database).
+//!
+//! While a tree is open its file stays locked (`locking_mode = EXCLUSIVE`), so a second
+//! window or program cannot open and change it at the same time.
+
+pub mod schema;
+
+use crate::error::{AppError, AppResult, ErrorCode};
+use rusqlite::{Connection, OpenFlags};
+use std::fs::{self, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// File extension of tree files (without the dot).
+pub const TREE_EXTENSION: &str = "dzhins";
+
+/// Marks the file as a Dzhins tree (`PRAGMA application_id`, the ASCII bytes "DZHN").
+pub const APPLICATION_ID: i32 = 0x445A_484E;
+
+pub struct TreeFile {
+    conn: Connection,
+    path: PathBuf,
+}
+
+impl TreeFile {
+    /// Creates a new, empty tree. Fails if the file already exists.
+    pub fn create(path: &Path) -> AppResult<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        // Claim the name atomically; SQLite treats an empty file as an empty database.
+        OpenOptions::new().write(true).create_new(true).open(path)?;
+
+        Self::initialize(path).inspect_err(|_| {
+            let _ = fs::remove_file(path);
+        })
+    }
+
+    fn initialize(path: &Path) -> AppResult<Self> {
+        let mut conn = connect(path)?;
+        schema::migrate(&mut conn, schema::MIGRATIONS)?;
+
+        let tx = conn.transaction()?;
+        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        tx.execute(
+            "INSERT INTO tree_meta (key, value) VALUES ('created_at', ?1), ('created_with', ?2)",
+            (now_millis().to_string(), env!("CARGO_PKG_VERSION")),
+        )?;
+        tx.commit()?;
+
+        Ok(Self {
+            conn,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// Opens an existing tree: checks that it is a Dzhins tree, that it is not damaged,
+    /// and upgrades its schema if it was made by an older version of the app.
+    pub fn open(path: &Path) -> AppResult<Self> {
+        if !path.is_file() {
+            return Err(AppError::new(
+                ErrorCode::NotFound,
+                format!("{} does not exist", path.display()),
+            ));
+        }
+        let mut conn = connect(path)?;
+
+        let application_id: i32 = conn.pragma_query_value(None, "application_id", |r| r.get(0))?;
+        if application_id != APPLICATION_ID {
+            return Err(AppError::new(
+                ErrorCode::NotATree,
+                format!("application_id is {application_id:#x}"),
+            ));
+        }
+
+        check_integrity(&conn)?;
+        schema::migrate(&mut conn, schema::MIGRATIONS)?;
+
+        Ok(Self {
+            conn,
+            path: path.to_path_buf(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The tree's name is its file name without the extension.
+    pub fn name(&self) -> String {
+        tree_name(&self.path)
+    }
+
+    pub fn schema_version(&self) -> AppResult<u32> {
+        schema::schema_version(&self.conn)
+    }
+
+    /// Writes a consistent copy of the open tree to `dest` (which must not exist).
+    pub fn copy_to(&self, dest: &Path) -> AppResult<()> {
+        if dest.exists() {
+            return Err(AppError::new(
+                ErrorCode::AlreadyExists,
+                format!("{} already exists", dest.display()),
+            ));
+        }
+        self.conn
+            .execute("VACUUM INTO ?1", [dest.to_string_lossy()])?;
+        Ok(())
+    }
+
+    /// Closes the file and releases the lock.
+    pub fn close(self) -> AppResult<()> {
+        self.conn.close().map_err(|(_, error)| error.into())
+    }
+}
+
+/// Opens the SQLite connection, sets it up and takes the exclusive lock.
+fn connect(path: &Path) -> AppResult<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    // Fail at once instead of waiting when another program holds the lock.
+    conn.busy_timeout(Duration::ZERO)?;
+    conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    // In exclusive locking mode the lock taken here is kept until the connection closes.
+    conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
+        .map_err(|error| match AppError::from(error) {
+            e if e.code == ErrorCode::InUse => {
+                AppError::new(ErrorCode::InUse, format!("{} is locked", path.display()))
+            }
+            e => e,
+        })?;
+    Ok(conn)
+}
+
+fn check_integrity(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA quick_check")?;
+    let problems: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<_, _>>()?;
+    if problems.len() == 1 && problems[0] == "ok" {
+        Ok(())
+    } else {
+        Err(AppError::new(ErrorCode::Corrupt, problems.join("; ")))
+    }
+}
+
+/// The name shown for a tree file: the file name without the extension.
+pub fn tree_name(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Seek, SeekFrom, Write};
+    use tempfile::TempDir;
+
+    fn tree_path(dir: &TempDir, name: &str) -> PathBuf {
+        dir.path().join(format!("{name}.{TREE_EXTENSION}"))
+    }
+
+    #[test]
+    fn creates_closes_and_reopens_a_tree() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "Желеви");
+
+        let tree = TreeFile::create(&path).unwrap();
+        assert_eq!(tree.name(), "Желеви");
+        assert_eq!(
+            tree.schema_version().unwrap(),
+            schema::latest_version(schema::MIGRATIONS)
+        );
+        tree.close().unwrap();
+
+        let tree = TreeFile::open(&path).unwrap();
+        let created_with: String = tree
+            .conn
+            .query_row(
+                "SELECT value FROM tree_meta WHERE key = 'created_with'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(created_with, env!("CARGO_PKG_VERSION"));
+        tree.close().unwrap();
+    }
+
+    #[test]
+    fn create_creates_missing_folders() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("a").join("b").join("tree.dzhins");
+        TreeFile::create(&path).unwrap().close().unwrap();
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn create_refuses_an_existing_file_and_leaves_it_alone() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "taken");
+        fs::write(&path, b"precious").unwrap();
+
+        let error = TreeFile::create(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), b"precious");
+    }
+
+    #[test]
+    fn open_reports_a_missing_file() {
+        let dir = TempDir::new().unwrap();
+        let error = TreeFile::open(&tree_path(&dir, "nope")).err().unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn open_refuses_a_file_that_is_not_a_database() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "text");
+        fs::write(&path, "just some text, definitely not SQLite ".repeat(200)).unwrap();
+        let error = TreeFile::open(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::NotATree);
+    }
+
+    #[test]
+    fn open_refuses_an_empty_file() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "empty");
+        fs::write(&path, b"").unwrap();
+        let error = TreeFile::open(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::NotATree);
+    }
+
+    #[test]
+    fn open_refuses_another_programs_sqlite_database() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "other");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
+            .unwrap();
+        conn.close().unwrap();
+
+        let error = TreeFile::open(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::NotATree);
+    }
+
+    #[test]
+    fn open_refuses_a_tree_from_a_newer_app() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "future");
+        TreeFile::create(&path).unwrap().close().unwrap();
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", 999).unwrap();
+        conn.close().unwrap();
+
+        let error = TreeFile::open(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::TooNew);
+    }
+
+    #[test]
+    fn open_detects_a_damaged_file() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "damaged");
+        let tree = TreeFile::create(&path).unwrap();
+        // Enough rows to fill several pages, so there is something to damage.
+        for i in 0..500 {
+            tree.conn
+                .execute(
+                    "INSERT INTO tree_meta (key, value) VALUES (?1, ?2)",
+                    (format!("key-{i}"), "x".repeat(100)),
+                )
+                .unwrap();
+        }
+        tree.close().unwrap();
+
+        let page_size = 4096;
+        let mut file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.seek(SeekFrom::Start(page_size * 2)).unwrap();
+        file.write_all(&[0xA5; 4096]).unwrap();
+        drop(file);
+
+        let error = TreeFile::open(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::Corrupt, "{error}");
+    }
+
+    #[test]
+    fn an_open_tree_cannot_be_opened_twice() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "busy");
+        let first = TreeFile::create(&path).unwrap();
+
+        let error = TreeFile::open(&path).err().unwrap();
+        assert_eq!(error.code, ErrorCode::InUse);
+
+        first.close().unwrap();
+        TreeFile::open(&path).unwrap().close().unwrap();
+    }
+
+    #[test]
+    fn copy_to_writes_a_valid_tree() {
+        let dir = TempDir::new().unwrap();
+        let path = tree_path(&dir, "original");
+        let copy = tree_path(&dir, "copy");
+        let tree = TreeFile::create(&path).unwrap();
+
+        tree.copy_to(&copy).unwrap();
+        let error = tree.copy_to(&copy).unwrap_err();
+        assert_eq!(error.code, ErrorCode::AlreadyExists);
+        tree.close().unwrap();
+
+        let copied = TreeFile::open(&copy).unwrap();
+        assert_eq!(copied.name(), "copy");
+        copied.close().unwrap();
+    }
+}
