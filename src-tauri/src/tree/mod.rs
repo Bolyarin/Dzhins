@@ -3,9 +3,13 @@
 //! While a tree is open its file stays locked (`locking_mode = EXCLUSIVE`), so a second
 //! window or program cannot open and change it at the same time.
 
+pub mod history;
+pub mod people;
+pub mod sample;
 pub mod schema;
 
 use crate::error::{AppError, AppResult, ErrorCode};
+use history::{ChangeLabel, Edit, History, HistoryState};
 use rusqlite::{Connection, OpenFlags};
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -20,6 +24,8 @@ pub const APPLICATION_ID: i32 = 0x445A_484E;
 pub struct TreeFile {
     conn: Connection,
     path: PathBuf,
+    /// Undo/redo for this session; dropped when the tree closes.
+    history: History,
 }
 
 impl TreeFile {
@@ -48,10 +54,7 @@ impl TreeFile {
         )?;
         tx.commit()?;
 
-        Ok(Self {
-            conn,
-            path: path.to_path_buf(),
-        })
+        Ok(Self::new(conn, path))
     }
 
     /// Opens an existing tree: checks that it is a Dzhins tree, that it is not damaged,
@@ -76,10 +79,15 @@ impl TreeFile {
         check_integrity(&conn)?;
         schema::migrate(&mut conn, schema::MIGRATIONS)?;
 
-        Ok(Self {
+        Ok(Self::new(conn, path))
+    }
+
+    fn new(conn: Connection, path: &Path) -> Self {
+        Self {
             conn,
             path: path.to_path_buf(),
-        })
+            history: History::default(),
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -106,6 +114,29 @@ impl TreeFile {
         self.conn
             .execute("VACUUM INTO ?1", [dest.to_string_lossy()])?;
         Ok(())
+    }
+
+    /// Changes the tree in one transaction that becomes one undo step (see `history.rs`).
+    pub fn edit<T>(
+        &mut self,
+        label: ChangeLabel,
+        f: impl FnOnce(&mut Edit<'_>) -> AppResult<T>,
+    ) -> AppResult<T> {
+        self.history.edit(&mut self.conn, label, f)
+    }
+
+    /// Undoes the last change. Returns false if there was nothing to undo.
+    pub fn undo(&mut self) -> AppResult<bool> {
+        self.history.undo(&mut self.conn)
+    }
+
+    /// Redoes the last undone change. Returns false if there was nothing to redo.
+    pub fn redo(&mut self) -> AppResult<bool> {
+        self.history.redo(&mut self.conn)
+    }
+
+    pub fn history_state(&self) -> HistoryState {
+        self.history.state()
     }
 
     /// Closes the file and releases the lock.

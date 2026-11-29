@@ -21,10 +21,12 @@ import {
   IconTrees,
   IconX,
 } from "@tabler/icons-react";
+import { Notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { treesApi } from "../api/trees";
 import { WindowTitleSync } from "../app/WindowTitleSync";
+import { HistoryButtons } from "../features/trees/HistoryButtons";
 import { useOpenTree } from "../features/trees/treeContext";
 import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
 import { TREE_NAV_ITEMS } from "./navItems";
@@ -38,6 +40,7 @@ export function AppLayout() {
   return (
     <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 0 }} padding="lg">
       <WindowTitleSync />
+      <Notifications position="bottom-right" />
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap" w={240 - 16}>
@@ -60,6 +63,7 @@ export function AppLayout() {
           </Tooltip>
 
           <Group gap="xs" wrap="nowrap">
+            {treeOpen && <HistoryButtons />}
             <LanguageMenu />
             <ThemeToggle />
           </Group>

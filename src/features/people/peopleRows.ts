@@ -1,0 +1,77 @@
+import type { SortingState } from "@tanstack/react-table";
+import type { PersonSummary } from "../../api/people";
+import { searchKey } from "../../lib/search";
+import { storedValue } from "../settings/preferences";
+import { allNameParts, formatName, type NameFormat } from "./names";
+
+/** A row of the people list: the person plus what is worked out once per load. */
+export interface PersonRow {
+  person: PersonSummary;
+  /** The name in the chosen format; "" for a person without a name. */
+  displayName: string;
+  /** The additional names, formatted and joined. */
+  otherNames: string;
+  /** All names of the person, ready for matching a search (see `lib/search.ts`). */
+  searchKey: string;
+}
+
+export function toRow(person: PersonSummary, format: NameFormat): PersonRow {
+  const otherNames = person.otherNames
+    .map((name) => formatName(name, format))
+    .filter((name) => name !== "")
+    .join("; ");
+  const everything = [person.name, ...person.otherNames].map(allNameParts).join(" ");
+  return {
+    person,
+    displayName: formatName(person.name, format),
+    otherNames,
+    searchKey: searchKey(everything),
+  };
+}
+
+/** The list starts sorted by name, А to Я. */
+export const DEFAULT_SORTING: SortingState = [{ id: "name", desc: false }];
+
+/** Columns that can be switched on and off ("name" is always shown). Spec 6.3. */
+export const OPTIONAL_COLUMNS = [
+  "sex",
+  "status",
+  "prefix",
+  "given",
+  "patronymic",
+  "surname",
+  "birthSurname",
+  "nickname",
+  "otherNames",
+  "updatedAt",
+] as const;
+export type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number];
+export type ColumnChoice = Record<OptionalColumn, boolean>;
+
+export const DEFAULT_COLUMNS: ColumnChoice = {
+  sex: true,
+  status: true,
+  prefix: false,
+  given: false,
+  patronymic: false,
+  surname: false,
+  birthSurname: false,
+  nickname: false,
+  otherNames: false,
+  updatedAt: false,
+};
+
+/** The chosen columns, remembered between sessions. */
+export const peopleColumnsSetting = storedValue<ColumnChoice>(
+  "dzhins.peopleColumns",
+  DEFAULT_COLUMNS,
+  (value) => {
+    if (typeof value !== "object" || value === null) return undefined;
+    const stored = value as Record<string, unknown>;
+    const choice = { ...DEFAULT_COLUMNS };
+    for (const column of OPTIONAL_COLUMNS) {
+      if (typeof stored[column] === "boolean") choice[column] = stored[column];
+    }
+    return choice;
+  },
+);

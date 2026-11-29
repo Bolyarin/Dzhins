@@ -78,6 +78,16 @@ impl Library {
         self.open.as_ref().map(info).transpose()
     }
 
+    /// The open tree, for reading.
+    pub fn tree(&self) -> AppResult<&TreeFile> {
+        self.open.as_ref().ok_or_else(no_tree_open)
+    }
+
+    /// The open tree, for changing.
+    pub fn tree_mut(&mut self) -> AppResult<&mut TreeFile> {
+        self.open.as_mut().ok_or_else(no_tree_open)
+    }
+
     /// Creates `<folder>\<name>.dzhins` and opens it instead of the current tree.
     pub fn create(&mut self, folder: &Path, name: &str) -> AppResult<OpenTreeInfo> {
         let name = validate_tree_name(name)?;
@@ -185,6 +195,10 @@ fn info(tree: &TreeFile) -> AppResult<OpenTreeInfo> {
         folder: display(parent(tree.path())),
         schema_version: tree.schema_version()?,
     })
+}
+
+fn no_tree_open() -> AppError {
+    AppError::new(ErrorCode::NoTreeOpen, "no tree is open")
 }
 
 fn display(path: &Path) -> String {
@@ -320,6 +334,19 @@ mod tests {
         assert!(!lib.list()[0].is_open);
         // Unlocked: another program (here a plain TreeFile) can open it.
         TreeFile::open(Path::new(&info.path)).unwrap();
+    }
+
+    #[test]
+    fn the_open_tree_is_reachable_only_while_open() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library();
+        assert_eq!(lib.tree().err().unwrap().code, ErrorCode::NoTreeOpen);
+        assert_eq!(lib.tree_mut().err().unwrap().code, ErrorCode::NoTreeOpen);
+
+        lib.create(dir.path(), "tree").unwrap();
+        assert!(lib.tree().unwrap().list_people().unwrap().is_empty());
+        lib.close().unwrap();
+        assert_eq!(lib.tree().err().unwrap().code, ErrorCode::NoTreeOpen);
     }
 
     #[test]

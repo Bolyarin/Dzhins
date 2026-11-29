@@ -1,0 +1,246 @@
+import {
+  Alert,
+  Badge,
+  Button,
+  Center,
+  Checkbox,
+  CloseButton,
+  Group,
+  Loader,
+  Menu,
+  Paper,
+  Popover,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { IconColumns, IconFlask, IconPlus, IconSearch } from "@tabler/icons-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router";
+import type { SortingState } from "@tanstack/react-table";
+import { errorMessage } from "../../api/errors";
+import { peopleApi, type PersonSummary } from "../../api/people";
+import { matchesKeys, queryKeys } from "../../lib/search";
+import { useStoredValue } from "../settings/preferences";
+import { useOpenTree } from "../trees/treeContext";
+import { useNameFormat } from "./names";
+import { PeopleTable } from "./PeopleTable";
+import { DEFAULT_SORTING, OPTIONAL_COLUMNS, peopleColumnsSetting, toRow } from "./peopleRows";
+import { PersonEditor } from "./PersonEditor";
+
+/** The "People" view: the list of everyone in the tree (spec 6.3). */
+export function PeoplePage() {
+  const { t } = useTranslation();
+  const { tree, ready, revision } = useOpenTree();
+  const nameFormat = useNameFormat();
+  const columns = useStoredValue(peopleColumnsSetting);
+
+  const [people, setPeople] = useState<PersonSummary[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [editor, setEditor] = useState<{ personId: number | null } | null>(null);
+  const openEditor = useCallback((personId: number) => setEditor({ personId }), []);
+  const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
+
+  const path = tree?.path;
+  useEffect(() => {
+    if (!path) return;
+    let cancelled = false;
+    peopleApi
+      .list()
+      .then((list) => {
+        if (cancelled) return;
+        setPeople(list);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [path, revision]);
+
+  const rows = useMemo(
+    () => (people ?? []).map((person) => toRow(person, nameFormat)),
+    [people, nameFormat],
+  );
+  const shown = useMemo(() => {
+    const keys = queryKeys(deferredQuery);
+    return keys.length ? rows.filter((row) => matchesKeys(row.searchKey, keys)) : rows;
+  }, [rows, deferredQuery]);
+
+  if (!ready) {
+    return (
+      <Center h={200}>
+        <Loader />
+      </Center>
+    );
+  }
+  if (!tree) return <Navigate to="/" replace />;
+
+  const total = rows.length;
+  const filtering = queryKeys(query).length > 0;
+
+  return (
+    <Stack
+      gap="md"
+      h="calc(100dvh - var(--app-shell-header-height, 56px) - 2 * var(--mantine-spacing-lg))"
+    >
+      <Group justify="space-between" wrap="nowrap">
+        <Group gap="sm" wrap="nowrap">
+          <Title order={2}>{t("people.title")}</Title>
+          {people && (
+            <Badge variant="light" size="lg" aria-live="polite">
+              {filtering
+                ? t("people.shownOf", { shown: shown.length, total })
+                : t("people.count", { count: total })}
+            </Badge>
+          )}
+        </Group>
+        <Group gap="xs" wrap="nowrap">
+          {import.meta.env.DEV && <SampleDataMenu />}
+          <ColumnPicker />
+          <Button
+            leftSection={<IconPlus size={16} />}
+            onClick={() => setEditor({ personId: null })}
+          >
+            {t("people.add")}
+          </Button>
+        </Group>
+      </Group>
+
+      <TextInput
+        aria-label={t("people.search")}
+        placeholder={t("people.searchPlaceholder")}
+        leftSection={<IconSearch size={16} />}
+        value={query}
+        onChange={(event) => setQuery(event.currentTarget.value)}
+        rightSection={
+          query && <CloseButton aria-label={t("people.clearSearch")} onClick={() => setQuery("")} />
+        }
+        maw={480}
+      />
+
+      {error !== null && (
+        <Alert color="red" role="alert">
+          {errorMessage(t, error)}
+        </Alert>
+      )}
+
+      {people === null ? (
+        error === null && (
+          <Center h={200}>
+            <Loader />
+          </Center>
+        )
+      ) : total === 0 ? (
+        <Paper withBorder p="xl">
+          <Stack align="center" gap="sm">
+            <Text c="dimmed">{t("people.empty")}</Text>
+            <Button variant="light" onClick={() => setEditor({ personId: null })}>
+              {t("people.addFirst")}
+            </Button>
+          </Stack>
+        </Paper>
+      ) : shown.length === 0 ? (
+        <Paper withBorder p="xl">
+          <Text c="dimmed" ta="center">
+            {t("people.noResults", { query: query.trim() })}
+          </Text>
+        </Paper>
+      ) : (
+        <PeopleTable
+          rows={shown}
+          columns={columns}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          onOpen={openEditor}
+        />
+      )}
+
+      <PersonEditor
+        opened={editor !== null}
+        personId={editor?.personId ?? null}
+        onClose={() => setEditor(null)}
+      />
+    </Stack>
+  );
+}
+
+/** Switches the optional columns on and off; the choice is remembered. */
+function ColumnPicker() {
+  const { t } = useTranslation();
+  const columns = useStoredValue(peopleColumnsSetting);
+
+  return (
+    <Popover position="bottom-end" shadow="md" withinPortal>
+      <Popover.Target>
+        <Button variant="default" leftSection={<IconColumns size={16} />}>
+          {t("people.chooseColumns")}
+        </Button>
+      </Popover.Target>
+      <Popover.Dropdown>
+        <Stack gap="xs" role="group" aria-label={t("people.chooseColumns")}>
+          {OPTIONAL_COLUMNS.map((column) => (
+            <Checkbox
+              key={column}
+              label={t(`people.columns.${column}`)}
+              checked={columns[column]}
+              onChange={(event) =>
+                peopleColumnsSetting.set({ ...columns, [column]: event.currentTarget.checked })
+              }
+            />
+          ))}
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
+
+/** Development only: fills the tree with made-up people (plan 1.2). */
+function SampleDataMenu() {
+  const { t } = useTranslation();
+  const { changed } = useOpenTree();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const add = async (count: number) => {
+    setBusy(true);
+    setError(null);
+    try {
+      changed(await peopleApi.addSamples(count));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Menu position="bottom-end" withinPortal>
+      <Menu.Target>
+        <Button
+          variant="subtle"
+          color={error === null ? "gray" : "red"}
+          leftSection={<IconFlask size={16} />}
+          loading={busy}
+          title={error === null ? undefined : errorMessage(t, error)}
+        >
+          {t("people.sampleData")}
+        </Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>{t("people.devOnly")}</Menu.Label>
+        {[1000, 10000].map((count) => (
+          <Menu.Item key={count} onClick={() => void add(count)}>
+            {t("people.addSamples", { count })}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}

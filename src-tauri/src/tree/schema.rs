@@ -15,10 +15,16 @@ pub struct Migration {
 }
 
 /// All migrations, in order. Never edit a released migration: add a new one instead.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("migrations/0001_tree_meta.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("migrations/0001_tree_meta.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("migrations/0002_people.sql"),
+    },
+];
 
 /// The schema version that this build of the app writes.
 pub fn latest_version(migrations: &[Migration]) -> u32 {
@@ -92,6 +98,25 @@ mod tests {
         migrate(&mut conn, MIGRATIONS).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), latest_version(MIGRATIONS));
         assert!(table_exists(&conn, "tree_meta"));
+        assert!(table_exists(&conn, "person"));
+        assert!(table_exists(&conn, "person_name"));
+    }
+
+    #[test]
+    fn a_version_1_file_gets_the_people_tables() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..1]).unwrap();
+        conn.execute("INSERT INTO tree_meta (key, value) VALUES ('k', 'v')", [])
+            .unwrap();
+
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 1);
+        assert!(table_exists(&conn, "person"));
+        let kept: String = conn
+            .query_row("SELECT value FROM tree_meta WHERE key = 'k'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(kept, "v");
     }
 
     #[test]

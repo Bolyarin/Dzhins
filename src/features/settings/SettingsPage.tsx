@@ -9,6 +9,7 @@ import {
 } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { LANGUAGES, currentLanguage, isLanguage, setLanguage } from "../../i18n";
+import { NAME_FORMATS, nameFormatSetting, useNameFormat, type NameFormat } from "../people/names";
 
 const COLOR_SCHEMES: readonly MantineColorScheme[] = ["auto", "light", "dark"];
 
@@ -19,6 +20,7 @@ function isColorScheme(value: string): value is MantineColorScheme {
 export function SettingsPage() {
   const { t } = useTranslation();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
+  const nameFormat = useNameFormat();
 
   const themeLabels: Record<MantineColorScheme, string> = {
     auto: t("settings.themeAuto"),
@@ -60,6 +62,21 @@ export function SettingsPage() {
                 if (isColorScheme(value)) setColorScheme(value);
               }}
               data={COLOR_SCHEMES.map((scheme) => ({ value: scheme, label: themeLabels[scheme] }))}
+            />
+          </Stack>
+
+          <Stack gap={6}>
+            <Text fw={500} id="settings-name-format">
+              {t("settings.nameFormat")}
+            </Text>
+            <SegmentedControl
+              aria-labelledby="settings-name-format"
+              value={nameFormat}
+              onChange={(value) => nameFormatSetting.set(value as NameFormat)}
+              data={NAME_FORMATS.map((format) => ({
+                value: format,
+                label: t(`settings.nameFormats.${format}`),
+              }))}
             />
           </Stack>
         </Stack>

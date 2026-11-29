@@ -1,29 +1,13 @@
-//! Tauri commands called by the UI (`src/api/trees.ts`).
-//!
-//! The commands are `async` so that file work runs on a background thread
-//! instead of blocking the window.
+//! Commands for the start screen: the list of trees, opening and closing.
 
+use super::AppState;
 use crate::error::{AppError, AppResult, ErrorCode};
-use crate::library::{Library, OpenTreeInfo, TreeListItem};
+use crate::library::{OpenTreeInfo, TreeListItem};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager, State};
 
 /// Folder under "Documents" where new trees go by default.
 pub const DEFAULT_FOLDER_NAME: &str = "Dzhins";
-
-pub struct AppState(Mutex<Library>);
-
-impl AppState {
-    pub fn new(library: Library) -> Self {
-        Self(Mutex::new(library))
-    }
-
-    pub fn library(&self) -> MutexGuard<'_, Library> {
-        // A panic while holding the lock must not make every later command fail.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
 
 #[tauri::command]
 pub async fn list_trees(state: State<'_, AppState>) -> AppResult<Vec<TreeListItem>> {

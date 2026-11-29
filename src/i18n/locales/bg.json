@@ -68,6 +68,106 @@
     "close": "Затвори дървото",
     "viewComingSoon": "Този изглед идва в стъпка {{step}} от плана."
   },
+  "people": {
+    "title": "Хора",
+    "count_one": "{{count, number}} човек",
+    "count_other": "{{count, number}} души",
+    "shownOf": "{{shown, number}} от {{total, number}}",
+    "search": "Търсене на хора",
+    "searchPlaceholder": "Търси по име, на кирилица или латиница…",
+    "clearSearch": "Изчисти търсенето",
+    "add": "Добави човек",
+    "addFirst": "Добави първия човек",
+    "empty": "В дървото още няма хора.",
+    "noResults": "Никой не отговаря на „{{query}}“.",
+    "unnamed": "(без име)",
+    "chooseColumns": "Колони",
+    "columns": {
+      "name": "Име",
+      "sex": "Пол",
+      "status": "Жив/починал",
+      "prefix": "Титла",
+      "given": "Собствено име",
+      "patronymic": "Презиме",
+      "surname": "Фамилия",
+      "birthSurname": "Фамилия по рождение",
+      "nickname": "Прякор",
+      "otherNames": "Други имена",
+      "updatedAt": "Последна промяна"
+    },
+    "sampleData": "Тестови данни",
+    "devOnly": "Само при разработка",
+    "addSamples": "Добави {{count, number}} измислени хора"
+  },
+  "sex": {
+    "male": "Мъж",
+    "female": "Жена",
+    "other": "Друг",
+    "unknown": "Неизвестен"
+  },
+  "status": {
+    "auto": "Автоматично",
+    "living": "Жив(а)",
+    "living_male": "Жив",
+    "living_female": "Жива",
+    "deceased": "Починал(а)",
+    "deceased_male": "Починал",
+    "deceased_female": "Починала"
+  },
+  "person": {
+    "newTitle": "Нов човек",
+    "editTitle": "Редакция на човек",
+    "sex": "Пол",
+    "living": "Жив или починал",
+    "livingHint": "„Автоматично“ ще се определя по събитията (смърт, погребение, година на раждане), когато ги има.",
+    "mainName": "Име",
+    "otherNames": "Други имена",
+    "otherNameKind": "Вид на името",
+    "addOtherName": "Добави друго име",
+    "removeOtherName": "Премахни това име",
+    "fields": {
+      "prefix": "Титла",
+      "given": "Име",
+      "patronymic": "Презиме",
+      "surname": "Фамилия",
+      "birthSurname": "Фамилия по рождение",
+      "nickname": "Прякор",
+      "suffix": "Суфикс"
+    },
+    "placeholders": {
+      "prefix": "д-р, поп, хаджи",
+      "suffix": "мл., ст., III"
+    },
+    "kinds": {
+      "birth": "По рождение",
+      "married": "След брак",
+      "adopted": "След осиновяване",
+      "latin": "На латиница",
+      "alias": "Псевдоним",
+      "religious": "Духовно (монашеско) име",
+      "other": "Друго"
+    },
+    "save": "Запази",
+    "cancel": "Отказ",
+    "delete": "Изтрий",
+    "deleteTitle": "Изтриване на човек",
+    "deleteText": "„{{name}}“ ще бъде изтрит(а) от дървото заедно с всичките си имена. Можеш да го върнеш с „Отмени“ (Ctrl+Z).",
+    "deleteConfirm": "Изтрий"
+  },
+  "history": {
+    "undo": "Отмени: {{change}}",
+    "redo": "Повтори: {{change}}",
+    "nothingToUndo": "Няма какво да се отмени",
+    "nothingToRedo": "Няма какво да се повтори",
+    "undone": "Отменено: {{change}}",
+    "redone": "Повторено: {{change}}",
+    "actions": {
+      "addPerson": "добавяне на {{subject}}",
+      "editPerson": "редакция на {{subject}}",
+      "deletePerson": "изтриване на {{subject}}",
+      "addSamplePeople": "добавяне на {{subject, number}} измислени хора"
+    }
+  },
   "errors": {
     "notFound": "Файлът не съществува. Може да е преместен или изтрит.",
     "alreadyExists": "В тази папка вече има дърво с това име.",
@@ -77,6 +177,9 @@
     "corrupt": "Файлът е повреден и не може да се отвори.",
     "inUse": "Дървото вече е отворено в друг прозорец или програма.",
     "treeIsOpen": "Първо затвори дървото.",
+    "noTreeOpen": "Няма отворено дърво.",
+    "recordNotFound": "Записът вече не съществува. Може да е изтрит.",
+    "invalidInput": "Данните не може да се запишат: {{details}}",
     "io": "Грешка при работа с файла: {{details}}",
     "database": "Грешка в базата данни: {{details}}",
     "unknown": "Неочаквана грешка: {{details}}"
@@ -87,7 +190,13 @@
     "theme": "Тема",
     "themeAuto": "Системна",
     "themeLight": "Светла",
-    "themeDark": "Тъмна"
+    "themeDark": "Тъмна",
+    "nameFormat": "Формат на имената",
+    "nameFormats": {
+      "givenSurname": "Иван Петров",
+      "givenPatronymicSurname": "Иван Георгиев Петров",
+      "surnameGiven": "Петров, Иван"
+    }
   },
   "languages": {
     "bg": "Български",
