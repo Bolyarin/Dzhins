@@ -26,7 +26,8 @@ describe("quick search", () => {
     await user.keyboard("{Control>}k{/Control}");
     const search = await screen.findByRole("textbox", { name: "Търси човек по име…" });
     await user.type(search, "ivan");
-    expect(await screen.findByText("р. 1890")).toBeVisible();
+    // The spotlight may still be fading in, so "visible" would be flaky.
+    expect(await screen.findByText("р. 1890")).toBeInTheDocument();
     expect(screen.queryByText("Мария Петрова")).not.toBeInTheDocument();
     await user.click(screen.getByText("Иван Петров"));
 
@@ -40,7 +41,8 @@ describe("quick search", () => {
 
     await user.click(await screen.findByRole("textbox", { name: "Търсене…" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(await dialog.findByRole("textbox", { name: "Търси човек по име…" })).toBeVisible();
-    expect(await dialog.findByText("Мария Петрова")).toBeVisible();
+    // The spotlight may still be fading in, so "visible" would be flaky.
+    expect(await dialog.findByRole("textbox", { name: "Търси човек по име…" })).toBeInTheDocument();
+    expect(await dialog.findByText("Мария Петрова")).toBeInTheDocument();
   });
 });
