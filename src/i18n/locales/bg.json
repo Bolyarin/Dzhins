@@ -158,7 +158,16 @@
     "deleteText": "„{{name}}“ ще бъде изтрит(а) от дървото заедно с всичките си имена. Можеш да го върнеш с „Отмени“ (Ctrl+Z).",
     "deleteConfirm": "Изтрий",
     "period": "Период",
-    "periodPlaceholder": "напр. от 1912"
+    "periodPlaceholder": "напр. от 1912",
+    "tabs": {
+      "data": "Основни данни",
+      "family": "Семейство"
+    },
+    "familyAfterSave": "Запази човека, за да добавяш роднини.",
+    "unsavedTitle": "Незапазени промени",
+    "unsavedText": "Промените в основните данни не са запазени. Да се отхвърлят ли?",
+    "stay": "Остани",
+    "discard": "Отхвърли промените"
   },
   "events": {
     "title": "Събития",
@@ -184,7 +193,86 @@
     "military": "Военна служба",
     "religion": "Религия",
     "award": "Награда",
+    "engagement": "Годеж",
+    "civil_marriage": "Граждански брак",
+    "church_marriage": "Църковен брак",
+    "separation": "Раздяла",
+    "divorce": "Развод",
     "other": "Друго"
+  },
+  "relatives": {
+    "immediateHint": "Промените в този раздел се записват веднага и се отменят с Ctrl+Z.",
+    "parents": "Родители",
+    "noParents": "Няма въведени родители.",
+    "siblings": "Братя и сестри",
+    "noSiblings": "Няма въведени братя и сестри.",
+    "couples": "Партньори и деца",
+    "noCouples": "Няма въведени партньори и деца.",
+    "children": "Деца",
+    "add": {
+      "father": "Добави баща",
+      "mother": "Добави майка",
+      "partner": "Добави партньор",
+      "child": "Добави дете",
+      "sibling": "Добави брат или сестра"
+    },
+    "addTitle": {
+      "father": "Баща на {{name}}",
+      "mother": "Майка на {{name}}",
+      "partner": "Партньор на {{name}}",
+      "child": "Дете на {{name}}",
+      "sibling": "Брат или сестра на {{name}}"
+    },
+    "newPerson": "Нов човек",
+    "existingPerson": "От дървото",
+    "person": "Човек",
+    "personPlaceholder": "Търси по име, на кирилица или латиница",
+    "pickPerson": "Изберете човек от списъка.",
+    "relation": "Връзка",
+    "birth": "Дата на раждане",
+    "submit": "Добави",
+    "half": "полубрат или полусестра",
+    "half_male": "полубрат",
+    "half_female": "полусестра",
+    "unknownPartner": "(неизвестен)",
+    "noPartner": "без партньор",
+    "with": "с",
+    "and": " и ",
+    "editFamily": "Редактирай семейството",
+    "born": "р. {{year}}",
+    "died": "п. {{year}}",
+    "relationTo": "{{relation}} за {{name}}"
+  },
+  "familyKinds": {
+    "marriage": "брак",
+    "civil_union": "граждански съюз",
+    "cohabitation": "съжителство",
+    "unknown": "неизвестно"
+  },
+  "childRelations": {
+    "biological": "биологично",
+    "adopted": "осиновено",
+    "step": "доведено",
+    "foster": "приемно",
+    "unknown": "неизвестна връзка"
+  },
+  "family": {
+    "title": "Семейство",
+    "partner1": "Партньор 1",
+    "partner2": "Партньор 2",
+    "kind": "Тип",
+    "events": "Събития на двойката",
+    "children": "Деца",
+    "noChildren": "Няма деца.",
+    "relationTo": "Връзка с {{name}}",
+    "addChild": "Добави дете от дървото",
+    "removeChild": "Махни {{name}} от семейството",
+    "needsSomeone": "Семейство без партньори трябва да има поне две деца.",
+    "delete": "Изтрий семейството",
+    "deleteTitle": "Изтриване на семейството",
+    "deleteText": "Двойката и събитията ѝ ще бъдат изтрити. Хората остават в дървото. Може да се върне с отмяна (Ctrl+Z).",
+    "deleteConfirm": "Изтрий",
+    "back": "Назад"
   },
   "dates": {
     "placeholder": "напр. 5.3.1890, около 1890, между 1880 и 1885",
@@ -260,7 +348,14 @@
       "addSamplePeople": "добавяне на {{subject, number}} измислени хора",
       "addPlace": "добавяне на място {{subject}}",
       "editPlace": "редакция на място {{subject}}",
-      "deletePlace": "изтриване на място {{subject}}"
+      "deletePlace": "изтриване на място {{subject}}",
+      "addFather": "добавяне на баща {{subject}}",
+      "addMother": "добавяне на майка {{subject}}",
+      "addPartner": "добавяне на партньор {{subject}}",
+      "addChild": "добавяне на дете {{subject}}",
+      "addSibling": "добавяне на брат или сестра {{subject}}",
+      "editFamily": "редакция на семейството {{subject}}",
+      "deleteFamily": "изтриване на семейството {{subject}}"
     }
   },
   "errors": {
@@ -278,7 +373,9 @@
     "io": "Грешка при работа с файла: {{details}}",
     "database": "Грешка в базата данни: {{details}}",
     "unknown": "Неочаквана грешка: {{details}}",
-    "recordInUse": "Записът се използва другаде и не може да се изтрие."
+    "recordInUse": "Записът се използва другаде и не може да се изтрие.",
+    "relationshipLoop": "Така някой би станал свой собствен родител или предшественик.",
+    "alreadyRelated": "Тези хора вече са свързани така."
   },
   "settings": {
     "title": "Настройки",

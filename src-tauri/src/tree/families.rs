@@ -1,0 +1,1337 @@
+//! Couples (families) and their children (spec 5.6), and the kinship questions that the
+//! family section of the person form asks: parents, partners, children, siblings and
+//! half-siblings (spec 6.4).
+//!
+//! A family has up to two partners and any number of children. Each child has its own
+//! relation (biological, adopted, …) to each partner. A person can be a child in several
+//! families (e.g. birth parents and adoptive parents) and a partner in several (remarriage).
+
+use super::TreeFile;
+use super::dates::{DateValue, date_from_column};
+use super::events::{EventData, EventOwner, owner_events, save_events};
+use super::history::{Action, ChangeLabel, Edit};
+use super::people::{
+    NameFields, PersonData, Sex, insert_person, main_name, now, person_exists, person_missing,
+};
+use crate::error::{AppError, AppResult, ErrorCode};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashSet, VecDeque};
+
+text_enum!(FamilyKind {
+    Marriage = "marriage",
+    CivilUnion = "civil_union",
+    Cohabitation = "cohabitation",
+    Unknown = "unknown",
+});
+
+text_enum!(
+    /// How a child is related to one of the partners of its family.
+    ChildRelation {
+        Biological = "biological",
+        Adopted = "adopted",
+        Step = "step",
+        Foster = "foster",
+        Unknown = "unknown",
+    }
+);
+
+text_enum!(
+    /// What the quick-add buttons add (spec 6.4).
+    RelativeKind {
+        Father = "father",
+        Mother = "mother",
+        Partner = "partner",
+        Child = "child",
+        Sibling = "sibling",
+    }
+);
+
+fn biological() -> ChildRelation {
+    ChildRelation::Biological
+}
+
+/// A child of a family as the family form sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildData {
+    pub person_id: i64,
+    /// The relation to partner 1.
+    #[serde(default = "biological")]
+    pub relation1: ChildRelation,
+    /// The relation to partner 2.
+    #[serde(default = "biological")]
+    pub relation2: ChildRelation,
+}
+
+/// Everything the family form changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FamilyData {
+    pub kind: FamilyKind,
+    #[serde(default)]
+    pub partner1: Option<i64>,
+    #[serde(default)]
+    pub partner2: Option<i64>,
+    #[serde(default)]
+    pub events: Vec<EventData>,
+    /// By birth when read; the order sent does not matter (the children are always
+    /// shown by birth).
+    #[serde(default)]
+    pub children: Vec<ChildData>,
+}
+
+impl FamilyData {
+    fn cleaned(self) -> AppResult<Self> {
+        if self.partner1.is_some() && self.partner1 == self.partner2 {
+            return Err(AppError::new(
+                ErrorCode::InvalidInput,
+                "the two partners are the same person",
+            ));
+        }
+        let mut seen = HashSet::new();
+        if self
+            .children
+            .iter()
+            .any(|child| !seen.insert(child.person_id))
+        {
+            return Err(AppError::new(
+                ErrorCode::InvalidInput,
+                "a child is listed twice",
+            ));
+        }
+        let events = self
+            .events
+            .into_iter()
+            .map(EventData::cleaned)
+            .collect::<AppResult<_>>()?;
+        Ok(Self { events, ..self })
+    }
+}
+
+/// A family as the family form gets it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Family {
+    pub id: i64,
+    #[serde(flatten)]
+    pub data: FamilyData,
+}
+
+/// Enough about a person to show them among relatives: "Иван Петров (1890–1950)".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonBrief {
+    pub id: i64,
+    pub sex: Sex,
+    pub name: NameFields,
+    pub birth: Option<DateValue>,
+    pub death: Option<DateValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildBrief {
+    pub person: PersonBrief,
+    pub relation1: ChildRelation,
+    pub relation2: ChildRelation,
+}
+
+/// A family as the family section shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FamilyBrief {
+    pub id: i64,
+    pub kind: FamilyKind,
+    pub partner1: Option<PersonBrief>,
+    pub partner2: Option<PersonBrief>,
+    /// The date of the couple's first dated event (usually the marriage).
+    pub date: Option<DateValue>,
+    /// By birth; those without a date last, in the order they were added.
+    pub children: Vec<ChildBrief>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiblingBrief {
+    pub person: PersonBrief,
+    /// Shares only one parent: a child of another couple of the father or the mother.
+    pub half: bool,
+}
+
+/// The relatives of one person, for the family section (spec 6.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonFamily {
+    /// The families the person is a child in.
+    pub parents: Vec<FamilyBrief>,
+    /// The families the person is a partner in, by date.
+    pub couples: Vec<FamilyBrief>,
+    /// By birth.
+    pub siblings: Vec<SiblingBrief>,
+}
+
+/// The relative to add: someone already in the tree, or a new person.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RelativeRef {
+    Existing(i64),
+    New(Box<PersonData>),
+}
+
+/// What a quick-add button sends.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRelative {
+    pub kind: RelativeKind,
+    pub person: RelativeRef,
+    /// For a child: the couple it belongs to (needed when the person has several).
+    #[serde(default)]
+    pub family_id: Option<i64>,
+    /// For a parent or a child: how they are related.
+    #[serde(default = "biological")]
+    pub relation: ChildRelation,
+}
+
+impl TreeFile {
+    pub fn get_family(&self, id: i64) -> AppResult<Family> {
+        let row = family_row(&self.conn, id)?.ok_or_else(|| family_missing(id))?;
+        let mut children = child_rows(&self.conn, id)?;
+        sort_by_birth(&self.conn, &mut children, |child| {
+            (child.person, child.link)
+        })?;
+        Ok(Family {
+            id,
+            data: FamilyData {
+                kind: row.kind,
+                partner1: row.partners[0],
+                partner2: row.partners[1],
+                events: owner_events(&self.conn, EventOwner::Family(id))?,
+                children: children
+                    .into_iter()
+                    .map(|child| ChildData {
+                        person_id: child.person,
+                        relation1: child.relations[0],
+                        relation2: child.relations[1],
+                    })
+                    .collect(),
+            },
+        })
+    }
+
+    /// Saves the family form: partners, type, events and children.
+    pub fn update_family(&mut self, id: i64, data: FamilyData) -> AppResult<()> {
+        let data = data.cleaned()?;
+        let subject = family_subject(&self.conn, [data.partner1, data.partner2])?;
+        self.edit(ChangeLabel::new(Action::EditFamily, subject), |edit| {
+            if family_row(edit.conn(), id)?.is_none() {
+                return Err(family_missing(id));
+            }
+            let people = [data.partner1, data.partner2]
+                .into_iter()
+                .flatten()
+                .chain(data.children.iter().map(|child| child.person_id));
+            for person in people {
+                if !person_exists(edit.conn(), person)? {
+                    return Err(person_missing(person));
+                }
+            }
+            edit.update(
+                "family",
+                id,
+                &[
+                    ("kind", data.kind.into()),
+                    ("partner1_id", data.partner1.into()),
+                    ("partner2_id", data.partner2.into()),
+                ],
+            )?;
+            // Children are matched to the saved rows by person, so taking a child out
+            // and putting it back keeps its row.
+            let existing = child_rows(edit.conn(), id)?;
+            let links: Vec<i64> = existing.iter().map(|child| child.link).collect();
+            let link_of = |child: &ChildData| {
+                existing
+                    .iter()
+                    .find(|row| row.person == child.person_id)
+                    .map(|row| row.link)
+            };
+            edit.sync(
+                "family_child",
+                &links,
+                &data.children,
+                link_of,
+                |_, child| {
+                    Ok(child_values(
+                        id,
+                        child.person_id,
+                        [child.relation1, child.relation2],
+                    ))
+                },
+            )?;
+            save_events(edit, EventOwner::Family(id), &data.events)?;
+            check_family(edit.conn(), id)
+        })
+    }
+
+    /// Deletes a couple with its events. The people stay.
+    pub fn delete_family(&mut self, id: i64) -> AppResult<()> {
+        let row = family_row(&self.conn, id)?.ok_or_else(|| family_missing(id))?;
+        let subject = family_subject(&self.conn, row.partners)?;
+        self.edit(ChangeLabel::new(Action::DeleteFamily, subject), |edit| {
+            delete_family_rows(edit, id)
+        })
+    }
+
+    /// The parents, couples and siblings of a person.
+    pub fn person_family(&self, person_id: i64) -> AppResult<PersonFamily> {
+        let conn = &self.conn;
+        if !person_exists(conn, person_id)? {
+            return Err(person_missing(person_id));
+        }
+        let parent_families = families_as_child(conn, person_id)?;
+        let parents = parent_families
+            .iter()
+            .map(|&id| family_brief(conn, id))
+            .collect::<AppResult<_>>()?;
+
+        let mut couple_ids = families_as_partner(conn, person_id)?;
+        let mut keyed = Vec::with_capacity(couple_ids.len());
+        for id in couple_ids.drain(..) {
+            keyed.push((first_event_day(conn, id)?, id));
+        }
+        keyed.sort_by_key(|&(day, id)| (day.is_none(), day, id));
+        let couples = keyed
+            .into_iter()
+            .map(|(_, id)| family_brief(conn, id))
+            .collect::<AppResult<_>>()?;
+
+        // Full siblings share a family with the person; half-siblings are children of
+        // another couple of one of the parents.
+        let mut siblings: Vec<(i64, bool)> = Vec::new();
+        for &family in &parent_families {
+            for child in child_rows(conn, family)? {
+                if child.person != person_id && !siblings.iter().any(|(id, _)| *id == child.person)
+                {
+                    siblings.push((child.person, false));
+                }
+            }
+        }
+        for parent in parents_of(conn, person_id)? {
+            for family in families_as_partner(conn, parent)? {
+                if parent_families.contains(&family) {
+                    continue;
+                }
+                for child in child_rows(conn, family)? {
+                    if child.person != person_id
+                        && !siblings.iter().any(|(id, _)| *id == child.person)
+                    {
+                        siblings.push((child.person, true));
+                    }
+                }
+            }
+        }
+        sort_by_birth(conn, &mut siblings, |&(person, _)| (person, person))?;
+        let siblings = siblings
+            .into_iter()
+            .map(|(id, half)| {
+                Ok(SiblingBrief {
+                    person: person_brief(conn, id)?,
+                    half,
+                })
+            })
+            .collect::<AppResult<_>>()?;
+
+        Ok(PersonFamily {
+            parents,
+            couples,
+            siblings,
+        })
+    }
+
+    /// Adds a father, mother, partner, child or sibling of a person in one undo step
+    /// (spec 6.4) and returns the relative's id.
+    pub fn add_relative(&mut self, person_id: i64, relative: NewRelative) -> AppResult<i64> {
+        let NewRelative {
+            kind,
+            person,
+            family_id,
+            relation,
+        } = relative;
+        let person = match person {
+            RelativeRef::New(data) => RelativeRef::New(Box::new(data.cleaned()?)),
+            existing => existing,
+        };
+        let subject = match &person {
+            RelativeRef::New(data) => data.name.short(),
+            RelativeRef::Existing(id) => main_name(&self.conn, *id)?.short(),
+        };
+        let action = match kind {
+            RelativeKind::Father => Action::AddFather,
+            RelativeKind::Mother => Action::AddMother,
+            RelativeKind::Partner => Action::AddPartner,
+            RelativeKind::Child => Action::AddChild,
+            RelativeKind::Sibling => Action::AddSibling,
+        };
+        self.edit(ChangeLabel::new(action, subject), |edit| {
+            if !person_exists(edit.conn(), person_id)? {
+                return Err(person_missing(person_id));
+            }
+            let relative_id = match &person {
+                RelativeRef::Existing(id) => {
+                    if !person_exists(edit.conn(), *id)? {
+                        return Err(person_missing(*id));
+                    }
+                    *id
+                }
+                RelativeRef::New(data) => insert_person(edit, data, now())?,
+            };
+            if relative_id == person_id {
+                return Err(loop_error("a person cannot be their own relative"));
+            }
+            let family = match kind {
+                RelativeKind::Father | RelativeKind::Mother => {
+                    add_parent(edit, person_id, relative_id, relation)?
+                }
+                RelativeKind::Partner => {
+                    if families_as_partner(edit.conn(), person_id)?
+                        .iter()
+                        .any(|&family| {
+                            partners_of(edit.conn(), family)
+                                .is_ok_and(|p| p.contains(&Some(relative_id)))
+                        })
+                    {
+                        return Err(already_related("they are already a couple"));
+                    }
+                    edit.insert(
+                        "family",
+                        &[
+                            ("kind", FamilyKind::Marriage.into()),
+                            ("partner1_id", person_id.into()),
+                            ("partner2_id", relative_id.into()),
+                        ],
+                    )?
+                }
+                RelativeKind::Child => {
+                    let family = child_family(edit, person_id, family_id)?;
+                    add_child(edit, family, relative_id, [relation, relation])?;
+                    family
+                }
+                RelativeKind::Sibling => {
+                    let family = sibling_family(edit, person_id)?;
+                    add_child(edit, family, relative_id, [biological(), biological()])?;
+                    family
+                }
+            };
+            check_family(edit.conn(), family)?;
+            Ok(relative_id)
+        })
+    }
+}
+
+/// Takes a person out of all families (when the person is deleted). A family left
+/// without partners and with fewer than two children is deleted with its events.
+pub(super) fn remove_person_from_families(edit: &mut Edit<'_>, person: i64) -> AppResult<()> {
+    let mut affected = Vec::new();
+    for family in families_as_partner(edit.conn(), person)? {
+        let partners = partners_of(edit.conn(), family)?;
+        let values: Vec<(&str, Value)> =
+            [("partner1_id", partners[0]), ("partner2_id", partners[1])]
+                .into_iter()
+                .filter(|(_, partner)| *partner == Some(person))
+                .map(|(column, _)| (column, Value::Null))
+                .collect();
+        edit.update("family", family, &values)?;
+        affected.push(family);
+    }
+    let links: Vec<(i64, i64)> = {
+        let mut stmt = edit.conn().prepare_cached(
+            "SELECT id, family_id FROM family_child WHERE person_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([person], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (link, family) in links {
+        edit.delete("family_child", link)?;
+        affected.push(family);
+    }
+    affected.sort_unstable();
+    affected.dedup();
+    for family in affected {
+        let partners = partners_of(edit.conn(), family)?;
+        if partners.iter().all(Option::is_none) && child_rows(edit.conn(), family)?.len() < 2 {
+            delete_family_rows(edit, family)?;
+        }
+    }
+    Ok(())
+}
+
+fn delete_family_rows(edit: &mut Edit<'_>, family: i64) -> AppResult<()> {
+    save_events(edit, EventOwner::Family(family), &[])?;
+    for child in child_rows(edit.conn(), family)? {
+        edit.delete("family_child", child.link)?;
+    }
+    edit.delete("family", family)
+}
+
+/// Puts a parent into the first family of the child that has a free place, or into a
+/// new family of their own.
+fn add_parent(
+    edit: &mut Edit<'_>,
+    child: i64,
+    parent: i64,
+    relation: ChildRelation,
+) -> AppResult<i64> {
+    if parents_of(edit.conn(), child)?.contains(&parent) {
+        return Err(already_related("already a parent of this person"));
+    }
+    for family in families_as_child(edit.conn(), child)? {
+        let partners = partners_of(edit.conn(), family)?;
+        let Some(slot) = partners.iter().position(Option::is_none) else {
+            continue;
+        };
+        let (partner_column, relation_column) = if slot == 0 {
+            ("partner1_id", "relation1")
+        } else {
+            ("partner2_id", "relation2")
+        };
+        edit.update("family", family, &[(partner_column, parent.into())])?;
+        let link = child_rows(edit.conn(), family)?
+            .into_iter()
+            .find(|row| row.person == child)
+            .map(|row| row.link)
+            .ok_or_else(|| family_missing(family))?;
+        edit.update("family_child", link, &[(relation_column, relation.into())])?;
+        return Ok(family);
+    }
+    let family = edit.insert(
+        "family",
+        &[
+            ("kind", FamilyKind::Unknown.into()),
+            ("partner1_id", parent.into()),
+        ],
+    )?;
+    add_child(edit, family, child, [relation, biological()])?;
+    Ok(family)
+}
+
+/// The couple a new child of `parent` goes into: the chosen one, the only one, or a new
+/// family with just this parent.
+fn child_family(edit: &mut Edit<'_>, parent: i64, chosen: Option<i64>) -> AppResult<i64> {
+    let couples = families_as_partner(edit.conn(), parent)?;
+    match (chosen, couples.as_slice()) {
+        (Some(family), _) if couples.contains(&family) => Ok(family),
+        (Some(family), _) => Err(AppError::new(
+            ErrorCode::RecordNotFound,
+            format!("family {family} is not a couple of person {parent}"),
+        )),
+        (None, []) => edit.insert(
+            "family",
+            &[
+                ("kind", FamilyKind::Unknown.into()),
+                ("partner1_id", parent.into()),
+            ],
+        ),
+        (None, [only]) => Ok(*only),
+        (None, _) => Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "the person has several couples; choose one for the child",
+        )),
+    }
+}
+
+/// The family a new sibling goes into: the person's (first) birth family, or a new
+/// family without partners that holds both.
+fn sibling_family(edit: &mut Edit<'_>, person: i64) -> AppResult<i64> {
+    if let Some(&family) = families_as_child(edit.conn(), person)?.first() {
+        return Ok(family);
+    }
+    let family = edit.insert("family", &[("kind", FamilyKind::Unknown.into())])?;
+    add_child(edit, family, person, [biological(), biological()])?;
+    Ok(family)
+}
+
+fn add_child(
+    edit: &mut Edit<'_>,
+    family: i64,
+    child: i64,
+    relations: [ChildRelation; 2],
+) -> AppResult<()> {
+    if child_rows(edit.conn(), family)?
+        .iter()
+        .any(|row| row.person == child)
+    {
+        return Err(already_related("already a child of this family"));
+    }
+    edit.insert("family_child", &child_values(family, child, relations))?;
+    Ok(())
+}
+
+fn child_values(
+    family: i64,
+    person: i64,
+    relations: [ChildRelation; 2],
+) -> Vec<(&'static str, Value)> {
+    vec![
+        ("family_id", family.into()),
+        ("person_id", person.into()),
+        ("relation1", relations[0].into()),
+        ("relation2", relations[1].into()),
+    ]
+}
+
+/// Checks a family after a change: a family without partners needs two children, and
+/// nobody may become their own parent or ancestor.
+fn check_family(conn: &Connection, family: i64) -> AppResult<()> {
+    let partners: Vec<i64> = partners_of(conn, family)?.into_iter().flatten().collect();
+    let children = child_rows(conn, family)?;
+    if partners.is_empty() && children.len() < 2 {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "a family without partners needs at least two children",
+        ));
+    }
+    for child in &children {
+        for &partner in &partners {
+            if child.person == partner || is_ancestor(conn, child.person, partner)? {
+                return Err(loop_error(&format!(
+                    "person {} would become their own ancestor",
+                    child.person
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `candidate` is a parent, grandparent, … of `person`.
+pub(super) fn is_ancestor(conn: &Connection, candidate: i64, person: i64) -> AppResult<bool> {
+    let mut seen = HashSet::new();
+    let mut queue: VecDeque<i64> = parents_of(conn, person)?.into();
+    while let Some(parent) = queue.pop_front() {
+        if parent == candidate {
+            return Ok(true);
+        }
+        if seen.insert(parent) {
+            queue.extend(parents_of(conn, parent)?);
+        }
+    }
+    Ok(false)
+}
+
+struct FamilyRow {
+    kind: FamilyKind,
+    partners: [Option<i64>; 2],
+}
+
+fn family_row(conn: &Connection, id: i64) -> AppResult<Option<FamilyRow>> {
+    let row = conn
+        .prepare_cached("SELECT kind, partner1_id, partner2_id FROM family WHERE id = ?1")?
+        .query_row([id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                [row.get::<_, Option<i64>>(1)?, row.get::<_, Option<i64>>(2)?],
+            ))
+        })
+        .optional()?;
+    row.map(|(kind, partners)| {
+        Ok(FamilyRow {
+            kind: FamilyKind::parse(&kind)?,
+            partners,
+        })
+    })
+    .transpose()
+}
+
+fn partners_of(conn: &Connection, family: i64) -> AppResult<[Option<i64>; 2]> {
+    Ok(family_row(conn, family)?
+        .ok_or_else(|| family_missing(family))?
+        .partners)
+}
+
+struct ChildRow {
+    link: i64,
+    person: i64,
+    relations: [ChildRelation; 2],
+}
+
+/// The children of a family in the order they were added.
+fn child_rows(conn: &Connection, family: i64) -> AppResult<Vec<ChildRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, person_id, relation1, relation2 FROM family_child
+         WHERE family_id = ?1 ORDER BY id",
+    )?;
+    let rows = stmt.query_map([family], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
+    let mut children = Vec::new();
+    for row in rows {
+        let (link, person, relation1, relation2) = row?;
+        children.push(ChildRow {
+            link,
+            person,
+            relations: [
+                ChildRelation::parse(&relation1)?,
+                ChildRelation::parse(&relation2)?,
+            ],
+        });
+    }
+    Ok(children)
+}
+
+fn ids(conn: &Connection, sql: &str, person: i64) -> AppResult<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map([person], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The families a person is a child in, oldest first.
+fn families_as_child(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
+    ids(
+        conn,
+        "SELECT family_id FROM family_child WHERE person_id = ?1 ORDER BY family_id",
+        person,
+    )
+}
+
+/// The families a person is a partner in, oldest first.
+fn families_as_partner(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
+    ids(
+        conn,
+        "SELECT id FROM family WHERE partner1_id = ?1 OR partner2_id = ?1 ORDER BY id",
+        person,
+    )
+}
+
+/// The partners of every family the person is a child in.
+fn parents_of(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
+    let mut parents = Vec::new();
+    for family in families_as_child(conn, person)? {
+        for parent in partners_of(conn, family)?.into_iter().flatten() {
+            if !parents.contains(&parent) {
+                parents.push(parent);
+            }
+        }
+    }
+    Ok(parents)
+}
+
+/// The sort day of a person's (first dated) birth.
+fn birth_day(conn: &Connection, person: i64) -> AppResult<Option<i64>> {
+    Ok(conn
+        .prepare_cached("SELECT min(date_sort) FROM event WHERE person_id = ?1 AND kind = 'birth'")?
+        .query_row([person], |row| row.get(0))?)
+}
+
+/// The sort day of a couple's first dated event.
+fn first_event_day(conn: &Connection, family: i64) -> AppResult<Option<i64>> {
+    Ok(conn
+        .prepare_cached("SELECT min(date_sort) FROM event WHERE family_id = ?1")?
+        .query_row([family], |row| row.get(0))?)
+}
+
+/// Sorts people by birth; those without a birth date last, by `key.1` (the order added).
+fn sort_by_birth<T>(
+    conn: &Connection,
+    items: &mut Vec<T>,
+    key: impl Fn(&T) -> (i64, i64),
+) -> AppResult<()> {
+    let mut keyed = Vec::with_capacity(items.len());
+    for item in items.drain(..) {
+        let (person, order) = key(&item);
+        keyed.push((birth_day(conn, person)?, order, item));
+    }
+    keyed.sort_by_key(|(day, order, _)| (day.is_none(), *day, *order));
+    items.extend(keyed.into_iter().map(|(_, _, item)| item));
+    Ok(())
+}
+
+fn person_brief(conn: &Connection, id: i64) -> AppResult<PersonBrief> {
+    let sex: String = conn
+        .prepare_cached("SELECT sex FROM person WHERE id = ?1")?
+        .query_row([id], |row| row.get(0))
+        .optional()?
+        .ok_or_else(|| person_missing(id))?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT kind, date FROM event
+         WHERE person_id = ?1 AND kind IN ('birth', 'death')
+         ORDER BY date_sort IS NULL, date_sort, id",
+    )?;
+    let rows = stmt.query_map([id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    let (mut birth, mut death) = (None, None);
+    for row in rows {
+        let (kind, date) = row?;
+        let slot = if kind == "birth" {
+            &mut birth
+        } else {
+            &mut death
+        };
+        if slot.is_none() {
+            *slot = Some(date_from_column(date)?);
+        }
+    }
+    Ok(PersonBrief {
+        id,
+        sex: Sex::parse(&sex)?,
+        name: main_name(conn, id)?,
+        birth: birth.flatten(),
+        death: death.flatten(),
+    })
+}
+
+fn family_brief(conn: &Connection, id: i64) -> AppResult<FamilyBrief> {
+    let row = family_row(conn, id)?.ok_or_else(|| family_missing(id))?;
+    let brief = |partner: Option<i64>| partner.map(|p| person_brief(conn, p)).transpose();
+    let date = conn
+        .prepare_cached(
+            "SELECT date FROM event WHERE family_id = ?1 AND date_sort IS NOT NULL
+             ORDER BY date_sort, id LIMIT 1",
+        )?
+        .query_row([id], |row| row.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten();
+    let mut children = child_rows(conn, id)?;
+    sort_by_birth(conn, &mut children, |child| (child.person, child.link))?;
+    Ok(FamilyBrief {
+        id,
+        kind: row.kind,
+        partner1: brief(row.partners[0])?,
+        partner2: brief(row.partners[1])?,
+        date: date_from_column(date)?,
+        children: children
+            .into_iter()
+            .map(|child| {
+                Ok(ChildBrief {
+                    person: person_brief(conn, child.person)?,
+                    relation1: child.relations[0],
+                    relation2: child.relations[1],
+                })
+            })
+            .collect::<AppResult<_>>()?,
+    })
+}
+
+/// "Иван Петров и Мария Петрова", for the undo labels.
+fn family_subject(conn: &Connection, partners: [Option<i64>; 2]) -> AppResult<String> {
+    let names = partners
+        .into_iter()
+        .flatten()
+        .map(|partner| Ok(main_name(conn, partner)?.short()))
+        .collect::<AppResult<Vec<_>>>()?;
+    Ok(names
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(" и "))
+}
+
+fn family_missing(id: i64) -> AppError {
+    AppError::new(
+        ErrorCode::RecordNotFound,
+        format!("family {id} does not exist"),
+    )
+}
+
+fn loop_error(message: &str) -> AppError {
+    AppError::new(ErrorCode::RelationshipLoop, message)
+}
+
+fn already_related(message: &str) -> AppError {
+    AppError::new(ErrorCode::AlreadyRelated, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree::dates::DateKind;
+    use crate::tree::dates::tests::{date, year};
+    use crate::tree::events::{EventKind, PlaceRef};
+    use crate::tree::people::tests::{new_tree, person};
+
+    fn born(given: &str, sex: Sex, birth_year: i32) -> PersonData {
+        let mut data = person(given, "");
+        data.sex = sex;
+        data.events = vec![event(EventKind::Birth, birth_year)];
+        data
+    }
+
+    fn event(kind: EventKind, in_year: i32) -> EventData {
+        EventData {
+            id: None,
+            kind,
+            custom_kind: String::new(),
+            date: Some(date(DateKind::Plain, year(in_year))),
+            place: None,
+            description: String::new(),
+        }
+    }
+
+    fn new(data: PersonData) -> RelativeRef {
+        RelativeRef::New(Box::new(data))
+    }
+
+    fn relative(kind: RelativeKind, person: RelativeRef) -> NewRelative {
+        NewRelative {
+            kind,
+            person,
+            family_id: None,
+            relation: ChildRelation::Biological,
+        }
+    }
+
+    fn add(tree: &mut TreeFile, to: i64, kind: RelativeKind, data: PersonData) -> i64 {
+        tree.add_relative(to, relative(kind, new(data))).unwrap()
+    }
+
+    fn link(tree: &mut TreeFile, to: i64, kind: RelativeKind, existing: i64) -> AppResult<i64> {
+        tree.add_relative(to, relative(kind, RelativeRef::Existing(existing)))
+    }
+
+    fn given(brief: Option<&PersonBrief>) -> &str {
+        brief.map_or("", |brief| brief.name.given.as_str())
+    }
+
+    fn children(family: &FamilyBrief) -> Vec<&str> {
+        family
+            .children
+            .iter()
+            .map(|c| c.person.name.given.as_str())
+            .collect()
+    }
+
+    fn count(tree: &TreeFile, table: &str) -> i64 {
+        tree.conn
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// The couple of `person` with `partner`.
+    fn couple(tree: &TreeFile, person: i64, partner: &str) -> FamilyBrief {
+        tree.person_family(person)
+            .unwrap()
+            .couples
+            .into_iter()
+            .find(|f| {
+                given(f.partner2.as_ref()) == partner || given(f.partner1.as_ref()) == partner
+            })
+            .unwrap()
+    }
+
+    fn set_marriage(tree: &mut TreeFile, family: i64, in_year: i32) {
+        let mut data = tree.get_family(family).unwrap().data;
+        data.events = vec![event(EventKind::CivilMarriage, in_year)];
+        tree.update_family(family, data).unwrap();
+    }
+
+    #[test]
+    fn builds_four_generations_with_a_remarriage_and_an_adoption() {
+        let (_dir, mut tree) = new_tree();
+        // Generation 1: Георги marries Мария (1888) and, before that, Елена (1885).
+        let georgi = tree.create_person(born("Георги", Sex::Male, 1860)).unwrap();
+        add(
+            &mut tree,
+            georgi,
+            RelativeKind::Partner,
+            born("Мария", Sex::Female, 1865),
+        );
+        add(
+            &mut tree,
+            georgi,
+            RelativeKind::Partner,
+            born("Елена", Sex::Female, 1862),
+        );
+        let with_maria = couple(&tree, georgi, "Мария").id;
+        let with_elena = couple(&tree, georgi, "Елена").id;
+        set_marriage(&mut tree, with_maria, 1888);
+        set_marriage(&mut tree, with_elena, 1885);
+
+        // Generation 2: Иван (Мария's son) and his half-brother Стоян (Елена's son).
+        let mut child = relative(RelativeKind::Child, new(born("Иван", Sex::Male, 1890)));
+        child.family_id = Some(with_maria);
+        let ivan = tree.add_relative(georgi, child).unwrap();
+        let mut child = relative(RelativeKind::Child, new(born("Стоян", Sex::Male, 1886)));
+        child.family_id = Some(with_elena);
+        let stoyan = tree.add_relative(georgi, child).unwrap();
+
+        // Generation 3: Иван and Пенка adopt Христо (1925) and have Петър (1920).
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Partner,
+            born("Пенка", Sex::Female, 1895),
+        );
+        let mut adopted = relative(RelativeKind::Child, new(born("Христо", Sex::Male, 1925)));
+        adopted.relation = ChildRelation::Adopted;
+        let hristo = tree.add_relative(ivan, adopted).unwrap();
+        let petar = add(
+            &mut tree,
+            ivan,
+            RelativeKind::Child,
+            born("Петър", Sex::Male, 1920),
+        );
+
+        // Generation 4.
+        add(
+            &mut tree,
+            petar,
+            RelativeKind::Partner,
+            born("Райна", Sex::Female, 1922),
+        );
+        let dimitar = add(
+            &mut tree,
+            petar,
+            RelativeKind::Child,
+            born("Димитър", Sex::Male, 1950),
+        );
+
+        // Георги's couples come by marriage date, not in the order they were added.
+        let georgis = tree.person_family(georgi).unwrap();
+        let partners: Vec<&str> = georgis
+            .couples
+            .iter()
+            .map(|f| given(f.partner2.as_ref()))
+            .collect();
+        assert_eq!(partners, vec!["Елена", "Мария"]);
+        assert_eq!(
+            georgis.couples[0].date,
+            Some(date(DateKind::Plain, year(1885)))
+        );
+        assert_eq!(children(&georgis.couples[1]), vec!["Иван"]);
+
+        // Иван: parents Георги and Мария, half-brother Стоян, one couple.
+        let ivans = tree.person_family(ivan).unwrap();
+        assert_eq!(ivans.parents.len(), 1);
+        assert_eq!(given(ivans.parents[0].partner1.as_ref()), "Георги");
+        assert_eq!(given(ivans.parents[0].partner2.as_ref()), "Мария");
+        assert_eq!(ivans.siblings.len(), 1);
+        assert_eq!(ivans.siblings[0].person.id, stoyan);
+        assert!(ivans.siblings[0].half);
+        // Children by birth, although Христо was added first; Христо is adopted.
+        assert_eq!(children(&ivans.couples[0]), vec!["Петър", "Христо"]);
+        let hristo_link = &ivans.couples[0].children[1];
+        assert_eq!(
+            [hristo_link.relation1, hristo_link.relation2],
+            [ChildRelation::Adopted, ChildRelation::Adopted]
+        );
+        assert_eq!(
+            hristo_link.person.birth,
+            Some(date(DateKind::Plain, year(1925)))
+        );
+
+        // Петър and Христо are (full) siblings in the same family.
+        let petars = tree.person_family(petar).unwrap();
+        assert_eq!(petars.siblings.len(), 1);
+        assert_eq!(petars.siblings[0].person.id, hristo);
+        assert!(!petars.siblings[0].half);
+
+        assert!(is_ancestor(&tree.conn, georgi, dimitar).unwrap());
+        assert!(!is_ancestor(&tree.conn, dimitar, georgi).unwrap());
+        assert!(!is_ancestor(&tree.conn, stoyan, dimitar).unwrap());
+        assert_eq!(tree.history_state().undo.unwrap().action, Action::AddChild);
+    }
+
+    #[test]
+    fn father_and_mother_share_a_family_and_adoptive_parents_get_their_own() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "Петров")).unwrap();
+        let petar = add(
+            &mut tree,
+            ivan,
+            RelativeKind::Father,
+            person("Петър", "Петров"),
+        );
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Mother,
+            person("Мария", "Петрова"),
+        );
+
+        let parents = tree.person_family(ivan).unwrap().parents;
+        assert_eq!(parents.len(), 1);
+        assert_eq!(given(parents[0].partner1.as_ref()), "Петър");
+        assert_eq!(given(parents[0].partner2.as_ref()), "Мария");
+        assert_eq!(parents[0].kind, FamilyKind::Unknown);
+        assert_eq!(
+            tree.history_state().undo.unwrap(),
+            ChangeLabel::new(Action::AddMother, "Мария Петрова")
+        );
+
+        let mut adoptive = relative(RelativeKind::Father, new(person("Стоян", "")));
+        adoptive.relation = ChildRelation::Adopted;
+        tree.add_relative(ivan, adoptive).unwrap();
+        let parents = tree.person_family(ivan).unwrap().parents;
+        assert_eq!(parents.len(), 2);
+        assert_eq!(given(parents[1].partner1.as_ref()), "Стоян");
+        assert_eq!(parents[1].children[0].relation1, ChildRelation::Adopted);
+
+        let error = link(&mut tree, ivan, RelativeKind::Father, petar).unwrap_err();
+        assert_eq!(error.code, ErrorCode::AlreadyRelated);
+    }
+
+    #[test]
+    fn a_child_goes_into_the_right_couple() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "")).unwrap();
+        // No couple yet: a family with only Иван.
+        add(&mut tree, ivan, RelativeKind::Child, person("Петър", ""));
+        let couples = tree.person_family(ivan).unwrap().couples;
+        assert_eq!(couples.len(), 1);
+        assert_eq!(couples[0].partner2, None);
+        assert_eq!(children(&couples[0]), vec!["Петър"]);
+
+        // Two couples: the child needs a choice.
+        add(&mut tree, ivan, RelativeKind::Partner, person("Мария", ""));
+        let error = tree
+            .add_relative(
+                ivan,
+                relative(RelativeKind::Child, new(person("Георги", ""))),
+            )
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        let with_maria = couple(&tree, ivan, "Мария").id;
+        let mut child = relative(RelativeKind::Child, new(person("Георги", "")));
+        child.family_id = Some(with_maria);
+        tree.add_relative(ivan, child).unwrap();
+        assert_eq!(children(&couple(&tree, ivan, "Мария")), vec!["Георги"]);
+
+        // A couple of somebody else is refused.
+        let other = tree.create_person(person("Стоян", "")).unwrap();
+        add(&mut tree, other, RelativeKind::Partner, person("Елена", ""));
+        let elenas = couple(&tree, other, "Елена").id;
+        let mut child = relative(RelativeKind::Child, new(person("Никола", "")));
+        child.family_id = Some(elenas);
+        assert_eq!(
+            tree.add_relative(ivan, child).unwrap_err().code,
+            ErrorCode::RecordNotFound
+        );
+    }
+
+    #[test]
+    fn siblings_without_known_parents_share_a_family_that_parents_can_join() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "")).unwrap();
+        let maria = add(&mut tree, ivan, RelativeKind::Sibling, person("Мария", ""));
+        let marias = tree.person_family(maria).unwrap();
+        assert_eq!(marias.siblings[0].person.id, ivan);
+        assert_eq!(marias.parents[0].partner1, None);
+
+        // A father added later is the father of both.
+        add(&mut tree, ivan, RelativeKind::Father, person("Петър", ""));
+        let marias = tree.person_family(maria).unwrap();
+        assert_eq!(given(marias.parents[0].partner1.as_ref()), "Петър");
+        assert_eq!(count(&tree, "family"), 1);
+    }
+
+    #[test]
+    fn refuses_loops_and_double_couples() {
+        let (_dir, mut tree) = new_tree();
+        let georgi = tree.create_person(person("Георги", "")).unwrap();
+        let ivan = add(&mut tree, georgi, RelativeKind::Child, person("Иван", ""));
+        let petar = add(&mut tree, ivan, RelativeKind::Child, person("Петър", ""));
+        let families = count(&tree, "family");
+
+        let code = |result: AppResult<i64>| result.unwrap_err().code;
+        assert_eq!(
+            code(link(&mut tree, georgi, RelativeKind::Father, petar)),
+            ErrorCode::RelationshipLoop
+        );
+        assert_eq!(
+            code(link(&mut tree, petar, RelativeKind::Child, georgi)),
+            ErrorCode::RelationshipLoop
+        );
+        assert_eq!(
+            code(link(&mut tree, ivan, RelativeKind::Sibling, ivan)),
+            ErrorCode::RelationshipLoop
+        );
+        assert_eq!(count(&tree, "family"), families, "nothing was changed");
+
+        let maria = add(&mut tree, ivan, RelativeKind::Partner, person("Мария", ""));
+        assert_eq!(
+            code(link(&mut tree, ivan, RelativeKind::Partner, maria)),
+            ErrorCode::AlreadyRelated
+        );
+        assert_eq!(
+            code(link(&mut tree, maria, RelativeKind::Partner, ivan)),
+            ErrorCode::AlreadyRelated
+        );
+    }
+
+    #[test]
+    fn the_family_form_changes_partners_type_events_and_children() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Partner,
+            born("Мария", Sex::Female, 1892),
+        );
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Child,
+            born("Петър", Sex::Male, 1920),
+        );
+        let stoyan = tree.create_person(born("Стоян", Sex::Male, 1915)).unwrap();
+        let family = couple(&tree, ivan, "Мария").id;
+        let before = tree.get_family(family).unwrap();
+
+        let mut data = before.data.clone();
+        data.kind = FamilyKind::CivilUnion;
+        let mut wedding = event(EventKind::ChurchMarriage, 1914);
+        wedding.place = Some(PlaceRef::New("София".into()));
+        data.events = vec![wedding];
+        data.children[0].relation2 = ChildRelation::Step;
+        data.children.push(ChildData {
+            person_id: stoyan,
+            relation1: ChildRelation::Biological,
+            relation2: ChildRelation::Step,
+        });
+        tree.update_family(family, data).unwrap();
+
+        let after = tree.get_family(family).unwrap();
+        assert_eq!(after.data.kind, FamilyKind::CivilUnion);
+        assert_eq!(after.data.events.len(), 1);
+        // By birth: Стоян (1915) before Петър (1920).
+        let kids: Vec<i64> = after.data.children.iter().map(|c| c.person_id).collect();
+        assert_eq!(kids[0], stoyan);
+        assert_eq!(after.data.children[1].relation2, ChildRelation::Step);
+        assert_eq!(
+            tree.history_state().undo.unwrap(),
+            ChangeLabel::new(Action::EditFamily, "Иван и Мария")
+        );
+        // The wedding place shows the couple.
+        let sofia = tree.list_places().unwrap()[0].id;
+        let usage = tree.get_place(sofia).unwrap().usage;
+        let names: Vec<&str> = usage[0].names.iter().map(|n| n.given.as_str()).collect();
+        assert_eq!(names, vec!["Иван", "Мария"]);
+        assert_eq!(usage[0].family_id, Some(family));
+
+        tree.undo().unwrap();
+        assert_eq!(tree.get_family(family).unwrap(), before);
+        tree.redo().unwrap();
+        assert_eq!(tree.get_family(family).unwrap(), after);
+    }
+
+    #[test]
+    fn the_family_form_refuses_what_makes_no_sense() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "")).unwrap();
+        let petar = add(&mut tree, ivan, RelativeKind::Child, person("Петър", ""));
+        let family = tree.person_family(ivan).unwrap().couples[0].id;
+        let saved = tree.get_family(family).unwrap().data;
+        let code = |tree: &mut TreeFile, data: FamilyData| {
+            tree.update_family(family, data).unwrap_err().code
+        };
+
+        let mut birth_of_a_couple = saved.clone();
+        birth_of_a_couple.events = vec![event(EventKind::Birth, 1900)];
+        assert_eq!(code(&mut tree, birth_of_a_couple), ErrorCode::InvalidInput);
+
+        let mut nobody = saved.clone();
+        nobody.partner1 = None;
+        assert_eq!(code(&mut tree, nobody), ErrorCode::InvalidInput);
+
+        let mut own_parent = saved.clone();
+        own_parent.partner2 = Some(petar);
+        assert_eq!(code(&mut tree, own_parent), ErrorCode::RelationshipLoop);
+
+        let mut twice = saved.clone();
+        twice.children.push(saved.children[0].clone());
+        assert_eq!(code(&mut tree, twice), ErrorCode::InvalidInput);
+
+        let mut same = saved.clone();
+        same.partner2 = Some(ivan);
+        assert_eq!(code(&mut tree, same), ErrorCode::InvalidInput);
+
+        let mut ghost = saved.clone();
+        ghost.partner2 = Some(999);
+        assert_eq!(code(&mut tree, ghost), ErrorCode::RecordNotFound);
+
+        assert_eq!(tree.get_family(family).unwrap().data, saved);
+    }
+
+    #[test]
+    fn deleting_a_couple_keeps_the_people() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "")).unwrap();
+        add(&mut tree, ivan, RelativeKind::Partner, person("Мария", ""));
+        add(&mut tree, ivan, RelativeKind::Child, person("Петър", ""));
+        let family = tree.person_family(ivan).unwrap().couples[0].id;
+        let mut data = tree.get_family(family).unwrap().data;
+        data.events = vec![event(EventKind::Divorce, 1930)];
+        tree.update_family(family, data).unwrap();
+        let before = tree.get_family(family).unwrap();
+
+        tree.delete_family(family).unwrap();
+        assert_eq!(count(&tree, "family"), 0);
+        assert_eq!(count(&tree, "family_child"), 0);
+        assert_eq!(count(&tree, "event"), 0);
+        assert_eq!(tree.list_people().unwrap().len(), 3);
+
+        tree.undo().unwrap();
+        assert_eq!(tree.get_family(family).unwrap(), before);
+    }
+
+    #[test]
+    fn deleting_a_person_takes_them_out_of_their_families() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "")).unwrap();
+        let maria = add(&mut tree, ivan, RelativeKind::Partner, person("Мария", ""));
+        let petar = add(&mut tree, ivan, RelativeKind::Child, person("Петър", ""));
+        let family = tree.person_family(ivan).unwrap().couples[0].id;
+        let before = tree.get_family(family).unwrap();
+
+        tree.delete_person(ivan).unwrap();
+        let after = tree.get_family(family).unwrap();
+        assert_eq!(
+            (after.data.partner1, after.data.partner2),
+            (None, Some(maria))
+        );
+
+        // Without partners and with one child, the family goes away.
+        tree.delete_person(maria).unwrap();
+        assert_eq!(count(&tree, "family"), 0);
+        assert!(tree.person_family(petar).unwrap().parents.is_empty());
+
+        tree.undo().unwrap();
+        tree.undo().unwrap();
+        assert_eq!(tree.get_family(family).unwrap(), before);
+    }
+
+    #[test]
+    fn reads_the_json_the_ui_sends() {
+        let new: NewRelative = serde_json::from_str(
+            r#"{"kind":"father","relation":"adopted","familyId":null,
+                "person":{"new":{"sex":"male","living":"auto","name":{"given":"Петър"},
+                                 "otherNames":[],"events":[]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(new.kind, RelativeKind::Father);
+        assert_eq!(new.relation, ChildRelation::Adopted);
+        assert!(matches!(new.person, RelativeRef::New(ref data) if data.name.given == "Петър"));
+
+        let existing: NewRelative =
+            serde_json::from_str(r#"{"kind":"child","familyId":4,"person":{"existing":3}}"#)
+                .unwrap();
+        assert_eq!(existing.person, RelativeRef::Existing(3));
+        assert_eq!(existing.family_id, Some(4));
+        assert_eq!(existing.relation, ChildRelation::Biological);
+
+        let family: FamilyData = serde_json::from_str(
+            r#"{"kind":"civil_union","partner1":1,"partner2":null,"events":[],
+                "children":[{"personId":5,"relation1":"step","relation2":"unknown"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(family.kind, FamilyKind::CivilUnion);
+        assert_eq!(family.children[0].relation1, ChildRelation::Step);
+    }
+}

@@ -158,7 +158,16 @@
     "deleteText": "“{{name}}” will be deleted from the tree together with all their names. You can bring them back with Undo (Ctrl+Z).",
     "deleteConfirm": "Delete",
     "period": "Period",
-    "periodPlaceholder": "e.g. from 1912"
+    "periodPlaceholder": "e.g. from 1912",
+    "tabs": {
+      "data": "Details",
+      "family": "Family"
+    },
+    "familyAfterSave": "Save the person to add relatives.",
+    "unsavedTitle": "Unsaved changes",
+    "unsavedText": "The changes to the details are not saved. Discard them?",
+    "stay": "Stay",
+    "discard": "Discard changes"
   },
   "events": {
     "title": "Events",
@@ -184,7 +193,86 @@
     "military": "Military service",
     "religion": "Religion",
     "award": "Award",
+    "engagement": "Engagement",
+    "civil_marriage": "Civil marriage",
+    "church_marriage": "Church wedding",
+    "separation": "Separation",
+    "divorce": "Divorce",
     "other": "Other"
+  },
+  "relatives": {
+    "immediateHint": "Changes in this section are saved at once; Ctrl+Z undoes them.",
+    "parents": "Parents",
+    "noParents": "No parents entered.",
+    "siblings": "Siblings",
+    "noSiblings": "No siblings entered.",
+    "couples": "Partners and children",
+    "noCouples": "No partners or children entered.",
+    "children": "Children",
+    "add": {
+      "father": "Add father",
+      "mother": "Add mother",
+      "partner": "Add partner",
+      "child": "Add child",
+      "sibling": "Add sibling"
+    },
+    "addTitle": {
+      "father": "Father of {{name}}",
+      "mother": "Mother of {{name}}",
+      "partner": "Partner of {{name}}",
+      "child": "Child of {{name}}",
+      "sibling": "Sibling of {{name}}"
+    },
+    "newPerson": "New person",
+    "existingPerson": "From the tree",
+    "person": "Person",
+    "personPlaceholder": "Search by name, in Cyrillic or Latin",
+    "pickPerson": "Choose a person from the list.",
+    "relation": "Relationship",
+    "birth": "Date of birth",
+    "submit": "Add",
+    "half": "half-sibling",
+    "half_male": "half-brother",
+    "half_female": "half-sister",
+    "unknownPartner": "(unknown)",
+    "noPartner": "no partner",
+    "with": "with",
+    "and": " and ",
+    "editFamily": "Edit the family",
+    "born": "b. {{year}}",
+    "died": "d. {{year}}",
+    "relationTo": "{{relation}} to {{name}}"
+  },
+  "familyKinds": {
+    "marriage": "marriage",
+    "civil_union": "civil union",
+    "cohabitation": "living together",
+    "unknown": "unknown"
+  },
+  "childRelations": {
+    "biological": "biological",
+    "adopted": "adopted",
+    "step": "stepchild",
+    "foster": "foster",
+    "unknown": "unknown relationship"
+  },
+  "family": {
+    "title": "Family",
+    "partner1": "Partner 1",
+    "partner2": "Partner 2",
+    "kind": "Type",
+    "events": "Events of the couple",
+    "children": "Children",
+    "noChildren": "No children.",
+    "relationTo": "Relationship to {{name}}",
+    "addChild": "Add a child from the tree",
+    "removeChild": "Take {{name}} out of the family",
+    "needsSomeone": "A family without partners needs at least two children.",
+    "delete": "Delete the family",
+    "deleteTitle": "Delete the family",
+    "deleteText": "The couple and its events will be deleted. The people stay in the tree. Undo (Ctrl+Z) brings it back.",
+    "deleteConfirm": "Delete",
+    "back": "Back"
   },
   "dates": {
     "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
@@ -260,7 +348,14 @@
       "addSamplePeople": "add {{subject, number}} made-up people",
       "addPlace": "add place {{subject}}",
       "editPlace": "edit place {{subject}}",
-      "deletePlace": "delete place {{subject}}"
+      "deletePlace": "delete place {{subject}}",
+      "addFather": "add father {{subject}}",
+      "addMother": "add mother {{subject}}",
+      "addPartner": "add partner {{subject}}",
+      "addChild": "add child {{subject}}",
+      "addSibling": "add sibling {{subject}}",
+      "editFamily": "edit the family {{subject}}",
+      "deleteFamily": "delete the family {{subject}}"
     }
   },
   "errors": {
@@ -278,7 +373,9 @@
     "io": "File error: {{details}}",
     "database": "Database error: {{details}}",
     "unknown": "Unexpected error: {{details}}",
-    "recordInUse": "This record is used elsewhere and cannot be deleted."
+    "recordInUse": "This record is used elsewhere and cannot be deleted.",
+    "relationshipLoop": "This would make someone their own parent or ancestor.",
+    "alreadyRelated": "These people are already related this way."
   },
   "settings": {
     "title": "Settings",

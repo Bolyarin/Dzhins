@@ -1,7 +1,8 @@
-//! Events of a person (spec 5.3): birth, baptism, death, residence, …
+//! Events of a person (birth, death, residence, …) and of a couple (marriage,
+//! divorce, …), spec 5.3.
 //!
-//! Events are saved together with the person (the edit form sends all of them), so
-//! they are part of the person's undo step. A new place typed into an event is created
+//! Events are saved together with their owner (the edit form sends all of them), so
+//! they are part of the owner's undo step. A new place typed into an event is created
 //! in the same step (see `places::resolve_place`).
 
 use super::dates::{DateValue, date_from_column, date_values};
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_DESCRIPTION_CHARS: usize = 1000;
 
 text_enum!(
-    /// Undated events of a person keep this order: birth first, death and burial last.
+    /// Undated events keep this order: birth first, death and burial last.
     EventKind {
         Birth = "birth",
         Baptism = "baptism",
@@ -29,11 +30,54 @@ text_enum!(
         Military = "military",
         Religion = "religion",
         Award = "award",
+        Engagement = "engagement",
+        CivilMarriage = "civil_marriage",
+        ChurchMarriage = "church_marriage",
+        Separation = "separation",
+        Divorce = "divorce",
         Other = "other",
         Death = "death",
         Burial = "burial",
     }
 );
+
+impl EventKind {
+    /// Whether the kind fits the owner: couple kinds for couples, the rest for people
+    /// ("other" fits both).
+    fn fits(self, owner: EventOwner) -> bool {
+        let couple = matches!(
+            self,
+            Self::Engagement
+                | Self::CivilMarriage
+                | Self::ChurchMarriage
+                | Self::Separation
+                | Self::Divorce
+        );
+        self == Self::Other || couple == matches!(owner, EventOwner::Family(_))
+    }
+}
+
+/// Whom an event belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EventOwner {
+    Person(i64),
+    Family(i64),
+}
+
+impl EventOwner {
+    fn column(self) -> &'static str {
+        match self {
+            Self::Person(_) => "person_id",
+            Self::Family(_) => "family_id",
+        }
+    }
+
+    fn id(self) -> i64 {
+        match self {
+            Self::Person(id) | Self::Family(id) => id,
+        }
+    }
+}
 
 /// The place of an event: one that exists, or a new one typed as a comma-separated
 /// path ("с. Баня, обл. Пловдив, България"), created when the event is saved.
@@ -85,13 +129,15 @@ impl EventData {
     }
 }
 
-/// The events of a person: by date, the undated ones last (birth first, death last).
-pub(super) fn person_events(conn: &Connection, person_id: i64) -> AppResult<Vec<EventData>> {
-    let mut stmt = conn.prepare_cached(
+/// The events of a person or couple: by date, the undated ones last (birth first,
+/// death last).
+pub(super) fn owner_events(conn: &Connection, owner: EventOwner) -> AppResult<Vec<EventData>> {
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT id, kind, custom_kind, date, date_sort, place_id, description
-         FROM event WHERE person_id = ?1",
-    )?;
-    let rows = stmt.query_map([person_id], |row| {
+         FROM event WHERE {} = ?1",
+        owner.column()
+    ))?;
+    let rows = stmt.query_map([owner.id()], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
@@ -122,32 +168,41 @@ pub(super) fn person_events(conn: &Connection, person_id: i64) -> AppResult<Vec<
     Ok(events.into_iter().map(|(_, _, event)| event).collect())
 }
 
-/// Makes the saved events of a person match `events` (cleaned): adds, changes and
-/// deletes rows as needed.
-pub(super) fn save_person_events(
+/// Makes the saved events of a person or couple match `events` (cleaned): adds,
+/// changes and deletes rows as needed.
+pub(super) fn save_events(
     edit: &mut Edit<'_>,
-    person_id: i64,
+    owner: EventOwner,
     events: &[EventData],
 ) -> AppResult<()> {
-    let existing = event_ids(edit.conn(), person_id)?;
+    if let Some(event) = events.iter().find(|event| !event.kind.fits(owner)) {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            format!("a {:?} event does not fit {owner:?}", event.kind),
+        ));
+    }
+    let existing = event_ids(edit.conn(), owner)?;
     edit.sync(
         "event",
         &existing,
         events,
         |event| event.id,
-        |edit, event| event_values(edit, person_id, event),
+        |edit, event| event_values(edit, owner, event),
     )
 }
 
-fn event_ids(conn: &Connection, person_id: i64) -> AppResult<Vec<i64>> {
-    let mut stmt = conn.prepare_cached("SELECT id FROM event WHERE person_id = ?1 ORDER BY id")?;
-    let rows = stmt.query_map([person_id], |row| row.get(0))?;
+fn event_ids(conn: &Connection, owner: EventOwner) -> AppResult<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT id FROM event WHERE {} = ?1 ORDER BY id",
+        owner.column()
+    ))?;
+    let rows = stmt.query_map([owner.id()], |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn event_values(
     edit: &mut Edit<'_>,
-    person_id: i64,
+    owner: EventOwner,
     event: &EventData,
 ) -> AppResult<Vec<(&'static str, Value)>> {
     let place_id = match &event.place {
@@ -164,8 +219,13 @@ fn event_values(
         Some(PlaceRef::New(path)) => Value::Integer(resolve_place(edit, path)?),
     };
     let [date, date_sort] = date_values(event.date.as_ref())?;
+    let (person_id, family_id) = match owner {
+        EventOwner::Person(id) => (Some(id), None),
+        EventOwner::Family(id) => (None, Some(id)),
+    };
     Ok(vec![
         ("person_id", person_id.into()),
+        ("family_id", family_id.into()),
         ("kind", event.kind.into()),
         ("custom_kind", Value::Text(event.custom_kind.clone())),
         ("date", date),

@@ -28,6 +28,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 3,
         sql: include_str!("migrations/0003_events_places.sql"),
     },
+    Migration {
+        version: 4,
+        sql: include_str!("migrations/0004_families.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -145,6 +149,34 @@ mod tests {
             )
             .unwrap();
         assert_eq!((given.as_str(), date), ("Иван", None));
+    }
+
+    #[test]
+    fn a_version_3_file_keeps_its_events_and_gets_families() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..3]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);
+             INSERT INTO event (id, person_id, kind, date_sort) VALUES (7, 1, 'birth', 2400000);",
+        )
+        .unwrap();
+
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 3);
+        assert!(table_exists(&conn, "family"));
+        assert!(table_exists(&conn, "family_child"));
+        let (person, family, sort): (i64, Option<i64>, i64) = conn
+            .query_row(
+                "SELECT person_id, family_id, date_sort FROM event WHERE id = 7",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((person, family, sort), (1, None, 2400000));
+        // An event needs exactly one owner now.
+        assert!(
+            conn.execute("INSERT INTO event (kind) VALUES ('birth')", [])
+                .is_err()
+        );
     }
 
     #[test]

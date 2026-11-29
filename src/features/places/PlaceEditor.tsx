@@ -394,7 +394,9 @@ function EditorBody({
                 {form.usage.map((use, position) => (
                   <List.Item key={position}>
                     {[
-                      formatName(use.name, nameFormat) || t("people.unnamed"),
+                      use.names
+                        .map((name) => formatName(name, nameFormat) || t("people.unnamed"))
+                        .join(t("relatives.and")),
                       use.kind === "other" && use.customKind
                         ? use.customKind
                         : t(`eventKinds.${use.kind}`),

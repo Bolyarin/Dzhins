@@ -29,7 +29,7 @@ import { useOpenTree } from "../trees/treeContext";
 import { useNameFormat } from "./names";
 import { PeopleTable } from "./PeopleTable";
 import { DEFAULT_SORTING, OPTIONAL_COLUMNS, peopleColumnsSetting, toRow } from "./peopleRows";
-import { PersonEditor } from "./PersonEditor";
+import { PersonEditor, type EditorTab } from "./PersonEditor";
 
 /** The "People" view: the list of everyone in the tree (spec 6.3). */
 export function PeoplePage() {
@@ -43,7 +43,7 @@ export function PeoplePage() {
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
-  const [editor, setEditor] = useState<{ personId: number | null } | null>(null);
+  const [editor, setEditor] = useState<{ personId: number | null; tab?: EditorTab } | null>(null);
   const openEditor = useCallback((personId: number) => setEditor({ personId }), []);
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
 
@@ -167,7 +167,9 @@ export function PeoplePage() {
       <PersonEditor
         opened={editor !== null}
         personId={editor?.personId ?? null}
+        tab={editor?.tab}
         onClose={() => setEditor(null)}
+        onOpenPerson={(personId) => setEditor({ personId, tab: "family" })}
       />
     </Stack>
   );

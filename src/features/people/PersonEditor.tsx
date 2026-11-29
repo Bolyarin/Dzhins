@@ -11,6 +11,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  Tabs,
   Text,
   TextInput,
   Title,
@@ -24,6 +25,7 @@ import {
   LIVING_STATUSES,
   MAX_NAME_PART_CHARS,
   OTHER_NAME_KINDS,
+  PERSON_EVENT_KINDS,
   SEXES,
   emptyName,
   peopleApi,
@@ -34,6 +36,9 @@ import {
 } from "../../api/people";
 import { placesApi } from "../../api/places";
 import { DateInput } from "../dates/DateInput";
+import { AddRelative } from "../families/AddRelative";
+import { FamilyEditor } from "../families/FamilyEditor";
+import { FamilySection, type AddRequest } from "../families/FamilySection";
 import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
 import type { PlaceIndex } from "../places/placeIndex";
 import { usePlaceIndex } from "../places/usePlaceIndex";
@@ -42,15 +47,30 @@ import { eventFromRow, eventToRow, type EventRow } from "./eventRows";
 import { EventsEditor } from "./EventsEditor";
 import { formatName, useNameFormat } from "./names";
 
+export type EditorTab = "data" | "family";
+
 interface PersonEditorProps {
   opened: boolean;
   /** The person to edit, or null to add a new one. */
   personId: number | null;
+  /** The tab to start on. */
+  tab?: EditorTab;
   onClose: () => void;
+  /** Opens another person (a relative clicked in the family section). */
+  onOpenPerson: (personId: number) => void;
 }
 
-/** The form for adding and editing a person: sex, living or deceased, names and events. */
-export function PersonEditor({ opened, personId, onClose }: PersonEditorProps) {
+/**
+ * The form for adding and editing a person: sex, living or deceased, names and events,
+ * and the family section with the relatives (spec 6.4).
+ */
+export function PersonEditor({
+  opened,
+  personId,
+  tab = "data",
+  onClose,
+  onOpenPerson,
+}: PersonEditorProps) {
   const { t } = useTranslation();
   return (
     <Modal
@@ -60,10 +80,22 @@ export function PersonEditor({ opened, personId, onClose }: PersonEditorProps) {
       closeOnClickOutside={false}
       title={personId === null ? t("person.newTitle") : t("person.editTitle")}
     >
-      {opened && <EditorBody key={personId ?? "new"} personId={personId} onClose={onClose} />}
+      {opened && (
+        <EditorBody
+          key={personId ?? "new"}
+          personId={personId}
+          initialTab={tab}
+          onClose={onClose}
+          onOpenPerson={onOpenPerson}
+        />
+      )}
     </Modal>
   );
 }
+
+/** What the body shows besides the tabs: a quick add or a couple's form. */
+type View =
+  { kind: "tabs" } | { kind: "add"; request: AddRequest } | { kind: "family"; id: number };
 
 /**
  * A form row for an additional name; `key` keeps React rows stable before saving.
@@ -85,7 +117,17 @@ function newPerson(): PersonData {
   return { sex: "unknown", living: "auto", name: emptyName(), otherNames: [], events: [] };
 }
 
-function EditorBody({ personId, onClose }: { personId: number | null; onClose: () => void }) {
+function EditorBody({
+  personId,
+  initialTab,
+  onClose,
+  onOpenPerson,
+}: {
+  personId: number | null;
+  initialTab: EditorTab;
+  onClose: () => void;
+  onOpenPerson: (personId: number) => void;
+}) {
   const { t } = useTranslation();
   const { changed } = useOpenTree();
   const nameFormat = useNameFormat();
@@ -104,10 +146,17 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
   const [form, setForm] = useState<FormState | null>(() =>
     personId === null ? { data: newPerson(), others: [], events: [] } : null,
   );
-  const [savedName, setSavedName] = useState("");
+  const [saved, setSaved] = useState<Pick<PersonData, "name" | "sex"> | null>(null);
+  const savedName = saved ? formatName(saved.name, nameFormat) : "";
+  // The form as loaded, to tell whether anything was changed.
+  const loaded = useRef("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tab, setTab] = useState<EditorTab>(initialTab);
+  const [view, setView] = useState<View>({ kind: "tabs" });
+  // A relative to open once the user agrees to drop the unsaved changes.
+  const [leaveFor, setLeaveFor] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,12 +180,14 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
       .then((person) => {
         if (cancelled) return;
         const { sex, living, name, otherNames, events } = person;
-        setForm({
+        const loadedForm = {
           data: { sex, living, name, otherNames, events },
           others: toRows(otherNames),
           events: events.map((event) => eventToRow(event, newKey(), formatDate)),
-        });
-        setSavedName(formatName(name, nameFormat));
+        };
+        setForm(loadedForm);
+        loaded.current = JSON.stringify(toData(loadedForm));
+        setSaved({ name, sex });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err);
@@ -187,11 +238,7 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    const data: PersonData = {
-      ...form.data,
-      otherNames: form.others.map((row) => ({ ...row.value, date: textToDate(row.dateText) })),
-      events: form.events.map(eventFromRow),
-    };
+    const data = toData(form);
     void run(async () => {
       if (personId === null) changed((await peopleApi.create(data)).history);
       else changed(await peopleApi.update(personId, data));
@@ -202,6 +249,45 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
     void run(async () => {
       if (personId !== null) changed(await peopleApi.delete(personId));
     });
+
+  const openRelative = (id: number) => {
+    if (JSON.stringify(toData(form)) === loaded.current) onOpenPerson(id);
+    else setLeaveFor(id);
+  };
+
+  if (leaveFor !== null) {
+    return (
+      <Stack>
+        <Title order={4}>{t("person.unsavedTitle")}</Title>
+        <Text>{t("person.unsavedText")}</Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={() => setLeaveFor(null)}>
+            {t("person.stay")}
+          </Button>
+          <Button color="red" onClick={() => onOpenPerson(leaveFor)}>
+            {t("person.discard")}
+          </Button>
+        </Group>
+      </Stack>
+    );
+  }
+
+  if (view.kind === "add" && personId !== null) {
+    return (
+      <AddRelative
+        personId={personId}
+        personName={savedName || t("people.unnamed")}
+        personSex={saved?.sex ?? "unknown"}
+        request={view.request}
+        onDone={() => setView({ kind: "tabs" })}
+        onCancel={() => setView({ kind: "tabs" })}
+      />
+    );
+  }
+
+  if (view.kind === "family") {
+    return <FamilyEditor familyId={view.id} onDone={() => setView({ kind: "tabs" })} />;
+  }
 
   if (confirmDelete) {
     return (
@@ -225,15 +311,9 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
     );
   }
 
-  return (
+  const details = (
     <form onSubmit={save}>
       <Stack gap="lg">
-        {savedName && (
-          <Text fw={600} size="lg" mt={-8}>
-            {savedName}
-          </Text>
-        )}
-
         <Group align="flex-start" gap="xl">
           <Stack gap={6}>
             <Text fw={500} size="sm" id="person-sex">
@@ -400,6 +480,47 @@ function EditorBody({ personId, onClose }: { personId: number | null; onClose: (
       </Stack>
     </form>
   );
+
+  return (
+    <Stack gap="md">
+      {savedName && (
+        <Text fw={600} size="lg" mt={-8}>
+          {savedName}
+        </Text>
+      )}
+      <Tabs value={tab} onChange={(value) => setTab(value as EditorTab)} keepMounted={false}>
+        <Tabs.List mb="md">
+          <Tabs.Tab value="data">{t("person.tabs.data")}</Tabs.Tab>
+          <Tabs.Tab value="family">{t("person.tabs.family")}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="data">{details}</Tabs.Panel>
+        <Tabs.Panel value="family">
+          {personId === null || !saved ? (
+            <Text size="sm" c="dimmed">
+              {t("person.familyAfterSave")}
+            </Text>
+          ) : (
+            <FamilySection
+              personId={personId}
+              name={saved.name}
+              onOpenPerson={openRelative}
+              onAdd={(request) => setView({ kind: "add", request })}
+              onEditFamily={(id) => setView({ kind: "family", id })}
+            />
+          )}
+        </Tabs.Panel>
+      </Tabs>
+    </Stack>
+  );
+}
+
+/** What "Save" sends: the form with the typed dates read. */
+function toData(form: FormState): PersonData {
+  return {
+    ...form.data,
+    otherNames: form.others.map((row) => ({ ...row.value, date: textToDate(row.dateText) })),
+    events: form.events.map(eventFromRow),
+  };
 }
 
 /** The seven parts of a name, most used first. */
@@ -465,6 +586,7 @@ function EventsSection({
           rows={rows}
           onChange={onChange}
           places={places}
+          kinds={PERSON_EVENT_KINDS}
           customKinds={customKinds}
           newKey={newKey}
         />
