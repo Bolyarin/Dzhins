@@ -13,6 +13,8 @@ export const ERROR_CODES = [
   "noTreeOpen",
   "recordNotFound",
   "recordInUse",
+  "relationshipLoop",
+  "alreadyRelated",
   "invalidInput",
   "io",
   "database",

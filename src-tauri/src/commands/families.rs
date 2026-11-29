@@ -1,0 +1,55 @@
+//! Commands for couples, children and quick-add (`src/api/families.ts`).
+
+use super::AppState;
+use super::people::Edited;
+use crate::error::AppResult;
+use crate::tree::families::{Family, FamilyData, NewRelative, PersonFamily};
+use crate::tree::history::HistoryState;
+use tauri::State;
+
+#[tauri::command]
+pub async fn get_family(state: State<'_, AppState>, id: i64) -> AppResult<Family> {
+    state.library().tree()?.get_family(id)
+}
+
+#[tauri::command]
+pub async fn update_family(
+    state: State<'_, AppState>,
+    id: i64,
+    family: FamilyData,
+) -> AppResult<HistoryState> {
+    let mut library = state.library();
+    let tree = library.tree_mut()?;
+    tree.update_family(id, family)?;
+    Ok(tree.history_state())
+}
+
+#[tauri::command]
+pub async fn delete_family(state: State<'_, AppState>, id: i64) -> AppResult<HistoryState> {
+    let mut library = state.library();
+    let tree = library.tree_mut()?;
+    tree.delete_family(id)?;
+    Ok(tree.history_state())
+}
+
+/// The parents, couples and siblings of a person.
+#[tauri::command]
+pub async fn person_family(state: State<'_, AppState>, person_id: i64) -> AppResult<PersonFamily> {
+    state.library().tree()?.person_family(person_id)
+}
+
+/// Adds a father, mother, partner, child or sibling; returns the relative's id.
+#[tauri::command]
+pub async fn add_relative(
+    state: State<'_, AppState>,
+    person_id: i64,
+    relative: NewRelative,
+) -> AppResult<Edited<i64>> {
+    let mut library = state.library();
+    let tree = library.tree_mut()?;
+    let id = tree.add_relative(person_id, relative)?;
+    Ok(Edited {
+        value: id,
+        history: tree.history_state(),
+    })
+}

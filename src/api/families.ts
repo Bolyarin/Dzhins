@@ -1,0 +1,102 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { DateValue } from "../lib/dates";
+import type { HistoryState } from "./history";
+import type { Edited, EventData, NameFields, PersonData, Sex } from "./people";
+
+/** The types below mirror `src-tauri/src/tree/families.rs`. */
+
+export const FAMILY_KINDS = ["marriage", "civil_union", "cohabitation", "unknown"] as const;
+export type FamilyKind = (typeof FAMILY_KINDS)[number];
+
+/** How a child is related to one of the partners of its family. */
+export const CHILD_RELATIONS = ["biological", "adopted", "step", "foster", "unknown"] as const;
+export type ChildRelation = (typeof CHILD_RELATIONS)[number];
+
+/** What the quick-add buttons add (spec 6.4). */
+export const RELATIVE_KINDS = ["father", "mother", "partner", "child", "sibling"] as const;
+export type RelativeKind = (typeof RELATIVE_KINDS)[number];
+
+export interface ChildData {
+  personId: number;
+  /** The relation to partner 1. */
+  relation1: ChildRelation;
+  /** The relation to partner 2. */
+  relation2: ChildRelation;
+}
+
+/** Everything the family form changes. */
+export interface FamilyData {
+  kind: FamilyKind;
+  partner1: number | null;
+  partner2: number | null;
+  events: EventData[];
+  /** By birth. */
+  children: ChildData[];
+}
+
+export interface Family extends FamilyData {
+  id: number;
+}
+
+/** Enough about a person to show them among relatives. */
+export interface PersonBrief {
+  id: number;
+  sex: Sex;
+  name: NameFields;
+  birth: DateValue | null;
+  death: DateValue | null;
+}
+
+export interface ChildBrief {
+  person: PersonBrief;
+  relation1: ChildRelation;
+  relation2: ChildRelation;
+}
+
+export interface FamilyBrief {
+  id: number;
+  kind: FamilyKind;
+  partner1: PersonBrief | null;
+  partner2: PersonBrief | null;
+  /** The couple's first dated event (usually the marriage). */
+  date: DateValue | null;
+  /** By birth. */
+  children: ChildBrief[];
+}
+
+export interface SiblingBrief {
+  person: PersonBrief;
+  /** A child of another couple of the father or the mother. */
+  half: boolean;
+}
+
+/** The relatives of one person (spec 6.4). */
+export interface PersonFamily {
+  parents: FamilyBrief[];
+  /** By date. */
+  couples: FamilyBrief[];
+  /** By birth. */
+  siblings: SiblingBrief[];
+}
+
+/** The relative to add: someone already in the tree, or a new person. */
+export type RelativeRef = { existing: number } | { new: PersonData };
+
+export interface NewRelative {
+  kind: RelativeKind;
+  person: RelativeRef;
+  /** For a child: the couple it belongs to (needed when there are several). */
+  familyId: number | null;
+  /** For a parent or a child: how they are related. */
+  relation: ChildRelation;
+}
+
+export const familiesApi = {
+  get: (id: number) => invoke<Family>("get_family", { id }),
+  update: (id: number, family: FamilyData) => invoke<HistoryState>("update_family", { id, family }),
+  delete: (id: number) => invoke<HistoryState>("delete_family", { id }),
+  ofPerson: (personId: number) => invoke<PersonFamily>("person_family", { personId }),
+  /** Returns the relative's id. */
+  addRelative: (personId: number, relative: NewRelative) =>
+    invoke<Edited<number>>("add_relative", { personId, relative }),
+};

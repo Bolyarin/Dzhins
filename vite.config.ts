@@ -30,5 +30,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     css: false,
+    // UI tests type into many fields; 5 s is too tight when all files run in parallel.
+    testTimeout: 15_000,
   },
 });

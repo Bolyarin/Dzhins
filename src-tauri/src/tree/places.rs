@@ -4,7 +4,7 @@
 use super::dates::{DateValue, date_from_column, date_values};
 use super::events::EventKind;
 use super::history::{Action, ChangeLabel, Edit};
-use super::people::{MAIN_KIND, MAX_FIELD_CHARS, NAME_COLUMNS, NameFields};
+use super::people::{MAX_FIELD_CHARS, NameFields, main_name};
 use super::{TreeFile, trimmed_text};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
@@ -127,9 +127,11 @@ fn check_coordinate(value: Option<f64>, limit: f64, what: &str) -> AppResult<()>
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaceUse {
+    /// The person the event belongs to, or None for a couple's event.
     pub person_id: Option<i64>,
-    /// The main name of the person.
-    pub name: NameFields,
+    pub family_id: Option<i64>,
+    /// The main name of the person, or of each partner of the couple.
+    pub names: Vec<NameFields>,
     pub kind: EventKind,
     pub custom_kind: String,
     pub date: Option<DateValue>,
@@ -256,33 +258,38 @@ impl TreeFile {
             });
         }
 
-        let name_columns: Vec<String> = NAME_COLUMNS
-            .iter()
-            .map(|column| format!("coalesce(n.{column}, '')"))
-            .collect();
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT e.person_id, e.kind, e.custom_kind, e.date, {}
-             FROM event e
-             LEFT JOIN person_name n ON n.person_id = e.person_id AND n.kind = '{MAIN_KIND}'
+        let mut stmt = self.conn.prepare(
+            "SELECT e.person_id, e.family_id, f.partner1_id, f.partner2_id,
+                    e.kind, e.custom_kind, e.date
+             FROM event e LEFT JOIN family f ON f.id = e.family_id
              WHERE e.place_id = ?1
              ORDER BY e.date_sort IS NULL, e.date_sort, e.id",
-            name_columns.join(", ")
-        ))?;
+        )?;
         let rows = stmt.query_map([id], |row| {
             Ok((
                 row.get::<_, Option<i64>>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                NameFields::from_row(row, 4)?,
+                row.get::<_, Option<i64>>(1)?,
+                [row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i64>>(3)?],
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })?;
         let mut usage = Vec::new();
         for row in rows {
-            let (person_id, kind, custom_kind, date, name) = row?;
+            let (person_id, family_id, partners, kind, custom_kind, date) = row?;
+            let people: Vec<i64> = match person_id {
+                Some(person_id) => vec![person_id],
+                None => partners.into_iter().flatten().collect(),
+            };
+            let names = people
+                .into_iter()
+                .map(|person| main_name(&self.conn, person))
+                .collect::<AppResult<_>>()?;
             usage.push(PlaceUse {
                 person_id,
-                name,
+                family_id,
+                names,
                 kind: EventKind::parse(&kind)?,
                 custom_kind,
                 date: date_from_column(date)?,
@@ -839,7 +846,7 @@ pub(super) mod tests {
 
         let usage = tree.get_place(banya.id).unwrap().usage;
         assert_eq!(usage.len(), 1);
-        assert_eq!(usage[0].name.given, "Иван");
+        assert_eq!(usage[0].names[0].given, "Иван");
         assert_eq!(usage[0].kind, EventKind::Birth);
         assert_eq!(usage[0].date, Some(date(DateKind::Plain, year(1890))));
     }

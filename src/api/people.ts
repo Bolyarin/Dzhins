@@ -67,7 +67,7 @@ export interface OtherName {
 }
 
 /** Event types of a person (spec 5.3), in the order the "add event" menu shows them. */
-export const EVENT_KINDS = [
+export const PERSON_EVENT_KINDS = [
   "birth",
   "baptism",
   "death",
@@ -81,7 +81,18 @@ export const EVENT_KINDS = [
   "award",
   "other",
 ] as const;
-export type EventKind = (typeof EVENT_KINDS)[number];
+
+/** Event types of a couple (spec 5.3). */
+export const COUPLE_EVENT_KINDS = [
+  "engagement",
+  "civil_marriage",
+  "church_marriage",
+  "separation",
+  "divorce",
+  "other",
+] as const;
+
+export type EventKind = (typeof PERSON_EVENT_KINDS)[number] | (typeof COUPLE_EVENT_KINDS)[number];
 
 /** Longest event description, in characters (`MAX_DESCRIPTION_CHARS` on the Rust side). */
 export const MAX_DESCRIPTION_CHARS = 1000;

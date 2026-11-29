@@ -4,7 +4,8 @@
 //! All changes go through the undo history (`history.rs`).
 
 use super::dates::{self, DateValue, date_from_column, date_values};
-use super::events::{EventData, EventKind, person_events, save_person_events};
+use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
+use super::families::remove_person_from_families;
 use super::history::{Action, ChangeLabel, Edit};
 use super::places::place_titles;
 use super::{TreeFile, now_millis};
@@ -172,7 +173,7 @@ pub struct PersonData {
 impl PersonData {
     /// Trims the names and texts, checks their length and the dates, and drops
     /// additional names that are empty.
-    fn cleaned(self) -> AppResult<Self> {
+    pub(super) fn cleaned(self) -> AppResult<Self> {
         let mut other_names = Vec::with_capacity(self.other_names.len());
         for other in self.other_names {
             let name = other.name.cleaned()?;
@@ -413,7 +414,7 @@ impl TreeFile {
                 living: LivingStatus::parse(&living)?,
                 name,
                 other_names,
-                events: person_events(&self.conn, id)?,
+                events: owner_events(&self.conn, EventOwner::Person(id))?,
             },
             updated_at,
         })
@@ -463,7 +464,7 @@ impl TreeFile {
                 |other| other.id,
                 |_, other| other_name_values(id, other),
             )?;
-            save_person_events(edit, id, &data.events)?;
+            save_events(edit, EventOwner::Person(id), &data.events)?;
 
             if edit.has_changes() {
                 edit.update("person", id, &[("updated_at", now().into())])?;
@@ -475,7 +476,8 @@ impl TreeFile {
     pub fn delete_person(&mut self, id: i64) -> AppResult<()> {
         let subject = self.get_person(id)?.data.name.short();
         self.edit(ChangeLabel::new(Action::DeletePerson, subject), |edit| {
-            save_person_events(edit, id, &[])?;
+            remove_person_from_families(edit, id)?;
+            save_events(edit, EventOwner::Person(id), &[])?;
             for (name_id, _) in name_ids(edit.conn(), id)? {
                 edit.delete("person_name", name_id)?;
             }
@@ -499,7 +501,7 @@ pub(super) fn insert_person(edit: &mut Edit<'_>, data: &PersonData, now: i64) ->
     for other in &data.other_names {
         edit.insert("person_name", &other_name_values(id, other)?)?;
     }
-    save_person_events(edit, id, &data.events)?;
+    save_events(edit, EventOwner::Person(id), &data.events)?;
     Ok(id)
 }
 
@@ -529,7 +531,19 @@ fn other_name_values(person_id: i64, other: &OtherName) -> AppResult<Vec<(&'stat
     Ok(values)
 }
 
-fn person_exists(conn: &Connection, id: i64) -> AppResult<bool> {
+/// The main name of a person ("" parts if the person has none).
+pub(super) fn main_name(conn: &Connection, person_id: i64) -> AppResult<NameFields> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {} FROM person_name WHERE person_id = ?1 AND kind = '{MAIN_KIND}'",
+        NAME_COLUMNS.join(", ")
+    ))?;
+    Ok(stmt
+        .query_row([person_id], |row| NameFields::from_row(row, 0))
+        .optional()?
+        .unwrap_or_default())
+}
+
+pub(super) fn person_exists(conn: &Connection, id: i64) -> AppResult<bool> {
     Ok(conn
         .query_row("SELECT 1 FROM person WHERE id = ?1", [id], |_| Ok(()))
         .optional()?
@@ -544,7 +558,7 @@ fn name_ids(conn: &Connection, person_id: i64) -> AppResult<Vec<(i64, String)>> 
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn person_missing(id: i64) -> AppError {
+pub(super) fn person_missing(id: i64) -> AppError {
     AppError::new(
         ErrorCode::RecordNotFound,
         format!("person {id} does not exist"),

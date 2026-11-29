@@ -14,12 +14,7 @@ import {
 } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import {
-  EVENT_KINDS,
-  MAX_DESCRIPTION_CHARS,
-  MAX_NAME_PART_CHARS,
-  type EventKind,
-} from "../../api/people";
+import { MAX_DESCRIPTION_CHARS, MAX_NAME_PART_CHARS, type EventKind } from "../../api/people";
 import { DateInput } from "../dates/DateInput";
 import type { PlaceIndex } from "../places/placeIndex";
 import { PlaceInput } from "../places/PlaceInput";
@@ -29,13 +24,22 @@ interface EventsEditorProps {
   rows: EventRow[];
   onChange: (rows: EventRow[]) => void;
   places: PlaceIndex;
+  /** The event types to offer: a person's or a couple's. */
+  kinds: readonly EventKind[];
   /** The user's own event types used so far, suggested for "other". */
   customKinds: string[];
   newKey: () => number;
 }
 
 /** The events of a person in the edit form (spec 5.3). */
-export function EventsEditor({ rows, onChange, places, customKinds, newKey }: EventsEditorProps) {
+export function EventsEditor({
+  rows,
+  onChange,
+  places,
+  kinds,
+  customKinds,
+  newKey,
+}: EventsEditorProps) {
   const { t } = useTranslation();
   const update = (key: number, change: Partial<EventRow>) =>
     onChange(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
@@ -68,7 +72,7 @@ export function EventsEditor({ rows, onChange, places, customKinds, newKey }: Ev
                     label={t("events.kind")}
                     value={row.kind}
                     onChange={(value) => value && update(row.key, { kind: value as EventKind })}
-                    data={EVENT_KINDS.map((kind) => ({
+                    data={kinds.map((kind) => ({
                       value: kind,
                       label: t(`eventKinds.${kind}`),
                     }))}
@@ -133,7 +137,7 @@ export function EventsEditor({ rows, onChange, places, customKinds, newKey }: Ev
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
-            {EVENT_KINDS.map((kind) => (
+            {kinds.map((kind) => (
               <Menu.Item key={kind} onClick={() => add(kind)}>
                 {t(`eventKinds.${kind}`)}
               </Menu.Item>

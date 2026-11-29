@@ -44,9 +44,11 @@ export interface PlaceData {
 
 /** An event that happened at a place. */
 export interface PlaceUse {
+  /** The person the event belongs to, or null for a couple's event. */
   personId: number | null;
-  /** The main name of the person. */
-  name: NameFields;
+  familyId: number | null;
+  /** The main name of the person, or of each partner of the couple. */
+  names: NameFields[];
   kind: EventKind;
   customKind: string;
   date: DateValue | null;

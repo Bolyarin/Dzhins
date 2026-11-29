@@ -1,5 +1,13 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppError, ErrorCode } from "../api/errors";
+import type {
+  ChildData,
+  FamilyBrief,
+  FamilyData,
+  NewRelative,
+  PersonBrief,
+  PersonFamily,
+} from "../api/families";
 import type { ChangeLabel, HistoryAction, HistoryState } from "../api/history";
 import {
   emptyName,
@@ -72,10 +80,37 @@ export function placeData(
 /** A stored place (the fake keeps places without their usage). */
 type StoredPlace = PlaceData & { id: number };
 
+/** A stored family (couple) with its children. */
+export type StoredFamily = FamilyData & { id: number };
+
 interface FakeState {
   people: Map<number, Person>;
   places: Map<number, StoredPlace>;
+  families: Map<number, StoredFamily>;
 }
+
+/** A family for tests. */
+export function familyData(
+  partner1: number | null,
+  partner2: number | null,
+  children: number[] = [],
+  overrides: Partial<FamilyData> = {},
+): FamilyData {
+  return {
+    kind: "unknown",
+    partner1,
+    partner2,
+    events: [],
+    children: children.map((personId) => ({
+      personId,
+      relation1: "biological",
+      relation2: "biological",
+    })),
+    ...overrides,
+  };
+}
+
+const shortName = (name: NameFields) => [name.given, name.surname].filter(Boolean).join(" ");
 
 /** A name with some parts filled in. */
 export function nameOf(parts: Partial<NameFields>): NameFields {
@@ -109,6 +144,8 @@ export class FakeBackend {
   people = new Map<number, Person>();
   /** The places of the open tree, by id. */
   places = new Map<number, StoredPlace>();
+  /** The families (couples) of the open tree, by id. */
+  families = new Map<number, StoredFamily>();
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | null = null;
@@ -156,6 +193,25 @@ export class FakeBackend {
     return places.map((data) => this.insertPlace(data));
   }
 
+  /** Puts families into the open tree (without undo history). Returns their ids. */
+  addFamilies(...families: FamilyData[]): number[] {
+    return families.map((data) => this.insertFamily(data));
+  }
+
+  /** The families a person is a child in (for assertions). */
+  parentFamiliesOf(personId: number): StoredFamily[] {
+    return [...this.families.values()].filter((f) =>
+      f.children.some((c) => c.personId === personId),
+    );
+  }
+
+  /** The families a person is a partner in (for assertions). */
+  couplesOf(personId: number): StoredFamily[] {
+    return [...this.families.values()].filter(
+      (f) => f.partner1 === personId || f.partner2 === personId,
+    );
+  }
+
   /** The person with this given name (for assertions). */
   personNamed(given: string): Person | undefined {
     return [...this.people.values()].find((person) => person.name.given === given);
@@ -198,6 +254,175 @@ export class FakeBackend {
     return id;
   }
 
+  private insertFamily(data: FamilyData, id = this.nextId++): number {
+    this.families.set(id, {
+      ...structuredClone(data),
+      events: data.events.map((event) => ({
+        ...structuredClone(event),
+        id: event.id ?? this.nextId++,
+        place:
+          event.place && "new" in event.place
+            ? { id: this.resolvePlace(event.place.new) }
+            : event.place,
+      })),
+      id,
+    });
+    return id;
+  }
+
+  private getFamily(id: number): StoredFamily {
+    const family = this.families.get(id);
+    if (!family) throw { code: "recordNotFound", message: `family ${id} does not exist` };
+    return family;
+  }
+
+  private birthDay(personId: number): number | null {
+    const person = this.people.get(personId);
+    return person ? (this.toSummary(person).birth?.sortDay ?? null) : null;
+  }
+
+  private byBirth<T>(items: T[], personOf: (item: T) => number): T[] {
+    return [...items].sort((a, b) => {
+      const [x, y] = [this.birthDay(personOf(a)), this.birthDay(personOf(b))];
+      if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
+      return x - y;
+    });
+  }
+
+  private brief(personId: number): PersonBrief {
+    const person = this.getPerson(personId);
+    const date = (kind: EventData["kind"]) =>
+      person.events.find((e) => e.kind === kind && e.date)?.date ?? null;
+    return {
+      id: person.id,
+      sex: person.sex,
+      name: { ...person.name },
+      birth: date("birth"),
+      death: date("death"),
+    };
+  }
+
+  private familyBrief(family: StoredFamily): FamilyBrief {
+    const partner = (id: number | null) => (id === null ? null : this.brief(id));
+    return {
+      id: family.id,
+      kind: family.kind,
+      partner1: partner(family.partner1),
+      partner2: partner(family.partner2),
+      date: family.events.find((e) => e.date)?.date ?? null,
+      children: this.byBirth(family.children, (c) => c.personId).map((child) => ({
+        person: this.brief(child.personId),
+        relation1: child.relation1,
+        relation2: child.relation2,
+      })),
+    };
+  }
+
+  private familySubject(family: FamilyData): string {
+    return [family.partner1, family.partner2]
+      .filter((id): id is number => id !== null && this.people.has(id))
+      .map((id) => shortName(this.getPerson(id).name))
+      .join(" и ");
+  }
+
+  private personFamily(personId: number): PersonFamily {
+    this.getPerson(personId);
+    const parentFamilies = this.parentFamiliesOf(personId);
+    const siblings: { id: number; half: boolean }[] = [];
+    const addSibling = (id: number, half: boolean) => {
+      if (id !== personId && !siblings.some((s) => s.id === id)) siblings.push({ id, half });
+    };
+    for (const family of parentFamilies)
+      family.children.forEach((c) => addSibling(c.personId, false));
+    for (const family of parentFamilies) {
+      for (const parent of [family.partner1, family.partner2]) {
+        if (parent === null) continue;
+        for (const other of this.couplesOf(parent)) {
+          if (!parentFamilies.includes(other))
+            other.children.forEach((c) => addSibling(c.personId, true));
+        }
+      }
+    }
+    return {
+      parents: parentFamilies.map((f) => this.familyBrief(f)),
+      couples: this.couplesOf(personId).map((f) => this.familyBrief(f)),
+      siblings: this.byBirth(siblings, (s) => s.id).map((s) => ({
+        person: this.brief(s.id),
+        half: s.half,
+      })),
+    };
+  }
+
+  /** Like `add_relative` on the Rust side, without most of its checks. */
+  private addRelative(personId: number, relative: NewRelative): number {
+    const relativeId =
+      "existing" in relative.person ? relative.person.existing : this.insert(relative.person.new);
+    if (relativeId === personId) {
+      throw { code: "relationshipLoop", message: "own relative" };
+    }
+    const child = (id: number, relation: ChildData["relation1"]): ChildData => ({
+      personId: id,
+      relation1: relation,
+      relation2: relation,
+    });
+    switch (relative.kind) {
+      case "father":
+      case "mother": {
+        const parents = this.parentFamiliesOf(personId);
+        if (parents.some((f) => f.partner1 === relativeId || f.partner2 === relativeId)) {
+          throw { code: "alreadyRelated", message: "already a parent" };
+        }
+        const free = parents.find((f) => f.partner1 === null || f.partner2 === null);
+        if (free) {
+          const slot = free.partner1 === null ? 1 : 2;
+          free[slot === 1 ? "partner1" : "partner2"] = relativeId;
+          const own = free.children.find((c) => c.personId === personId);
+          if (own) own[slot === 1 ? "relation1" : "relation2"] = relative.relation;
+        } else {
+          this.insertFamily(
+            familyData(relativeId, null, [], {
+              children: [{ personId, relation1: relative.relation, relation2: "biological" }],
+            }),
+          );
+        }
+        break;
+      }
+      case "partner":
+        this.insertFamily(familyData(personId, relativeId, [], { kind: "marriage" }));
+        break;
+      case "child": {
+        const couples = this.couplesOf(personId);
+        let family = relative.familyId === null ? undefined : this.getFamily(relative.familyId);
+        if (!family && couples.length === 1) family = couples[0];
+        if (!family && couples.length > 1) {
+          throw { code: "invalidInput", message: "choose a couple" };
+        }
+        if (!family) family = this.getFamily(this.insertFamily(familyData(personId, null)));
+        family.children.push(child(relativeId, relative.relation));
+        break;
+      }
+      case "sibling": {
+        let family = this.parentFamiliesOf(personId)[0];
+        if (!family) family = this.getFamily(this.insertFamily(familyData(null, null, [personId])));
+        family.children.push(child(relativeId, "biological"));
+        break;
+      }
+    }
+    return relativeId;
+  }
+
+  /** Takes a deleted person out of their families, like the Rust side. */
+  private removeFromFamilies(personId: number): void {
+    for (const family of [...this.families.values()]) {
+      if (family.partner1 === personId) family.partner1 = null;
+      if (family.partner2 === personId) family.partner2 = null;
+      family.children = family.children.filter((c) => c.personId !== personId);
+      if (family.partner1 === null && family.partner2 === null && family.children.length < 2) {
+        this.families.delete(family.id);
+      }
+    }
+  }
+
   private insertPlace(data: PlaceData, id = this.nextId++): number {
     this.places.set(id, {
       ...structuredClone(data),
@@ -238,12 +463,31 @@ export class FakeBackend {
     return place;
   }
 
-  private eventsAt(placeId: number): { person: Person; event: EventData }[] {
-    return [...this.people.values()].flatMap((person) =>
-      person.events
-        .filter((event) => event.place && "id" in event.place && event.place.id === placeId)
-        .map((event) => ({ person, event })),
-    );
+  private eventsAt(
+    placeId: number,
+  ): { personId: number | null; familyId: number | null; names: NameFields[]; event: EventData }[] {
+    const at = (event: EventData) =>
+      event.place !== null && "id" in event.place && event.place.id === placeId;
+    return [
+      ...[...this.people.values()].flatMap((person) =>
+        person.events.filter(at).map((event) => ({
+          personId: person.id,
+          familyId: null,
+          names: [{ ...person.name }],
+          event,
+        })),
+      ),
+      ...[...this.families.values()].flatMap((family) =>
+        family.events.filter(at).map((event) => ({
+          personId: null,
+          familyId: family.id,
+          names: [family.partner1, family.partner2]
+            .filter((id): id is number => id !== null)
+            .map((id) => ({ ...this.getPerson(id).name })),
+          event,
+        })),
+      ),
+    ];
   }
 
   private toSummary(person: Person): PersonSummary {
@@ -284,7 +528,7 @@ export class FakeBackend {
   }
 
   private snapshot(): FakeState {
-    return structuredClone({ people: this.people, places: this.places });
+    return structuredClone({ people: this.people, places: this.places, families: this.families });
   }
 
   /** Changes the tree as one undo step, like `History::edit` on the Rust side. */
@@ -324,7 +568,10 @@ export class FakeBackend {
         return this.edit("editPerson", short(data.name), () => this.insert(data, id));
       case "delete_person": {
         const person = this.getPerson(id);
-        return this.edit("deletePerson", short(person.name), () => this.people.delete(id));
+        return this.edit("deletePerson", short(person.name), () => {
+          this.removeFromFamilies(id);
+          this.people.delete(id);
+        });
       }
       case "add_sample_people": {
         const count = args.count as number;
@@ -343,9 +590,61 @@ export class FakeBackend {
           const state = structuredClone(cmd === "undo" ? change.before : change.after);
           this.people = state.people;
           this.places = state.places;
+          this.families = state.families;
           to.push(change);
         }
         return this.historyState();
+      }
+      default:
+        return this.handleFamilies(cmd, args);
+    }
+  }
+
+  private handleFamilies(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "person_family":
+        return this.personFamily(args.personId as number);
+      case "get_family":
+        return structuredClone(this.getFamily(id));
+      case "update_family": {
+        const data = args.family as FamilyData;
+        this.getFamily(id);
+        if (data.partner1 === null && data.partner2 === null && data.children.length < 2) {
+          throw { code: "invalidInput", message: "nobody in the family" };
+        }
+        return this.edit("editFamily", this.familySubject(data), () => this.insertFamily(data, id));
+      }
+      case "delete_family": {
+        const family = this.getFamily(id);
+        return this.edit("deleteFamily", this.familySubject(family), () =>
+          this.families.delete(id),
+        );
+      }
+      case "add_relative": {
+        const relative = args.relative as NewRelative;
+        const personId = args.personId as number;
+        this.getPerson(personId);
+        const subject =
+          "existing" in relative.person
+            ? shortName(this.getPerson(relative.person.existing).name)
+            : shortName(relative.person.new.name);
+        const action =
+          `add${relative.kind[0]?.toUpperCase()}${relative.kind.slice(1)}` as HistoryAction;
+        // Work on a copy, so a refused change leaves nothing behind.
+        const before = this.snapshot();
+        let newId = 0;
+        try {
+          const history = this.edit(action, subject, () => {
+            newId = this.addRelative(personId, relative);
+          });
+          return { value: newId, history };
+        } catch (error) {
+          this.people = before.people;
+          this.places = before.places;
+          this.families = before.families;
+          throw error;
+        }
       }
       default:
         return this.handlePlaces(cmd, args);
@@ -372,9 +671,10 @@ export class FakeBackend {
       case "get_place": {
         const place: Place = {
           ...structuredClone(this.getPlace(id)),
-          usage: this.eventsAt(id).map(({ person, event }) => ({
-            personId: person.id,
-            name: { ...person.name },
+          usage: this.eventsAt(id).map(({ personId, familyId, names, event }) => ({
+            personId,
+            familyId,
+            names,
             kind: event.kind,
             customKind: event.customKind,
             date: event.date,
@@ -483,7 +783,7 @@ export class FakeBackend {
 }
 
 function toOpenTree(tree: TreeListItem): OpenTree {
-  return { path: tree.path, name: tree.name, folder: tree.folder, schemaVersion: 3 };
+  return { path: tree.path, name: tree.name, folder: tree.folder, schemaVersion: 4 };
 }
 
 function fileStem(path: string): string {

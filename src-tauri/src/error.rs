@@ -32,6 +32,10 @@ pub enum ErrorCode {
     RecordNotFound,
     /// A record cannot be deleted because others use it (e.g. a place used by events).
     RecordInUse,
+    /// The change would make a person their own parent or ancestor.
+    RelationshipLoop,
+    /// The two people are already related that way (e.g. already parent and child).
+    AlreadyRelated,
     /// The UI sent data that cannot be saved (e.g. a name part that is too long).
     InvalidInput,
     /// Any other file system error.

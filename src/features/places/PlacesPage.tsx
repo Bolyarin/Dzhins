@@ -26,7 +26,7 @@ import { findPlaces, type PlaceIndex, type PlaceItem } from "./placeIndex";
 import classes from "./PlacesPage.module.css";
 import { usePlaceIndex } from "./usePlaceIndex";
 
-/** The "Places" view: the hierarchy of places, with search (spec 6.4). */
+/** The "Places" view: the hierarchy of places, with search (spec 6.5). */
 export function PlacesPage() {
   const { t } = useTranslation();
   const { tree, ready } = useOpenTree();
