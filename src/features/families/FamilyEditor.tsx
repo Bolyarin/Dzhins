@@ -30,6 +30,10 @@ import { placesApi } from "../../api/places";
 import { useFormatDate } from "../dates/dateFormat";
 import { eventFromRow, eventToRow, type EventRow } from "../people/eventRows";
 import { EventsEditor } from "../people/EventsEditor";
+import { NoteEditor } from "../notes/NoteEditor";
+import { CitationsEditor } from "../sources/CitationsEditor";
+import { citationsFromRows, citationToRow, type CitationRow } from "../sources/citationRows";
+import { useSourceIndex } from "../sources/useSourceIndex";
 import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
 import { usePlaceIndex } from "../places/usePlaceIndex";
@@ -46,6 +50,8 @@ interface FormState {
   partner2: number | null;
   events: EventRow[];
   children: ChildData[];
+  note: string;
+  citations: CitationRow[];
 }
 
 /** The form of a couple: partners, type, events, children (spec 5.6, 6.4). */
@@ -55,6 +61,7 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
   const formatDate = useFormatDate();
   const people = usePeopleIndex();
   const { index: places } = usePlaceIndex();
+  const { index: sources } = useSourceIndex();
   const nextKey = useRef(0);
   const newKey = () => nextKey.current++;
   const [form, setForm] = useState<FormState | null>(null);
@@ -74,8 +81,12 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
           kind: family.kind,
           partner1: family.partner1,
           partner2: family.partner2,
-          events: family.events.map((event) => eventToRow(event, nextKey.current++, formatDate)),
+          events: family.events.map((event) => eventToRow(event, newKey, formatDate)),
           children: family.children,
+          note: family.note,
+          citations: family.citations.map((citation) =>
+            citationToRow(citation, newKey(), formatDate),
+          ),
         });
       })
       .catch((err: unknown) => {
@@ -107,7 +118,7 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
     [form],
   );
 
-  if (!form || !people || !places) {
+  if (!form || !people || !places || !sources) {
     return error ? (
       <Alert color="red" role="alert">
         {errorMessage(t, error)}
@@ -150,6 +161,8 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
           partner2: form.partner2,
           events: form.events.map(eventFromRow),
           children: form.children,
+          note: form.note,
+          citations: citationsFromRows(form.citations),
         }),
       );
     });
@@ -235,6 +248,7 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
             rows={form.events}
             onChange={(events) => update({ events })}
             places={places}
+            sources={sources}
             kinds={COUPLE_EVENT_KINDS}
             customKinds={customKinds}
             newKey={newKey}
@@ -301,6 +315,21 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
             }}
             people={people}
             exclude={taken}
+          />
+        </Stack>
+
+        <NoteEditor
+          label={t("notes.title")}
+          value={form.note}
+          onChange={(note) => update({ note })}
+        />
+        <Stack gap="xs">
+          <Title order={5}>{t("citations.ofFamily")}</Title>
+          <CitationsEditor
+            rows={form.citations}
+            onChange={(citations) => update({ citations })}
+            sources={sources}
+            newKey={newKey}
           />
         </Stack>
 

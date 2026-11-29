@@ -26,6 +26,15 @@ class ResizeObserverStub {
   disconnect() {}
 }
 window.ResizeObserver = ResizeObserverStub;
+// ProseMirror (the note editor) asks where things are on the screen; jsdom has no layout.
+document.elementFromPoint = () => null;
+Range.prototype.getClientRects = () =>
+  ({
+    length: 0,
+    item: () => null,
+    [Symbol.iterator]: [][Symbol.iterator],
+  }) as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
 // Mantine's autosizing Textarea listens for web fonts loading.
 Object.defineProperty(document, "fonts", {
   configurable: true,

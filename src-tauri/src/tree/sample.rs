@@ -212,6 +212,8 @@ fn sample_event(
             .chance(place_percent)
             .then(|| PlaceRef::Id(*rng.pick(places))),
         description: String::new(),
+        note: String::new(),
+        citations: Vec::new(),
     }
 }
 
@@ -267,6 +269,7 @@ fn sample_person(rng: &mut Rng, places: &[i64]) -> PersonData {
                 ..NameFields::default()
             },
             date: None,
+            citations: Vec::new(),
         });
     }
     if rng.chance(10) {
@@ -278,6 +281,7 @@ fn sample_person(rng: &mut Rng, places: &[i64]) -> PersonData {
                 ..NameFields::default()
             },
             date: None,
+            citations: Vec::new(),
         });
     }
 
@@ -294,6 +298,9 @@ fn sample_person(rng: &mut Rng, places: &[i64]) -> PersonData {
         },
         other_names,
         events: sample_events(rng, places),
+        note: String::new(),
+        citations: Vec::new(),
+        name_citations: Vec::new(),
     }
 }
 

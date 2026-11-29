@@ -17,12 +17,12 @@ function openTree(...people: PersonData[]) {
   return { backend, ids };
 }
 
-/** Opens the person's form from the list and switches to the family tab. */
+/** Opens the person's profile from the list, then the form on the family tab. */
 async function familyOf(name: string) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("cell", { name }));
+  await user.click(await screen.findByRole("button", { name: "Семейство" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Редакция на човек" }));
-  await user.click(dialog.getByRole("tab", { name: "Семейство" }));
   await dialog.findByText("Родители");
   return dialog;
 }
@@ -109,8 +109,13 @@ describe("family section", () => {
                 date: { kind: "plain", start: { year: 1860 } },
                 place: null,
                 description: "",
+                note: "",
+                citations: [],
               },
             ],
+            note: "",
+            citations: [],
+            nameCitations: [],
           },
         },
         familyId: null,

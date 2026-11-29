@@ -24,10 +24,23 @@ async function expectNames(names: string[]) {
   await waitFor(() => expect(shownNames()).toEqual(names));
 }
 
+/** Opens the person's profile from the list, then the edit form. */
 async function openEditorFor(name: string) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("cell", { name }));
+  return editFromProfile();
+}
+
+async function editFromProfile() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Редактирай" }));
   return within(await screen.findByRole("dialog", { name: "Редакция на човек" }));
+}
+
+async function backToList() {
+  const user = userEvent.setup();
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await user.click(await screen.findByRole("link", { name: "Всички хора" }));
 }
 
 describe("people list", () => {
@@ -75,6 +88,7 @@ describe("people list", () => {
             kind: "birth",
             name: nameOf({ given: "Мария", surname: "Георгиева" }),
             date: null,
+            citations: [],
           },
         ],
       }),
@@ -209,9 +223,18 @@ describe("adding, editing and deleting people", () => {
           nickname: "Мими",
         }),
         otherNames: [
-          { id: null, kind: "birth", name: nameOf({ surname: "Георгиева" }), date: null },
+          {
+            id: null,
+            kind: "birth",
+            name: nameOf({ surname: "Георгиева" }),
+            date: null,
+            citations: [],
+          },
         ],
         events: [],
+        note: "",
+        citations: [],
+        nameCitations: [],
       },
     });
   });
@@ -228,6 +251,9 @@ describe("adding, editing and deleting people", () => {
     await user.type(surname, "Петков");
     await user.click(dialog.getByRole("button", { name: "Запази" }));
 
+    // The profile shows the new name, and so does the list.
+    expect(await screen.findByRole("heading", { name: "Иван Петков" })).toBeVisible();
+    await backToList();
     await expectNames(["Иван Петков"]);
     expect(backend.personNamed("Иван")?.name.surname).toBe("Петков");
   });
@@ -236,7 +262,9 @@ describe("adding, editing and deleting people", () => {
     const user = userEvent.setup();
     const backend = openTree(
       personData("Мария", "Петрова", {
-        otherNames: [{ id: null, kind: "latin", name: nameOf({ given: "Maria" }), date: null }],
+        otherNames: [
+          { id: null, kind: "latin", name: nameOf({ given: "Maria" }), date: null, citations: [] },
+        ],
       }),
     );
     renderApp("/people");
@@ -262,7 +290,7 @@ describe("adding, editing and deleting people", () => {
     await user.click(dialog.getByRole("button", { name: "Отказ" }));
     expect(backend.people.size).toBe(2);
 
-    dialog = await openEditorFor("Иван Петров");
+    dialog = await editFromProfile();
     await user.click(await dialog.findByRole("button", { name: "Изтрий" }));
     await user.click(dialog.getByRole("button", { name: "Изтрий" }));
 
@@ -327,9 +355,9 @@ describe("undo and redo", () => {
     await user.clear(given);
     await user.type(given, "Иванчо");
     await user.click(dialog.getByRole("button", { name: "Запази" }));
-    await expectNames(["Иванчо Петров"]);
+    expect(await screen.findByRole("heading", { name: "Иванчо Петров" })).toBeVisible();
 
-    const again = await openEditorFor("Иванчо Петров");
+    const again = await editFromProfile();
     await user.click(await again.findByRole("button", { name: "Изтрий" }));
     await user.click(again.getByRole("button", { name: "Изтрий" }));
     expect(await screen.findByText("В дървото още няма хора.")).toBeVisible();

@@ -23,8 +23,11 @@ export interface PeopleIndex {
   byId: ReadonlyMap<number, PersonOption>;
 }
 
-/** Everybody in the open tree, for picking a person; reloaded after every change. */
-export function usePeopleIndex(): PeopleIndex | null {
+/**
+ * Everybody in the open tree, for picking a person; reloaded after every change.
+ * With `enabled` false nothing is loaded (e.g. while the quick search is closed).
+ */
+export function usePeopleIndex(enabled = true): PeopleIndex | null {
   const { t } = useTranslation();
   const { tree, revision } = useOpenTree();
   const nameFormat = useNameFormat();
@@ -32,7 +35,7 @@ export function usePeopleIndex(): PeopleIndex | null {
   const [people, setPeople] = useState<PersonSummary[] | null>(null);
 
   useEffect(() => {
-    if (!path) return;
+    if (!path || !enabled) return;
     let cancelled = false;
     peopleApi
       .list()
@@ -44,7 +47,7 @@ export function usePeopleIndex(): PeopleIndex | null {
     return () => {
       cancelled = true;
     };
-  }, [path, revision]);
+  }, [path, revision, enabled]);
 
   return useMemo(() => {
     if (!people) return null;

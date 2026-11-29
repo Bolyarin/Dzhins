@@ -6,9 +6,12 @@
 //! in the same step (see `places::resolve_place`).
 
 use super::dates::{DateValue, date_from_column, date_values};
-use super::history::Edit;
+use super::history::{Edit, removed};
 use super::people::MAX_FIELD_CHARS;
 use super::places::{place_exists, resolve_place};
+use super::sources::{
+    CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
+};
 use super::{TreeFile, trimmed_text};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::Connection;
@@ -104,6 +107,11 @@ pub struct EventData {
     pub place: Option<PlaceRef>,
     #[serde(default)]
     pub description: String,
+    /// A formatted note (HTML; "" for none).
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub citations: Vec<CitationData>,
 }
 
 impl EventData {
@@ -124,6 +132,8 @@ impl EventData {
             description: trimmed_text(&self.description, MAX_DESCRIPTION_CHARS, "description")?,
             date: self.date.map(DateValue::cleaned).transpose()?.flatten(),
             place,
+            note: cleaned_note(&self.note)?,
+            citations: cleaned_citations(self.citations)?,
             ..self
         })
     }
@@ -133,7 +143,7 @@ impl EventData {
 /// death last).
 pub(super) fn owner_events(conn: &Connection, owner: EventOwner) -> AppResult<Vec<EventData>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT id, kind, custom_kind, date, date_sort, place_id, description
+        "SELECT id, kind, custom_kind, date, date_sort, place_id, description, note
          FROM event WHERE {} = ?1",
         owner.column()
     ))?;
@@ -146,11 +156,12 @@ pub(super) fn owner_events(conn: &Connection, owner: EventOwner) -> AppResult<Ve
             row.get::<_, Option<i64>>(4)?,
             row.get::<_, Option<i64>>(5)?,
             row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
         ))
     })?;
     let mut events = Vec::new();
     for row in rows {
-        let (id, kind, custom_kind, date, sort_day, place_id, description) = row?;
+        let (id, kind, custom_kind, date, sort_day, place_id, description, note) = row?;
         let kind = EventKind::parse(&kind)?;
         let event = EventData {
             id: Some(id),
@@ -159,6 +170,8 @@ pub(super) fn owner_events(conn: &Connection, owner: EventOwner) -> AppResult<Ve
             date: date_from_column(date)?,
             place: place_id.map(PlaceRef::Id),
             description,
+            note,
+            citations: owner_citations(conn, CitationOwner::Event(id))?,
         };
         events.push((sort_day, kind, event));
     }
@@ -182,13 +195,20 @@ pub(super) fn save_events(
         ));
     }
     let existing = event_ids(edit.conn(), owner)?;
-    edit.sync(
+    for event in removed(&existing, events, |event| event.id) {
+        save_citations(edit, CitationOwner::Event(event), &[])?;
+    }
+    let ids = edit.sync(
         "event",
         &existing,
         events,
         |event| event.id,
         |edit, event| event_values(edit, owner, event),
-    )
+    )?;
+    for (event, id) in events.iter().zip(ids) {
+        save_citations(edit, CitationOwner::Event(id), &event.citations)?;
+    }
+    Ok(())
 }
 
 fn event_ids(conn: &Connection, owner: EventOwner) -> AppResult<Vec<i64>> {
@@ -232,6 +252,7 @@ fn event_values(
         ("date_sort", date_sort),
         ("place_id", place_id),
         ("description", Value::Text(event.description.clone())),
+        ("note", Value::Text(event.note.clone())),
     ])
 }
 

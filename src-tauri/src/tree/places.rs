@@ -77,6 +77,9 @@ pub struct PlaceData {
     pub longitude: Option<f64>,
     #[serde(default)]
     pub other_names: Vec<PlaceName>,
+    /// A formatted note (HTML; "" for none).
+    #[serde(default)]
+    pub note: String,
 }
 
 impl PlaceData {
@@ -106,6 +109,7 @@ impl PlaceData {
         Ok(Self {
             name,
             other_names,
+            note: super::sources::cleaned_note(&self.note)?,
             ..self
         })
     }
@@ -217,10 +221,10 @@ impl TreeFile {
     }
 
     pub fn get_place(&self, id: i64) -> AppResult<Place> {
-        let (parent_id, kind, name, latitude, longitude) = self
+        let (parent_id, kind, name, latitude, longitude, note) = self
             .conn
             .query_row(
-                "SELECT parent_id, kind, name, latitude, longitude FROM place WHERE id = ?1",
+                "SELECT parent_id, kind, name, latitude, longitude, note FROM place WHERE id = ?1",
                 [id],
                 |row| {
                     Ok((
@@ -229,6 +233,7 @@ impl TreeFile {
                         row.get::<_, String>(2)?,
                         row.get::<_, Option<f64>>(3)?,
                         row.get::<_, Option<f64>>(4)?,
+                        row.get::<_, String>(5)?,
                     ))
                 },
             )
@@ -305,6 +310,7 @@ impl TreeFile {
                 latitude,
                 longitude,
                 other_names,
+                note,
             },
             usage,
         })
@@ -371,6 +377,7 @@ fn place_values(data: &PlaceData) -> Vec<(&'static str, Value)> {
         ("parent_id", data.parent_id.into()),
         ("latitude", data.latitude.into()),
         ("longitude", data.longitude.into()),
+        ("note", Value::Text(data.note.clone())),
     ]
 }
 
@@ -397,7 +404,8 @@ fn save_place_names(edit: &mut Edit<'_>, place_id: i64, names: &[PlaceName]) -> 
                 ("note", Value::Text(name.note.clone())),
             ])
         },
-    )
+    )?;
+    Ok(())
 }
 
 /// Checks that `parent` exists and does not lie in `place` (or is `place` itself).
@@ -549,6 +557,7 @@ pub(super) mod tests {
             latitude: None,
             longitude: None,
             other_names: Vec::new(),
+            note: String::new(),
         }
     }
 
@@ -560,6 +569,8 @@ pub(super) mod tests {
             date: None,
             place: Some(place),
             description: String::new(),
+            note: String::new(),
+            citations: Vec::new(),
         }
     }
 

@@ -22,10 +22,12 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { Notifications } from "@mantine/notifications";
+import { spotlight } from "@mantine/spotlight";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { treesApi } from "../api/trees";
 import { WindowTitleSync } from "../app/WindowTitleSync";
+import { QuickSearch } from "../features/search/QuickSearch";
 import { HistoryButtons } from "../features/trees/HistoryButtons";
 import { useOpenTree } from "../features/trees/treeContext";
 import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
@@ -41,6 +43,7 @@ export function AppLayout() {
     <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 0 }} padding="lg">
       <WindowTitleSync />
       <Notifications position="bottom-right" />
+      {treeOpen && <QuickSearch />}
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap" w={240 - 16}>
@@ -58,7 +61,13 @@ export function AppLayout() {
               rightSection={<Kbd size="xs">Ctrl K</Kbd>}
               rightSectionWidth={64}
               disabled={!treeOpen}
+              readOnly
+              onClick={() => spotlight.open()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") spotlight.open();
+              }}
               style={{ flex: 1, maxWidth: 480 }}
+              styles={{ input: { cursor: treeOpen ? "pointer" : undefined } }}
             />
           </Tooltip>
 
@@ -100,7 +109,7 @@ export function AppLayout() {
                   to={path}
                   label={t(`nav.${key}`)}
                   leftSection={<ItemIcon size={18} />}
-                  active={pathname === path}
+                  active={pathname === path || pathname.startsWith(`${path}/`)}
                   disabled={!treeOpen}
                 />
               </div>

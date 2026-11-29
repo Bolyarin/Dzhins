@@ -19,6 +19,14 @@ import {
   type PersonSummary,
 } from "../api/people";
 import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
+import type {
+  CitationData,
+  CitationUse,
+  RepositoryData,
+  RepositorySummary,
+  SourceData,
+  SourceSummary,
+} from "../api/sources";
 import type { OpenTree, TreeListItem } from "../api/trees";
 import { dayNumber, type DateValue } from "../lib/dates";
 
@@ -54,6 +62,9 @@ export function personData(
     name: { ...emptyName(), given, surname },
     otherNames: [],
     events: [],
+    note: "",
+    citations: [],
+    nameCitations: [],
     ...overrides,
   };
 }
@@ -64,7 +75,16 @@ export function eventData(
   date: DateValue | null = null,
   place: EventData["place"] = null,
 ): EventData {
-  return { id: null, kind, customKind: "", date, place, description: "" };
+  return {
+    id: null,
+    kind,
+    customKind: "",
+    date,
+    place,
+    description: "",
+    note: "",
+    citations: [],
+  };
 }
 
 /** A place for tests. */
@@ -74,7 +94,16 @@ export function placeData(
   parentId: number | null = null,
   overrides: Partial<PlaceData> = {},
 ): PlaceData {
-  return { kind, name, parentId, latitude: null, longitude: null, otherNames: [], ...overrides };
+  return {
+    kind,
+    name,
+    parentId,
+    latitude: null,
+    longitude: null,
+    otherNames: [],
+    note: "",
+    ...overrides,
+  };
 }
 
 /** A stored place (the fake keeps places without their usage). */
@@ -87,6 +116,22 @@ interface FakeState {
   people: Map<number, Person>;
   places: Map<number, StoredPlace>;
   families: Map<number, StoredFamily>;
+  sources: Map<number, StoredSource>;
+  repositories: Map<number, StoredRepository>;
+}
+
+/** A stored source: the repository is kept by id. */
+type StoredSource = Omit<SourceData, "repository"> & { id: number; repositoryId: number | null };
+type StoredRepository = RepositoryData & { id: number };
+
+/** A citation for tests. */
+export function citationData(source: CitationData["source"], page = ""): CitationData {
+  return { id: null, source, page, date: null, reliability: null, note: "" };
+}
+
+/** A source for tests. */
+export function sourceData(title: string, overrides: Partial<SourceData> = {}): SourceData {
+  return { title, author: "", publication: "", repository: null, note: "", ...overrides };
 }
 
 /** A family for tests. */
@@ -101,6 +146,8 @@ export function familyData(
     partner1,
     partner2,
     events: [],
+    note: "",
+    citations: [],
     children: children.map((personId) => ({
       personId,
       relation1: "biological",
@@ -146,6 +193,9 @@ export class FakeBackend {
   places = new Map<number, StoredPlace>();
   /** The families (couples) of the open tree, by id. */
   families = new Map<number, StoredFamily>();
+  /** The sources and repositories of the open tree, by id. */
+  sources = new Map<number, StoredSource>();
+  repositories = new Map<number, StoredRepository>();
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | null = null;
@@ -233,38 +283,160 @@ export class FakeBackend {
     return parts.join(", ");
   }
 
+  /** Puts sources into the open tree (without undo history). Returns their ids. */
+  addSources(...sources: SourceData[]): number[] {
+    return sources.map((data) => this.insertSource(data));
+  }
+
+  private insertSource(data: SourceData, id = this.nextId++): number {
+    const { repository, ...rest } = structuredClone(data);
+    this.sources.set(id, {
+      ...rest,
+      title: rest.title.trim(),
+      repositoryId:
+        repository === null
+          ? null
+          : "id" in repository
+            ? repository.id
+            : this.findOrCreate(this.repositories, "name", repository.new, (name) =>
+                this.insertRepository({ name, address: "", note: "" }),
+              ),
+      id,
+    });
+    return id;
+  }
+
+  private insertRepository(data: RepositoryData, id = this.nextId++): number {
+    this.repositories.set(id, { ...structuredClone(data), name: data.name.trim(), id });
+    return id;
+  }
+
+  private findOrCreate<T extends { id: number }>(
+    records: Map<number, T>,
+    field: keyof T,
+    name: string,
+    create: (name: string) => number,
+  ): number {
+    const wanted = name.trim().toLowerCase();
+    const found = [...records.values()].find(
+      (record) => String(record[field]).toLowerCase() === wanted,
+    );
+    return found ? found.id : create(name.trim());
+  }
+
+  /** Gives citations ids and turns typed source titles into sources, like Rust. */
+  private citations(citations: CitationData[]): CitationData[] {
+    return citations.map((citation) => ({
+      ...structuredClone(citation),
+      id: citation.id ?? this.nextId++,
+      source:
+        "new" in citation.source
+          ? {
+              id: this.findOrCreate(this.sources, "title", citation.source.new, (title) =>
+                this.insertSource(sourceData(title)),
+              ),
+            }
+          : citation.source,
+    }));
+  }
+
+  private events(events: EventData[]): EventData[] {
+    return events.map((event) => ({
+      ...structuredClone(event),
+      id: event.id ?? this.nextId++,
+      place:
+        event.place && "new" in event.place
+          ? { id: this.resolvePlace(event.place.new) }
+          : event.place,
+      citations: this.citations(event.citations),
+    }));
+  }
+
   private insert(data: PersonData, id = this.nextId++): number {
     this.people.set(id, {
       ...structuredClone(data),
       otherNames: data.otherNames.map((other) => ({
         ...structuredClone(other),
         id: other.id ?? this.nextId++,
+        citations: this.citations(other.citations),
       })),
-      events: data.events.map((event) => ({
-        ...structuredClone(event),
-        id: event.id ?? this.nextId++,
-        place:
-          event.place && "new" in event.place
-            ? { id: this.resolvePlace(event.place.new) }
-            : event.place,
-      })),
+      events: this.events(data.events),
+      citations: this.citations(data.citations),
+      nameCitations: this.citations(data.nameCitations),
       id,
       updatedAt: Date.UTC(2026, 10, 29, 12, 0) + id,
     });
     return id;
   }
 
+  /** Every citation in the tree with what it is about (for the source form). */
+  private allCitations(): CitationUse[] {
+    const uses: CitationUse[] = [];
+    const use = (
+      citation: CitationData,
+      record: CitationUse["record"],
+      personId: number | null,
+      names: NameFields[],
+      extra: Partial<CitationUse> = {},
+    ) => {
+      uses.push({
+        citationId: citation.id ?? 0,
+        page: citation.page,
+        date: citation.date,
+        reliability: citation.reliability,
+        record,
+        personId,
+        names,
+        name: null,
+        nameKind: null,
+        eventKind: null,
+        eventCustomKind: "",
+        eventDate: null,
+        ...extra,
+        // The source id rides along for filtering.
+        ...({ sourceId: "id" in citation.source ? citation.source.id : 0 } as object),
+      });
+    };
+    for (const person of this.people.values()) {
+      const names = [{ ...person.name }];
+      person.citations.forEach((c) => use(c, "person", person.id, names));
+      person.nameCitations.forEach((c) =>
+        use(c, "name", person.id, names, { name: { ...person.name }, nameKind: "main" }),
+      );
+      for (const other of person.otherNames) {
+        other.citations.forEach((c) =>
+          use(c, "name", person.id, names, { name: { ...other.name }, nameKind: other.kind }),
+        );
+      }
+      for (const event of person.events) {
+        event.citations.forEach((c) =>
+          use(c, "event", person.id, names, {
+            eventKind: event.kind,
+            eventCustomKind: event.customKind,
+            eventDate: event.date,
+          }),
+        );
+      }
+    }
+    for (const family of this.families.values()) {
+      const partners = [family.partner1, family.partner2].filter((p): p is number => p !== null);
+      const names = partners.map((p) => ({ ...this.getPerson(p).name }));
+      family.citations.forEach((c) => use(c, "family", partners[0] ?? null, names));
+    }
+    return uses;
+  }
+
+  private citationsOf(sourceId: number): CitationUse[] {
+    return this.allCitations().filter(
+      (use) => (use as CitationUse & { sourceId: number }).sourceId === sourceId,
+    );
+  }
+
   private insertFamily(data: FamilyData, id = this.nextId++): number {
     this.families.set(id, {
       ...structuredClone(data),
-      events: data.events.map((event) => ({
-        ...structuredClone(event),
-        id: event.id ?? this.nextId++,
-        place:
-          event.place && "new" in event.place
-            ? { id: this.resolvePlace(event.place.new) }
-            : event.place,
-      })),
+      events: this.events(data.events),
+      citations: this.citations(data.citations),
       id,
     });
     return id;
@@ -528,7 +700,13 @@ export class FakeBackend {
   }
 
   private snapshot(): FakeState {
-    return structuredClone({ people: this.people, places: this.places, families: this.families });
+    return structuredClone({
+      people: this.people,
+      places: this.places,
+      families: this.families,
+      sources: this.sources,
+      repositories: this.repositories,
+    });
   }
 
   /** Changes the tree as one undo step, like `History::edit` on the Rust side. */
@@ -591,6 +769,8 @@ export class FakeBackend {
           this.people = state.people;
           this.places = state.places;
           this.families = state.families;
+          this.sources = state.sources;
+          this.repositories = state.repositories;
           to.push(change);
         }
         return this.historyState();
@@ -643,8 +823,91 @@ export class FakeBackend {
           this.people = before.people;
           this.places = before.places;
           this.families = before.families;
+          this.sources = before.sources;
+          this.repositories = before.repositories;
           throw error;
         }
+      }
+      default:
+        return this.handleSources(cmd, args);
+    }
+  }
+
+  private handleSources(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "list_sources":
+        return [...this.sources.values()].map((source): SourceSummary => ({
+          id: source.id,
+          title: source.title,
+          author: source.author,
+          publication: source.publication,
+          repositoryId: source.repositoryId,
+          citationCount: this.citationsOf(source.id).length,
+        }));
+      case "get_source": {
+        const source = this.sources.get(id);
+        if (!source) throw { code: "recordNotFound", message: `source ${id}` };
+        const { repositoryId, ...rest } = structuredClone(source);
+        return {
+          ...rest,
+          repository: repositoryId === null ? null : { id: repositoryId },
+          usage: this.citationsOf(id),
+        };
+      }
+      case "create_source": {
+        const data = args.source as SourceData;
+        let newId = 0;
+        const history = this.edit("addSource", data.title.trim(), () => {
+          newId = this.insertSource(data);
+        });
+        return { value: newId, history };
+      }
+      case "update_source": {
+        const data = args.source as SourceData;
+        return this.edit("editSource", data.title.trim(), () => this.insertSource(data, id));
+      }
+      case "delete_source": {
+        const source = this.sources.get(id);
+        if (!source) throw { code: "recordNotFound", message: `source ${id}` };
+        if (this.citationsOf(id).length > 0) throw { code: "recordInUse", message: "cited" };
+        return this.edit("deleteSource", source.title, () => this.sources.delete(id));
+      }
+      case "list_repositories":
+        return [...this.repositories.values()].map((repository): RepositorySummary => ({
+          id: repository.id,
+          name: repository.name,
+          address: repository.address,
+          sourceCount: [...this.sources.values()].filter((s) => s.repositoryId === repository.id)
+            .length,
+        }));
+      case "get_repository": {
+        const repository = this.repositories.get(id);
+        if (!repository) throw { code: "recordNotFound", message: `repository ${id}` };
+        return {
+          ...structuredClone(repository),
+          sources: [...this.sources.values()].filter((s) => s.repositoryId === id).map((s) => s.id),
+        };
+      }
+      case "create_repository": {
+        const data = args.repository as RepositoryData;
+        let newId = 0;
+        const history = this.edit("addRepository", data.name.trim(), () => {
+          newId = this.insertRepository(data);
+        });
+        return { value: newId, history };
+      }
+      case "update_repository": {
+        const data = args.repository as RepositoryData;
+        return this.edit("editRepository", data.name.trim(), () => this.insertRepository(data, id));
+      }
+      case "delete_repository": {
+        const repository = this.repositories.get(id);
+        if (!repository) throw { code: "recordNotFound", message: `repository ${id}` };
+        if ([...this.sources.values()].some((s) => s.repositoryId === id)) {
+          throw { code: "recordInUse", message: "holds sources" };
+        }
+        return this.edit("deleteRepository", repository.name, () => this.repositories.delete(id));
       }
       default:
         return this.handlePlaces(cmd, args);
@@ -770,6 +1033,8 @@ export class FakeBackend {
         return null;
       case "plugin:dialog|open":
         return this.dialogResult;
+      case "plugin:opener|open_url":
+        return null;
       default:
         return this.handlePeople(cmd, args);
     }
@@ -783,7 +1048,7 @@ export class FakeBackend {
 }
 
 function toOpenTree(tree: TreeListItem): OpenTree {
-  return { path: tree.path, name: tree.name, folder: tree.folder, schemaVersion: 4 };
+  return { path: tree.path, name: tree.name, folder: tree.folder, schemaVersion: 5 };
 }
 
 function fileStem(path: string): string {

@@ -274,6 +274,107 @@
     "deleteConfirm": "Delete",
     "back": "Back"
   },
+  "notes": {
+    "title": "Note",
+    "add": "Add a note",
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "strike": "Strikethrough",
+    "bulletList": "Bulleted list",
+    "orderedList": "Numbered list",
+    "link": "Link",
+    "unlink": "Remove link",
+    "clearFormatting": "Clear formatting",
+    "linkAddress": "Link address",
+    "linkSave": "Save"
+  },
+  "citations": {
+    "title": "Sources",
+    "ofName": "Sources of the name",
+    "ofPerson": "Sources about the person",
+    "ofFamily": "Sources about the couple",
+    "citation": "Citation",
+    "add": "Add a source",
+    "remove": "Remove this citation",
+    "more": "More: date and note",
+    "source": "Source",
+    "sourcePlaceholder": "Title, e.g. Birth register",
+    "newSourceHint": "A new source. It will be added on save.",
+    "clearSource": "Clear the source",
+    "page": "Page",
+    "reliability": "Reliability",
+    "notGiven": "Not given",
+    "date": "Date of the record",
+    "note": "Note",
+    "reliabilities": {
+      "3": "primary source",
+      "2": "secondary source",
+      "1": "questionable",
+      "0": "unreliable"
+    }
+  },
+  "profile": {
+    "back": "All people",
+    "edit": "Edit",
+    "editFamily": "Family",
+    "noSources": "No sources entered.",
+    "aboutPerson": "About the person",
+    "aboutName": "About the name {{name}}"
+  },
+  "search": {
+    "placeholder": "Search for a person by name…",
+    "nothingFound": "Nobody matches.",
+    "loading": "Loading…"
+  },
+  "sources": {
+    "title": "Sources",
+    "tab": "Sources",
+    "add": "Add source",
+    "search": "Search",
+    "searchPlaceholder": "Search by title, author or description",
+    "empty": "There are no sources in this tree yet. They can also be added right from the citations in the forms.",
+    "citations_one": "{{count, number}} citation",
+    "citations_other": "{{count, number}} citations",
+    "newTitle": "New source",
+    "editTitle": "Source",
+    "fields": {
+      "title": "Title",
+      "author": "Author",
+      "publication": "Description or edition",
+      "repository": "Repository"
+    },
+    "newRepositoryHint": "A new repository. It will be added on save.",
+    "usage": "Cited in",
+    "unused": "Not cited anywhere.",
+    "forPerson": "the person",
+    "forName": "the name {{name}}",
+    "forFamily": "the couple",
+    "delete": "Delete",
+    "inUse": "It cannot be deleted while it is cited.",
+    "deleteTitle": "Delete source",
+    "deleteText": "“{{name}}” will be deleted from the tree. Undo (Ctrl+Z) brings it back.",
+    "deleteConfirm": "Delete"
+  },
+  "repositories": {
+    "tab": "Repositories",
+    "add": "Add repository",
+    "searchPlaceholder": "Search by name or address",
+    "empty": "There are no repositories in this tree yet.",
+    "sourceCount_one": "{{count, number}} source",
+    "sourceCount_other": "{{count, number}} sources",
+    "newTitle": "New repository",
+    "editTitle": "Repository",
+    "fields": {
+      "name": "Name",
+      "address": "Address"
+    },
+    "sources": "Sources in it",
+    "noSources": "No sources.",
+    "inUse": "It cannot be deleted while it holds sources.",
+    "deleteTitle": "Delete repository",
+    "deleteText": "“{{name}}” will be deleted from the tree. Undo (Ctrl+Z) brings it back."
+  },
   "dates": {
     "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
     "understood": "Read as: {{date}}",
@@ -355,7 +456,13 @@
       "addChild": "add child {{subject}}",
       "addSibling": "add sibling {{subject}}",
       "editFamily": "edit the family {{subject}}",
-      "deleteFamily": "delete the family {{subject}}"
+      "deleteFamily": "delete the family {{subject}}",
+      "addSource": "add source {{subject}}",
+      "editSource": "edit source {{subject}}",
+      "deleteSource": "delete source {{subject}}",
+      "addRepository": "add repository {{subject}}",
+      "editRepository": "edit repository {{subject}}",
+      "deleteRepository": "delete repository {{subject}}"
     }
   },
   "errors": {

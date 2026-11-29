@@ -43,6 +43,10 @@ import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
 import type { PlaceIndex } from "../places/placeIndex";
 import { usePlaceIndex } from "../places/usePlaceIndex";
 import { useOpenTree } from "../trees/treeContext";
+import { NoteEditor } from "../notes/NoteEditor";
+import { CitationsEditor, CitationsToggle } from "../sources/CitationsEditor";
+import { citationsFromRows, citationToRow, type CitationRow } from "../sources/citationRows";
+import { buildSourceIndex, useSourceIndex, type SourceIndex } from "../sources/useSourceIndex";
 import { eventFromRow, eventToRow, type EventRow } from "./eventRows";
 import { EventsEditor } from "./EventsEditor";
 import { formatName, useNameFormat } from "./names";
@@ -105,17 +109,34 @@ interface OtherNameRow {
   key: number;
   value: OtherName;
   dateText: string;
+  citations: CitationRow[];
 }
 
 interface FormState {
   data: PersonData;
   others: OtherNameRow[];
   events: EventRow[];
+  /** Sources of the person as a whole. */
+  citations: CitationRow[];
+  /** Sources of the main name. */
+  nameCitations: CitationRow[];
 }
 
 function newPerson(): PersonData {
-  return { sex: "unknown", living: "auto", name: emptyName(), otherNames: [], events: [] };
+  return {
+    sex: "unknown",
+    living: "auto",
+    name: emptyName(),
+    otherNames: [],
+    events: [],
+    note: "",
+    citations: [],
+    nameCitations: [],
+  };
 }
+
+/** Used until the sources have loaded. */
+const NO_SOURCES = buildSourceIndex([]);
 
 function EditorBody({
   personId,
@@ -133,18 +154,24 @@ function EditorBody({
   const nameFormat = useNameFormat();
   const formatDate = useFormatDate();
   const { index: places } = usePlaceIndex();
+  const sources = useSourceIndex().index ?? NO_SOURCES;
   const [customKinds, setCustomKinds] = useState<string[]>([]);
   const nextKey = useRef(0);
   const newKey = () => nextKey.current++;
+  const toCitationRows = (citations: PersonData["citations"]) =>
+    citations.map((citation) => citationToRow(citation, newKey(), formatDate));
   const toRows = (names: OtherName[]) =>
     names.map((value) => ({
       key: newKey(),
       value,
       dateText: dateToText(value.date, formatDate),
+      citations: toCitationRows(value.citations),
     }));
 
   const [form, setForm] = useState<FormState | null>(() =>
-    personId === null ? { data: newPerson(), others: [], events: [] } : null,
+    personId === null
+      ? { data: newPerson(), others: [], events: [], citations: [], nameCitations: [] }
+      : null,
   );
   const [saved, setSaved] = useState<Pick<PersonData, "name" | "sex"> | null>(null);
   const savedName = saved ? formatName(saved.name, nameFormat) : "";
@@ -179,11 +206,13 @@ function EditorBody({
       .get(personId)
       .then((person) => {
         if (cancelled) return;
-        const { sex, living, name, otherNames, events } = person;
+        const { sex, living, name, otherNames, events, note, citations, nameCitations } = person;
         const loadedForm = {
-          data: { sex, living, name, otherNames, events },
+          data: { sex, living, name, otherNames, events, note, citations, nameCitations },
           others: toRows(otherNames),
-          events: events.map((event) => eventToRow(event, newKey(), formatDate)),
+          events: events.map((event) => eventToRow(event, newKey, formatDate)),
+          citations: toCitationRows(citations),
+          nameCitations: toCitationRows(nameCitations),
         };
         setForm(loadedForm);
         loaded.current = JSON.stringify(toData(loadedForm));
@@ -351,6 +380,15 @@ function EditorBody({
         <Stack gap="xs">
           <Title order={5}>{t("person.mainName")}</Title>
           <NameInputs name={form.data.name} onChange={(name) => update({ name })} autoFocus />
+          <CitationsToggle
+            label={t("citations.ofName")}
+            rows={form.nameCitations}
+            onChange={(nameCitations) =>
+              setForm((current) => current && { ...current, nameCitations })
+            }
+            sources={sources}
+            newKey={newKey}
+          />
         </Stack>
 
         <Stack gap="xs">
@@ -415,6 +453,23 @@ function EditorBody({
                   name={row.value.name}
                   onChange={(name) => updateOther(row.key, { name })}
                 />
+                <CitationsToggle
+                  label={t("citations.ofName")}
+                  rows={row.citations}
+                  onChange={(citations) =>
+                    setForm(
+                      (current) =>
+                        current && {
+                          ...current,
+                          others: current.others.map((other) =>
+                            other.key === row.key ? { ...other, citations } : other,
+                          ),
+                        },
+                    )
+                  }
+                  sources={sources}
+                  newKey={newKey}
+                />
               </Stack>
             </Paper>
           ))}
@@ -429,7 +484,9 @@ function EditorBody({
                       ...current,
                       others: [
                         ...current.others,
-                        ...toRows([{ id: null, kind: "birth", name: emptyName(), date: null }]),
+                        ...toRows([
+                          { id: null, kind: "birth", name: emptyName(), date: null, citations: [] },
+                        ]),
                       ],
                     },
                 )
@@ -444,9 +501,26 @@ function EditorBody({
           rows={form.events}
           onChange={(events) => setForm((current) => current && { ...current, events })}
           places={places}
+          sources={sources}
           customKinds={customKinds}
           newKey={newKey}
         />
+
+        <NoteEditor
+          label={t("notes.title")}
+          value={form.data.note}
+          onChange={(note) => update({ note })}
+        />
+
+        <Stack gap="xs">
+          <Title order={5}>{t("citations.ofPerson")}</Title>
+          <CitationsEditor
+            rows={form.citations}
+            onChange={(citations) => setForm((current) => current && { ...current, citations })}
+            sources={sources}
+            newKey={newKey}
+          />
+        </Stack>
 
         {error !== null && (
           <Alert color="red" role="alert">
@@ -518,8 +592,14 @@ function EditorBody({
 function toData(form: FormState): PersonData {
   return {
     ...form.data,
-    otherNames: form.others.map((row) => ({ ...row.value, date: textToDate(row.dateText) })),
+    otherNames: form.others.map((row) => ({
+      ...row.value,
+      date: textToDate(row.dateText),
+      citations: citationsFromRows(row.citations),
+    })),
     events: form.events.map(eventFromRow),
+    citations: citationsFromRows(form.citations),
+    nameCitations: citationsFromRows(form.nameCitations),
   };
 }
 
@@ -568,12 +648,14 @@ function EventsSection({
   rows,
   onChange,
   places,
+  sources,
   customKinds,
   newKey,
 }: {
   rows: EventRow[];
   onChange: (rows: EventRow[]) => void;
   places: PlaceIndex | null;
+  sources: SourceIndex;
   customKinds: string[];
   newKey: () => number;
 }) {
@@ -586,6 +668,7 @@ function EventsSection({
           rows={rows}
           onChange={onChange}
           places={places}
+          sources={sources}
           kinds={PERSON_EVENT_KINDS}
           customKinds={customKinds}
           newKey={newKey}

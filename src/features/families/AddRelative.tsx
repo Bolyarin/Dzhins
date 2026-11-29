@@ -85,8 +85,22 @@ export function AddRelative({
         name: { ...emptyName(), given, patronymic, surname: surname ?? suggested },
         otherNames: [],
         events: date
-          ? [{ id: null, kind: "birth", customKind: "", date, place: null, description: "" }]
+          ? [
+              {
+                id: null,
+                kind: "birth",
+                customKind: "",
+                date,
+                place: null,
+                description: "",
+                note: "",
+                citations: [],
+              },
+            ]
           : [],
+        note: "",
+        citations: [],
+        nameCitations: [],
       };
       person = { new: data };
     }

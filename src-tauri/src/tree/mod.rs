@@ -47,6 +47,7 @@ pub mod people;
 pub mod places;
 pub mod sample;
 pub mod schema;
+pub mod sources;
 
 use crate::error::{AppError, AppResult, ErrorCode};
 use history::{ChangeLabel, Edit, History, HistoryState};

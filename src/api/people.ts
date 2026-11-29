@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { DateValue } from "../lib/dates";
 import type { HistoryState } from "./history";
+import type { CitationData } from "./sources";
 
 /** The types below mirror `src-tauri/src/tree/people.rs` and `events.rs`. */
 
@@ -64,6 +65,7 @@ export interface OtherName {
   name: NameFields;
   /** When the name was used, e.g. "от 1912". */
   date: DateValue | null;
+  citations: CitationData[];
 }
 
 /** Event types of a person (spec 5.3), in the order the "add event" menu shows them. */
@@ -112,6 +114,9 @@ export interface EventData {
   date: DateValue | null;
   place: PlaceRef | null;
   description: string;
+  /** A formatted note (HTML; "" for none). */
+  note: string;
+  citations: CitationData[];
 }
 
 /** Everything the edit form changes. */
@@ -122,6 +127,12 @@ export interface PersonData {
   otherNames: OtherName[];
   /** By date, the undated ones last. */
   events: EventData[];
+  /** A formatted note (HTML; "" for none). */
+  note: string;
+  /** Sources of the person as a whole. */
+  citations: CitationData[];
+  /** Sources of the main name. */
+  nameCitations: CitationData[];
 }
 
 export interface Person extends PersonData {

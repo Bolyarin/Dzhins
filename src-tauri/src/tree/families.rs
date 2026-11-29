@@ -13,6 +13,9 @@ use super::history::{Action, ChangeLabel, Edit};
 use super::people::{
     NameFields, PersonData, Sex, insert_person, main_name, now, person_exists, person_missing,
 };
+use super::sources::{
+    CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
+};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
@@ -80,6 +83,11 @@ pub struct FamilyData {
     /// shown by birth).
     #[serde(default)]
     pub children: Vec<ChildData>,
+    /// A formatted note (HTML; "" for none).
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub citations: Vec<CitationData>,
 }
 
 impl FamilyData {
@@ -106,7 +114,12 @@ impl FamilyData {
             .into_iter()
             .map(EventData::cleaned)
             .collect::<AppResult<_>>()?;
-        Ok(Self { events, ..self })
+        Ok(Self {
+            events,
+            note: cleaned_note(&self.note)?,
+            citations: cleaned_citations(self.citations)?,
+            ..self
+        })
     }
 }
 
@@ -216,6 +229,12 @@ impl TreeFile {
                         relation2: child.relations[1],
                     })
                     .collect(),
+                note: self.conn.query_row(
+                    "SELECT note FROM family WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )?,
+                citations: owner_citations(&self.conn, CitationOwner::Family(id))?,
             },
         })
     }
@@ -244,8 +263,10 @@ impl TreeFile {
                     ("kind", data.kind.into()),
                     ("partner1_id", data.partner1.into()),
                     ("partner2_id", data.partner2.into()),
+                    ("note", Value::Text(data.note.clone())),
                 ],
             )?;
+            save_citations(edit, CitationOwner::Family(id), &data.citations)?;
             // Children are matched to the saved rows by person, so taking a child out
             // and putting it back keeps its row.
             let existing = child_rows(edit.conn(), id)?;
@@ -468,6 +489,7 @@ pub(super) fn remove_person_from_families(edit: &mut Edit<'_>, person: i64) -> A
 
 fn delete_family_rows(edit: &mut Edit<'_>, family: i64) -> AppResult<()> {
     save_events(edit, EventOwner::Family(family), &[])?;
+    save_citations(edit, CitationOwner::Family(family), &[])?;
     for child in child_rows(edit.conn(), family)? {
         edit.delete("family_child", child.link)?;
     }
@@ -870,6 +892,8 @@ mod tests {
             date: Some(date(DateKind::Plain, year(in_year))),
             place: None,
             description: String::new(),
+            note: String::new(),
+            citations: Vec::new(),
         }
     }
 
