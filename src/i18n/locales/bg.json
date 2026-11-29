@@ -1,0 +1,46 @@
+{
+  "app": {
+    "name": "Джинс",
+    "tagline": "Родословно дърво"
+  },
+  "nav": {
+    "trees": "Дървета",
+    "treeSection": "Дърво",
+    "family": "Семеен изглед",
+    "ancestors": "Предци",
+    "descendants": "Потомци",
+    "people": "Хора",
+    "places": "Места",
+    "sources": "Източници",
+    "media": "Медия",
+    "settings": "Настройки",
+    "openTreeFirst": "Първо отвори дърво"
+  },
+  "header": {
+    "search": "Търсене…",
+    "searchUnavailable": "Търсенето ще работи, когато има отворено дърво",
+    "language": "Език",
+    "toggleTheme": "Смени светла/тъмна тема"
+  },
+  "home": {
+    "title": "Твоите родословни дървета",
+    "empty": "Все още нямаш дървета.",
+    "emptyHint": "Създаването, отварянето и импортът на дървета идват в следващата стъпка.",
+    "newTree": "Ново дърво",
+    "openFile": "Отвори файл",
+    "import": "Импорт (GEDCOM)",
+    "comingSoon": "Скоро"
+  },
+  "settings": {
+    "title": "Настройки",
+    "language": "Език на интерфейса",
+    "theme": "Тема",
+    "themeAuto": "Системна",
+    "themeLight": "Светла",
+    "themeDark": "Тъмна"
+  },
+  "languages": {
+    "bg": "Български",
+    "en": "English"
+  }
+}

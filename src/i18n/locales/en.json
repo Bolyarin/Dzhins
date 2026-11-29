@@ -1,0 +1,46 @@
+{
+  "app": {
+    "name": "Dzhins",
+    "tagline": "Family tree"
+  },
+  "nav": {
+    "trees": "Trees",
+    "treeSection": "Tree",
+    "family": "Family view",
+    "ancestors": "Ancestors",
+    "descendants": "Descendants",
+    "people": "People",
+    "places": "Places",
+    "sources": "Sources",
+    "media": "Media",
+    "settings": "Settings",
+    "openTreeFirst": "Open a tree first"
+  },
+  "header": {
+    "search": "Search…",
+    "searchUnavailable": "Search will work once a tree is open",
+    "language": "Language",
+    "toggleTheme": "Toggle light/dark theme"
+  },
+  "home": {
+    "title": "Your family trees",
+    "empty": "You don't have any trees yet.",
+    "emptyHint": "Creating, opening and importing trees comes in the next step.",
+    "newTree": "New tree",
+    "openFile": "Open file",
+    "import": "Import (GEDCOM)",
+    "comingSoon": "Coming soon"
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Interface language",
+    "theme": "Theme",
+    "themeAuto": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark"
+  },
+  "languages": {
+    "bg": "Български",
+    "en": "English"
+  }
+}
