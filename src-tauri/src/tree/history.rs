@@ -34,6 +34,9 @@ pub enum Action {
     AddPerson,
     EditPerson,
     DeletePerson,
+    AddPlace,
+    EditPlace,
+    DeletePlace,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }
@@ -233,6 +236,44 @@ impl Edit<'_> {
             before: Some(before),
             after: None,
         });
+        Ok(())
+    }
+
+    /// Makes the child rows of one parent (e.g. the events of a person) match `items`:
+    /// an item with an id updates that row, an item without one is inserted, and the
+    /// rows in `existing` that no item mentions are deleted. An id that is not in
+    /// `existing` belongs to another parent and is refused.
+    pub fn sync<T>(
+        &mut self,
+        table: &'static str,
+        existing: &[i64],
+        items: &[T],
+        id_of: impl Fn(&T) -> Option<i64>,
+        mut values_of: impl FnMut(&mut Self, &T) -> AppResult<Vec<(&'static str, Value)>>,
+    ) -> AppResult<()> {
+        for item in items {
+            let id = id_of(item);
+            if let Some(id) = id
+                && !existing.contains(&id)
+            {
+                return Err(AppError::new(
+                    ErrorCode::RecordNotFound,
+                    format!("{table} {id} belongs to another record"),
+                ));
+            }
+            let values = values_of(self, item)?;
+            match id {
+                Some(id) => self.update(table, id, &values)?,
+                None => {
+                    self.insert(table, &values)?;
+                }
+            }
+        }
+        for &id in existing {
+            if !items.iter().any(|item| id_of(item) == Some(id)) {
+                self.delete(table, id)?;
+            }
+        }
         Ok(())
     }
 

@@ -1,0 +1,31 @@
+.list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.row {
+  min-height: 34px;
+  padding-right: var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.name:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+.spacer {
+  width: 28px;
+  flex: none;
+}

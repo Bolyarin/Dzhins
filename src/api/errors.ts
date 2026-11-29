@@ -12,6 +12,7 @@ export const ERROR_CODES = [
   "treeIsOpen",
   "noTreeOpen",
   "recordNotFound",
+  "recordInUse",
   "invalidInput",
   "io",
   "database",

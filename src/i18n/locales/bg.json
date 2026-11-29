@@ -93,6 +93,10 @@
       "birthSurname": "Фамилия по рождение",
       "nickname": "Прякор",
       "otherNames": "Други имена",
+      "birthDate": "Раждане",
+      "birthPlace": "Място на раждане",
+      "deathDate": "Смърт",
+      "deathPlace": "Място на смърт",
       "updatedAt": "Последна промяна"
     },
     "sampleData": "Тестови данни",
@@ -119,7 +123,7 @@
     "editTitle": "Редакция на човек",
     "sex": "Пол",
     "living": "Жив или починал",
-    "livingHint": "„Автоматично“ ще се определя по събитията (смърт, погребение, година на раждане), когато ги има.",
+    "livingHint": "Автоматично значи починал, ако има смърт или погребение, или е роден преди повече от 110 години.",
     "mainName": "Име",
     "otherNames": "Други имена",
     "otherNameKind": "Вид на името",
@@ -152,7 +156,95 @@
     "delete": "Изтрий",
     "deleteTitle": "Изтриване на човек",
     "deleteText": "„{{name}}“ ще бъде изтрит(а) от дървото заедно с всичките си имена. Можеш да го върнеш с „Отмени“ (Ctrl+Z).",
-    "deleteConfirm": "Изтрий"
+    "deleteConfirm": "Изтрий",
+    "period": "Период",
+    "periodPlaceholder": "напр. от 1912"
+  },
+  "events": {
+    "title": "Събития",
+    "none": "Още няма събития.",
+    "add": "Добави събитие",
+    "remove": "Премахни събитието",
+    "kind": "Вид",
+    "customKind": "Име на вида",
+    "customKindPlaceholder": "напр. Кумство",
+    "date": "Дата",
+    "place": "Място",
+    "description": "Описание"
+  },
+  "eventKinds": {
+    "birth": "Раждане",
+    "baptism": "Кръщене",
+    "death": "Смърт",
+    "burial": "Погребение",
+    "education": "Образование",
+    "occupation": "Професия",
+    "residence": "Местоживеене",
+    "migration": "Преселване",
+    "military": "Военна служба",
+    "religion": "Религия",
+    "award": "Награда",
+    "other": "Друго"
+  },
+  "dates": {
+    "placeholder": "напр. 5.3.1890, около 1890, между 1880 и 1885",
+    "understood": "Разбрано като: {{date}}",
+    "notRecognized": "Не е разпозната дата. Ще се запише като свободен текст.",
+    "noSuchDate": "Няма такава дата. Ще се запише като свободен текст.",
+    "endBeforeStart": "Краят е преди началото. Ще се запише като свободен текст."
+  },
+  "places": {
+    "title": "Места",
+    "count_one": "{{count, number}} място",
+    "count_other": "{{count, number}} места",
+    "search": "Търсене на места",
+    "searchPlaceholder": "Търси по име, също старо, на кирилица или латиница",
+    "results": "Намерени места",
+    "add": "Добави място",
+    "addFirst": "Добави първото място",
+    "empty": "В дървото още няма места. Добавят се и направо от събитията на хората.",
+    "events_one": "{{count, number}} събитие",
+    "events_other": "{{count, number}} събития",
+    "expand": "Покажи местата в „{{name}}“",
+    "collapse": "Скрий местата в „{{name}}“",
+    "newTitle": "Ново място",
+    "editTitle": "Редакция на място",
+    "fields": {
+      "name": "Име",
+      "kind": "Тип",
+      "parent": "Част от",
+      "latitude": "Географска ширина",
+      "longitude": "Географска дължина",
+      "otherName": "Старо или друго име",
+      "period": "Период",
+      "note": "Бележка"
+    },
+    "periodPlaceholder": "напр. до 1934",
+    "coordinatesHint": "В десетични градуси. Може да поставите наведнъж „42.6977, 23.3219“, копирано от карта.",
+    "otherNames": "Стари и други имена",
+    "addOtherName": "Добави име",
+    "removeOtherName": "Премахни това име",
+    "usage": "Използва се в",
+    "unused": "Не се използва в събития.",
+    "delete": "Изтрий",
+    "inUse": "Не може да се изтрие, докато се използва в събития или има други места в себе си.",
+    "deleteTitle": "Изтриване на място",
+    "deleteText": "„{{name}}“ ще бъде изтрито от дървото. Може да се върне с отмяна (Ctrl+Z).",
+    "deleteConfirm": "Изтрий",
+    "inputPlaceholder": "напр. с. Баня, обл. Пловдив, България",
+    "newPlaceHint": "Ново място. Ще се добави при запис.",
+    "pickFromList": "Изберете място от списъка.",
+    "clear": "Изчисти мястото"
+  },
+  "placeKinds": {
+    "hamlet": "махала",
+    "village": "село",
+    "town": "град",
+    "municipality": "община",
+    "district": "околия",
+    "province": "област",
+    "country": "държава",
+    "other": "друго"
   },
   "history": {
     "undo": "Отмени: {{change}}",
@@ -165,7 +257,10 @@
       "addPerson": "добавяне на {{subject}}",
       "editPerson": "редакция на {{subject}}",
       "deletePerson": "изтриване на {{subject}}",
-      "addSamplePeople": "добавяне на {{subject, number}} измислени хора"
+      "addSamplePeople": "добавяне на {{subject, number}} измислени хора",
+      "addPlace": "добавяне на място {{subject}}",
+      "editPlace": "редакция на място {{subject}}",
+      "deletePlace": "изтриване на място {{subject}}"
     }
   },
   "errors": {
@@ -182,7 +277,8 @@
     "invalidInput": "Данните не може да се запишат: {{details}}",
     "io": "Грешка при работа с файла: {{details}}",
     "database": "Грешка в базата данни: {{details}}",
-    "unknown": "Неочаквана грешка: {{details}}"
+    "unknown": "Неочаквана грешка: {{details}}",
+    "recordInUse": "Записът се използва другаде и не може да се изтрие."
   },
   "settings": {
     "title": "Настройки",
@@ -196,7 +292,8 @@
       "givenSurname": "Иван Петров",
       "givenPatronymicSurname": "Иван Георгиев Петров",
       "surnameGiven": "Петров, Иван"
-    }
+    },
+    "dateFormat": "Формат на датите"
   },
   "languages": {
     "bg": "Български",

@@ -3,6 +3,7 @@ import { AppLayout } from "../layout/AppLayout";
 import { TREE_NAV_ITEMS } from "../layout/navItems";
 import { HomePage } from "../features/home/HomePage";
 import { PeoplePage } from "../features/people/PeoplePage";
+import { PlacesPage } from "../features/places/PlacesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { TreeProvider } from "../features/trees/TreeProvider";
 import { TreeViewPage } from "../features/trees/TreeViewPage";
@@ -19,10 +20,13 @@ export const routes: RouteObject[] = [
       { index: true, element: <HomePage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "people", element: <PeoplePage /> },
-      ...TREE_NAV_ITEMS.filter((item) => item.key !== "people").map((item) => ({
-        path: item.path.slice(1),
-        element: <TreeViewPage item={item} />,
-      })),
+      { path: "places", element: <PlacesPage /> },
+      ...TREE_NAV_ITEMS.filter((item) => item.key !== "people" && item.key !== "places").map(
+        (item) => ({
+          path: item.path.slice(1),
+          element: <TreeViewPage item={item} />,
+        }),
+      ),
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

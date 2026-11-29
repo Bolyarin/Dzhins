@@ -24,6 +24,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: include_str!("migrations/0002_people.sql"),
     },
+    Migration {
+        version: 3,
+        sql: include_str!("migrations/0003_events_places.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -117,6 +121,30 @@ mod tests {
             })
             .unwrap();
         assert_eq!(kept, "v");
+    }
+
+    #[test]
+    fn a_version_2_file_gets_events_places_and_dated_names() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..2]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);
+             INSERT INTO person_name (person_id, kind, given) VALUES (1, 'main', 'Иван');",
+        )
+        .unwrap();
+
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 2);
+        for table in ["place", "place_name", "event"] {
+            assert!(table_exists(&conn, table), "{table}");
+        }
+        let (given, date): (String, Option<String>) = conn
+            .query_row(
+                "SELECT given, date FROM person_name WHERE person_id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((given.as_str(), date), ("Иван", None));
     }
 
     #[test]

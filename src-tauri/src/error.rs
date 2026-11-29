@@ -30,6 +30,8 @@ pub enum ErrorCode {
     NoTreeOpen,
     /// A person (or another record) does not exist, e.g. it was just deleted.
     RecordNotFound,
+    /// A record cannot be deleted because others use it (e.g. a place used by events).
+    RecordInUse,
     /// The UI sent data that cannot be saved (e.g. a name part that is too long).
     InvalidInput,
     /// Any other file system error.

@@ -1,0 +1,82 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { DateValue } from "../lib/dates";
+import type { HistoryState } from "./history";
+import type { Edited, EventKind, NameFields } from "./people";
+
+/** The types below mirror `src-tauri/src/tree/places.rs`. */
+
+/** Place types (spec 5.5), from the smallest to the largest. */
+export const PLACE_KINDS = [
+  "hamlet",
+  "village",
+  "town",
+  "municipality",
+  "district",
+  "province",
+  "country",
+  "other",
+] as const;
+export type PlaceKind = (typeof PLACE_KINDS)[number];
+
+/** Longest note on an old name, in characters (`MAX_NOTE_CHARS` on the Rust side). */
+export const MAX_PLACE_NOTE_CHARS = 1000;
+
+/** An old or other name of a place; `id` is null until it is saved. */
+export interface PlaceName {
+  id: number | null;
+  name: string;
+  /** When the name was used, usually a period ("до 1934"). */
+  date: DateValue | null;
+  note: string;
+}
+
+/** Everything the place form changes. */
+export interface PlaceData {
+  kind: PlaceKind;
+  name: string;
+  /** The place this one lies in. */
+  parentId: number | null;
+  /** Decimal degrees. */
+  latitude: number | null;
+  longitude: number | null;
+  otherNames: PlaceName[];
+}
+
+/** An event that happened at a place. */
+export interface PlaceUse {
+  personId: number | null;
+  /** The main name of the person. */
+  name: NameFields;
+  kind: EventKind;
+  customKind: string;
+  date: DateValue | null;
+}
+
+export interface Place extends PlaceData {
+  id: number;
+  /** The events at this place, by date. */
+  usage: PlaceUse[];
+}
+
+/** A place in the list of places and in the suggestions while typing. */
+export interface PlaceSummary {
+  id: number;
+  parentId: number | null;
+  kind: PlaceKind;
+  name: string;
+  otherNames: string[];
+  latitude: number | null;
+  longitude: number | null;
+  /** In how many events the place is used. */
+  eventCount: number;
+}
+
+export const placesApi = {
+  list: () => invoke<PlaceSummary[]>("list_places"),
+  get: (id: number) => invoke<Place>("get_place", { id }),
+  create: (place: PlaceData) => invoke<Edited<number>>("create_place", { place }),
+  update: (id: number, place: PlaceData) => invoke<HistoryState>("update_place", { id, place }),
+  delete: (id: number) => invoke<HistoryState>("delete_place", { id }),
+  /** The user's own event types used so far. */
+  customEventKinds: () => invoke<string[]>("custom_event_kinds"),
+};

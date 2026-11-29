@@ -70,7 +70,12 @@ describe("people list", () => {
       personData("Иван", "Петров"),
       personData("Мария", "Петрова", {
         otherNames: [
-          { id: null, kind: "birth", name: nameOf({ given: "Мария", surname: "Георгиева" }) },
+          {
+            id: null,
+            kind: "birth",
+            name: nameOf({ given: "Мария", surname: "Георгиева" }),
+            date: null,
+          },
         ],
       }),
       personData("Стоян", "Колев"),
@@ -203,7 +208,10 @@ describe("adding, editing and deleting people", () => {
           surname: "Петрова",
           nickname: "Мими",
         }),
-        otherNames: [{ id: null, kind: "birth", name: nameOf({ surname: "Георгиева" }) }],
+        otherNames: [
+          { id: null, kind: "birth", name: nameOf({ surname: "Георгиева" }), date: null },
+        ],
+        events: [],
       },
     });
   });
@@ -228,7 +236,7 @@ describe("adding, editing and deleting people", () => {
     const user = userEvent.setup();
     const backend = openTree(
       personData("Мария", "Петрова", {
-        otherNames: [{ id: null, kind: "latin", name: nameOf({ given: "Maria" }) }],
+        otherNames: [{ id: null, kind: "latin", name: nameOf({ given: "Maria" }), date: null }],
       }),
     );
     renderApp("/people");

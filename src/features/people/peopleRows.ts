@@ -1,5 +1,6 @@
 import type { SortingState } from "@tanstack/react-table";
 import type { PersonSummary } from "../../api/people";
+import type { DateValue } from "../../lib/dates";
 import { searchKey } from "../../lib/search";
 import { storedValue } from "../settings/preferences";
 import { allNameParts, formatName, type NameFormat } from "./names";
@@ -13,9 +14,16 @@ export interface PersonRow {
   otherNames: string;
   /** All names of the person, ready for matching a search (see `lib/search.ts`). */
   searchKey: string;
+  /** The dates of birth and death in the chosen date format; "" without one. */
+  birthDate: string;
+  deathDate: string;
 }
 
-export function toRow(person: PersonSummary, format: NameFormat): PersonRow {
+export function toRow(
+  person: PersonSummary,
+  format: NameFormat,
+  formatDate: (value: DateValue | null | undefined) => string,
+): PersonRow {
   const otherNames = person.otherNames
     .map((name) => formatName(name, format))
     .filter((name) => name !== "")
@@ -26,6 +34,8 @@ export function toRow(person: PersonSummary, format: NameFormat): PersonRow {
     displayName: formatName(person.name, format),
     otherNames,
     searchKey: searchKey(everything),
+    birthDate: formatDate(person.birth?.date),
+    deathDate: formatDate(person.death?.date),
   };
 }
 
@@ -43,6 +53,10 @@ export const OPTIONAL_COLUMNS = [
   "birthSurname",
   "nickname",
   "otherNames",
+  "birthDate",
+  "birthPlace",
+  "deathDate",
+  "deathPlace",
   "updatedAt",
 ] as const;
 export type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number];
@@ -58,6 +72,10 @@ export const DEFAULT_COLUMNS: ColumnChoice = {
   birthSurname: false,
   nickname: false,
   otherNames: false,
+  birthDate: true,
+  birthPlace: true,
+  deathDate: true,
+  deathPlace: false,
   updatedAt: false,
 };
 

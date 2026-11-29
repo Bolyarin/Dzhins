@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { DateValue } from "../lib/dates";
 import type { HistoryState } from "./history";
 
-/** The types below mirror `src-tauri/src/tree/people.rs`. */
+/** The types below mirror `src-tauri/src/tree/people.rs` and `events.rs`. */
 
 export const SEXES = ["male", "female", "other", "unknown"] as const;
 export type Sex = (typeof SEXES)[number];
@@ -61,6 +62,45 @@ export interface OtherName {
   id: number | null;
   kind: OtherNameKind;
   name: NameFields;
+  /** When the name was used, e.g. "от 1912". */
+  date: DateValue | null;
+}
+
+/** Event types of a person (spec 5.3), in the order the "add event" menu shows them. */
+export const EVENT_KINDS = [
+  "birth",
+  "baptism",
+  "death",
+  "burial",
+  "education",
+  "occupation",
+  "residence",
+  "migration",
+  "military",
+  "religion",
+  "award",
+  "other",
+] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+/** Longest event description, in characters (`MAX_DESCRIPTION_CHARS` on the Rust side). */
+export const MAX_DESCRIPTION_CHARS = 1000;
+
+/**
+ * The place of an event: one that exists, or a new one typed as a comma-separated path
+ * ("с. Баня, обл. Пловдив, България"), created when the person is saved.
+ */
+export type PlaceRef = { id: number } | { new: string };
+
+/** An event; `id` is null until it is saved. */
+export interface EventData {
+  id: number | null;
+  kind: EventKind;
+  /** The user's own type for kind "other" (e.g. "Кумство"). */
+  customKind: string;
+  date: DateValue | null;
+  place: PlaceRef | null;
+  description: string;
 }
 
 /** Everything the edit form changes. */
@@ -69,11 +109,22 @@ export interface PersonData {
   living: LivingStatus;
   name: NameFields;
   otherNames: OtherName[];
+  /** By date, the undated ones last. */
+  events: EventData[];
 }
 
 export interface Person extends PersonData {
   id: number;
   updatedAt: number;
+}
+
+/** The date and place of a birth or a death, for the people list. */
+export interface EventSummary {
+  date: DateValue | null;
+  /** Where the date sorts (a Julian day number); null without a date or for free text. */
+  sortDay: number | null;
+  /** The full name of the place ("Баня, Пловдив, България"); "" without a place. */
+  place: string;
 }
 
 /** A row of the people list. */
@@ -83,6 +134,9 @@ export interface PersonSummary {
   deceased: boolean;
   name: NameFields;
   otherNames: NameFields[];
+  /** The first birth and the first death (by date). */
+  birth: EventSummary | null;
+  death: EventSummary | null;
   /** Milliseconds since the Unix epoch. */
   updatedAt: number;
 }
