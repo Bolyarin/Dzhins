@@ -32,6 +32,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 4,
         sql: include_str!("migrations/0004_families.sql"),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("migrations/0005_sources_notes.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -177,6 +181,35 @@ mod tests {
             conn.execute("INSERT INTO event (kind) VALUES ('birth')", [])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_version_4_file_gets_notes_and_sources() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..4]).unwrap();
+        conn.execute_batch("INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);")
+            .unwrap();
+
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 4);
+        for table in ["repository", "source", "citation"] {
+            assert!(table_exists(&conn, table), "{table}");
+        }
+        let note: String = conn
+            .query_row("SELECT note FROM person WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(note, "");
+        // A citation belongs to exactly one record.
+        conn.execute_batch("INSERT INTO source (id, title) VALUES (1, 'S');")
+            .unwrap();
+        assert!(
+            conn.execute("INSERT INTO citation (source_id) VALUES (1)", [])
+                .is_err()
+        );
+        conn.execute(
+            "INSERT INTO citation (source_id, person_id) VALUES (1, 1)",
+            [],
+        )
+        .unwrap();
     }
 
     #[test]

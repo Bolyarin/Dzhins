@@ -45,6 +45,8 @@ interface FamilySectionProps {
   onOpenPerson: (personId: number) => void;
   onAdd: (request: AddRequest) => void;
   onEditFamily: (familyId: number) => void;
+  /** Only show the relatives (the profile), without the buttons that change them. */
+  readOnly?: boolean;
 }
 
 /** Parents, siblings, partners and children of a person (spec 6.4). */
@@ -54,6 +56,7 @@ export function FamilySection({
   onOpenPerson,
   onAdd,
   onEditFamily,
+  readOnly = false,
 }: FamilySectionProps) {
   const { t } = useTranslation();
   const { revision } = useOpenTree();
@@ -90,34 +93,38 @@ export function FamilySection({
   const ownSurname = name.surname;
   const add = (kind: RelativeKind, familyId: number | null = null, surname = ownSurname) =>
     onAdd({ kind, familyId, surname });
-  const addButton = (kind: RelativeKind, onClick: () => void) => (
-    <Button
-      key={kind}
-      variant="light"
-      size="xs"
-      leftSection={<IconPlus size={14} />}
-      onClick={onClick}
-    >
-      {t(`relatives.add.${kind}`)}
-    </Button>
-  );
-  const editButton = (familyId: number) => (
-    <Tooltip label={t("relatives.editFamily")}>
-      <ActionIcon
-        variant="subtle"
-        aria-label={t("relatives.editFamily")}
-        onClick={() => onEditFamily(familyId)}
+  const addButton = (kind: RelativeKind, onClick: () => void) =>
+    !readOnly && (
+      <Button
+        key={kind}
+        variant="light"
+        size="xs"
+        leftSection={<IconPlus size={14} />}
+        onClick={onClick}
       >
-        <IconPencil size={16} />
-      </ActionIcon>
-    </Tooltip>
-  );
+        {t(`relatives.add.${kind}`)}
+      </Button>
+    );
+  const editButton = (familyId: number) =>
+    !readOnly && (
+      <Tooltip label={t("relatives.editFamily")}>
+        <ActionIcon
+          variant="subtle"
+          aria-label={t("relatives.editFamily")}
+          onClick={() => onEditFamily(familyId)}
+        >
+          <IconPencil size={16} />
+        </ActionIcon>
+      </Tooltip>
+    );
 
   return (
     <Stack gap="lg">
-      <Text size="sm" c="dimmed">
-        {t("relatives.immediateHint")}
-      </Text>
+      {!readOnly && (
+        <Text size="sm" c="dimmed">
+          {t("relatives.immediateHint")}
+        </Text>
+      )}
 
       <Stack gap="xs">
         <Title order={5}>{t("relatives.parents")}</Title>

@@ -27,9 +27,11 @@ async function newPersonDialog() {
   return within(await screen.findByRole("dialog", { name: "Нов човек" }));
 }
 
+/** Opens the person's profile from the list, then the edit form. */
 async function editorFor(name: string) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("cell", { name }));
+  await user.click(await screen.findByRole("button", { name: "Редактирай" }));
   return within(await screen.findByRole("dialog", { name: "Редакция на човек" }));
 }
 
@@ -137,6 +139,8 @@ describe("events in the person form", () => {
         date: { kind: "plain", start: { year: 1890, month: 3, day: 5 } },
         place: { id: banya },
         description: "",
+        note: "",
+        citations: [],
       },
     ]);
   });

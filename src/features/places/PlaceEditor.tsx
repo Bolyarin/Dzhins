@@ -31,6 +31,7 @@ import {
   type PlaceUse,
 } from "../../api/places";
 import { DateInput } from "../dates/DateInput";
+import { NoteEditor } from "../notes/NoteEditor";
 import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
 import { formatName, useNameFormat } from "../people/names";
 import { useOpenTree } from "../trees/treeContext";
@@ -79,6 +80,7 @@ interface FormState {
   latitude: number | string;
   longitude: number | string;
   others: OtherNameRow[];
+  note: string;
   usage: PlaceUse[];
 }
 
@@ -116,6 +118,7 @@ function EditorBody({
           latitude: "",
           longitude: "",
           others: [],
+          note: "",
           usage: [],
         }
       : null,
@@ -145,6 +148,7 @@ function EditorBody({
             dateText: dateToText(other.date, format),
             note: other.note,
           })),
+          note: place.note,
           usage: place.usage,
         });
       })
@@ -215,6 +219,7 @@ function EditorBody({
         date: textToDate(row.dateText),
         note: row.note,
       })),
+      note: form.note,
     };
     void run(async () => {
       if (placeId === null) changed((await placesApi.create(data)).history);
@@ -381,6 +386,12 @@ function EditorBody({
             </Button>
           </Group>
         </Stack>
+
+        <NoteEditor
+          label={t("notes.title")}
+          value={form.note}
+          onChange={(note) => update({ note })}
+        />
 
         {placeId !== null && (
           <Stack gap="xs">

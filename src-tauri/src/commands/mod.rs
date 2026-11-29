@@ -6,6 +6,7 @@
 pub mod families;
 pub mod people;
 pub mod places;
+pub mod sources;
 pub mod trees;
 
 use crate::library::Library;

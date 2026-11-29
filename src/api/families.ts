@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DateValue } from "../lib/dates";
 import type { HistoryState } from "./history";
 import type { Edited, EventData, NameFields, PersonData, Sex } from "./people";
+import type { CitationData } from "./sources";
 
 /** The types below mirror `src-tauri/src/tree/families.rs`. */
 
@@ -32,6 +33,9 @@ export interface FamilyData {
   events: EventData[];
   /** By birth. */
   children: ChildData[];
+  /** A formatted note (HTML; "" for none). */
+  note: string;
+  citations: CitationData[];
 }
 
 export interface Family extends FamilyData {

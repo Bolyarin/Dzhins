@@ -106,6 +106,7 @@ describe("places view", () => {
         latitude: null,
         longitude: null,
         otherNames: [],
+        note: "",
       },
     });
     await expandPlovdiv();
@@ -160,6 +161,7 @@ describe("places view", () => {
             note: "",
           },
         ],
+        note: "",
       },
     });
   });

@@ -13,17 +13,22 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_DESCRIPTION_CHARS, MAX_NAME_PART_CHARS, type EventKind } from "../../api/people";
 import { DateInput } from "../dates/DateInput";
 import type { PlaceIndex } from "../places/placeIndex";
+import { NoteEditor } from "../notes/NoteEditor";
 import { PlaceInput } from "../places/PlaceInput";
+import { CitationsToggle } from "../sources/CitationsEditor";
+import type { SourceIndex } from "../sources/useSourceIndex";
 import { newEventRow, type EventRow } from "./eventRows";
 
 interface EventsEditorProps {
   rows: EventRow[];
   onChange: (rows: EventRow[]) => void;
   places: PlaceIndex;
+  sources: SourceIndex;
   /** The event types to offer: a person's or a couple's. */
   kinds: readonly EventKind[];
   /** The user's own event types used so far, suggested for "other". */
@@ -36,6 +41,7 @@ export function EventsEditor({
   rows,
   onChange,
   places,
+  sources,
   kinds,
   customKinds,
   newKey,
@@ -125,6 +131,14 @@ export function EventsEditor({
                 minRows={1}
                 maxRows={4}
               />
+              <EventNote note={row.note} onChange={(note) => update(row.key, { note })} />
+              <CitationsToggle
+                label={t("citations.title")}
+                rows={row.citations}
+                onChange={(citations) => update(row.key, { citations })}
+                sources={sources}
+                newKey={newKey}
+              />
             </Stack>
           </Paper>
         );
@@ -146,5 +160,19 @@ export function EventsEditor({
         </Menu>
       </Group>
     </Stack>
+  );
+}
+
+/** The note of an event, behind a button while it is empty. */
+function EventNote({ note, onChange }: { note: string; onChange: (note: string) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(note !== "");
+  if (open) return <NoteEditor label={t("notes.title")} value={note} onChange={onChange} />;
+  return (
+    <Group>
+      <Button variant="subtle" size="xs" onClick={() => setOpen(true)}>
+        {t("notes.add")}
+      </Button>
+    </Group>
   );
 }

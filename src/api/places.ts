@@ -40,6 +40,8 @@ export interface PlaceData {
   latitude: number | null;
   longitude: number | null;
   otherNames: PlaceName[];
+  /** A formatted note (HTML; "" for none). */
+  note: string;
 }
 
 /** An event that happened at a place. */

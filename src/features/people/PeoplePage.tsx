@@ -18,7 +18,7 @@ import {
 import { IconColumns, IconFlask, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate } from "react-router";
+import { Navigate, useNavigate } from "react-router";
 import type { SortingState } from "@tanstack/react-table";
 import { errorMessage } from "../../api/errors";
 import { peopleApi, type PersonSummary } from "../../api/people";
@@ -43,8 +43,13 @@ export function PeoplePage() {
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
+  const navigate = useNavigate();
   const [editor, setEditor] = useState<{ personId: number | null; tab?: EditorTab } | null>(null);
-  const openEditor = useCallback((personId: number) => setEditor({ personId }), []);
+  // A click on a row opens the profile (spec 6.3).
+  const openProfile = useCallback(
+    (personId: number) => void navigate(`/people/${personId}`),
+    [navigate],
+  );
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
 
   const path = tree?.path;
@@ -160,7 +165,7 @@ export function PeoplePage() {
           columns={columns}
           sorting={sorting}
           onSortingChange={setSorting}
-          onOpen={openEditor}
+          onOpen={openProfile}
         />
       )}
 
@@ -169,7 +174,7 @@ export function PeoplePage() {
         personId={editor?.personId ?? null}
         tab={editor?.tab}
         onClose={() => setEditor(null)}
-        onOpenPerson={(personId) => setEditor({ personId, tab: "family" })}
+        onOpenPerson={openProfile}
       />
     </Stack>
   );

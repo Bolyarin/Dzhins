@@ -6,8 +6,11 @@
 use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
 use super::families::remove_person_from_families;
-use super::history::{Action, ChangeLabel, Edit};
+use super::history::{Action, ChangeLabel, Edit, removed};
 use super::places::place_titles;
+use super::sources::{
+    CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
+};
 use super::{TreeFile, now_millis};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
@@ -155,6 +158,9 @@ pub struct OtherName {
     /// When the name was used, e.g. "от 1912".
     #[serde(default)]
     pub date: Option<DateValue>,
+    /// The sources of this name.
+    #[serde(default)]
+    pub citations: Vec<CitationData>,
 }
 
 /// Everything about a person that the edit form changes.
@@ -168,6 +174,15 @@ pub struct PersonData {
     pub other_names: Vec<OtherName>,
     #[serde(default)]
     pub events: Vec<EventData>,
+    /// A formatted note (HTML; "" for none).
+    #[serde(default)]
+    pub note: String,
+    /// Sources of the person as a whole.
+    #[serde(default)]
+    pub citations: Vec<CitationData>,
+    /// Sources of the main name.
+    #[serde(default)]
+    pub name_citations: Vec<CitationData>,
 }
 
 impl PersonData {
@@ -182,6 +197,7 @@ impl PersonData {
                 other_names.push(OtherName {
                     name,
                     date,
+                    citations: cleaned_citations(other.citations)?,
                     ..other
                 });
             }
@@ -195,6 +211,9 @@ impl PersonData {
             name: self.name.cleaned()?,
             other_names,
             events,
+            note: cleaned_note(&self.note)?,
+            citations: cleaned_citations(self.citations)?,
+            name_citations: cleaned_citations(self.name_citations)?,
             ..self
         })
     }
@@ -363,16 +382,17 @@ impl TreeFile {
     }
 
     pub fn get_person(&self, id: i64) -> AppResult<Person> {
-        let (sex, living, updated_at) = self
+        let (sex, living, updated_at, note) = self
             .conn
             .query_row(
-                "SELECT sex, living, updated_at FROM person WHERE id = ?1",
+                "SELECT sex, living, updated_at, note FROM person WHERE id = ?1",
                 [id],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
                     ))
                 },
             )
@@ -380,6 +400,7 @@ impl TreeFile {
             .ok_or_else(|| person_missing(id))?;
 
         let mut name = NameFields::default();
+        let mut name_citations = Vec::new();
         let mut other_names = Vec::new();
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, kind, date, {} FROM person_name WHERE person_id = ?1 ORDER BY id",
@@ -395,14 +416,17 @@ impl TreeFile {
         })?;
         for row in rows {
             let (name_id, kind, date, fields) = row?;
+            let citations = owner_citations(&self.conn, CitationOwner::Name(name_id))?;
             if kind == MAIN_KIND {
                 name = fields;
+                name_citations = citations;
             } else {
                 other_names.push(OtherName {
                     id: Some(name_id),
                     kind: OtherNameKind::parse(&kind)?,
                     name: fields,
                     date: date_from_column(date)?,
+                    citations,
                 });
             }
         }
@@ -415,6 +439,9 @@ impl TreeFile {
                 name,
                 other_names,
                 events: owner_events(&self.conn, EventOwner::Person(id))?,
+                note,
+                citations: owner_citations(&self.conn, CitationOwner::Person(id))?,
+                name_citations,
             },
             updated_at,
         })
@@ -439,7 +466,11 @@ impl TreeFile {
             edit.update(
                 "person",
                 id,
-                &[("sex", data.sex.into()), ("living", data.living.into())],
+                &[
+                    ("sex", data.sex.into()),
+                    ("living", data.living.into()),
+                    ("note", Value::Text(data.note.clone())),
+                ],
             )?;
 
             let mut main_id = None;
@@ -451,19 +482,28 @@ impl TreeFile {
                     old_other_ids.push(name_id);
                 }
             }
-            match main_id {
-                Some(main_id) => edit.update("person_name", main_id, &data.name.values())?,
-                None => {
-                    insert_name(edit, id, MAIN_KIND, &data.name, None)?;
+            let main_id = match main_id {
+                Some(main_id) => {
+                    edit.update("person_name", main_id, &data.name.values())?;
+                    main_id
                 }
+                None => insert_name(edit, id, MAIN_KIND, &data.name, None)?,
+            };
+            save_citations(edit, CitationOwner::Name(main_id), &data.name_citations)?;
+            for name_id in removed(&old_other_ids, &data.other_names, |other| other.id) {
+                save_citations(edit, CitationOwner::Name(name_id), &[])?;
             }
-            edit.sync(
+            let other_ids = edit.sync(
                 "person_name",
                 &old_other_ids,
                 &data.other_names,
                 |other| other.id,
                 |_, other| other_name_values(id, other),
             )?;
+            for (other, name_id) in data.other_names.iter().zip(other_ids) {
+                save_citations(edit, CitationOwner::Name(name_id), &other.citations)?;
+            }
+            save_citations(edit, CitationOwner::Person(id), &data.citations)?;
             save_events(edit, EventOwner::Person(id), &data.events)?;
 
             if edit.has_changes() {
@@ -478,7 +518,9 @@ impl TreeFile {
         self.edit(ChangeLabel::new(Action::DeletePerson, subject), |edit| {
             remove_person_from_families(edit, id)?;
             save_events(edit, EventOwner::Person(id), &[])?;
+            save_citations(edit, CitationOwner::Person(id), &[])?;
             for (name_id, _) in name_ids(edit.conn(), id)? {
+                save_citations(edit, CitationOwner::Name(name_id), &[])?;
                 edit.delete("person_name", name_id)?;
             }
             edit.delete("person", id)
@@ -493,14 +535,18 @@ pub(super) fn insert_person(edit: &mut Edit<'_>, data: &PersonData, now: i64) ->
         &[
             ("sex", data.sex.into()),
             ("living", data.living.into()),
+            ("note", Value::Text(data.note.clone())),
             ("created_at", now.into()),
             ("updated_at", now.into()),
         ],
     )?;
-    insert_name(edit, id, MAIN_KIND, &data.name, None)?;
+    let main_id = insert_name(edit, id, MAIN_KIND, &data.name, None)?;
+    save_citations(edit, CitationOwner::Name(main_id), &data.name_citations)?;
     for other in &data.other_names {
-        edit.insert("person_name", &other_name_values(id, other)?)?;
+        let name_id = edit.insert("person_name", &other_name_values(id, other)?)?;
+        save_citations(edit, CitationOwner::Name(name_id), &other.citations)?;
     }
+    save_citations(edit, CitationOwner::Person(id), &data.citations)?;
     save_events(edit, EventOwner::Person(id), &data.events)?;
     Ok(id)
 }
@@ -599,6 +645,9 @@ pub(super) mod tests {
             name: name(given, surname),
             other_names: Vec::new(),
             events: Vec::new(),
+            note: String::new(),
+            citations: Vec::new(),
+            name_citations: Vec::new(),
         }
     }
 
@@ -608,6 +657,7 @@ pub(super) mod tests {
             kind,
             name: name(given, surname),
             date: None,
+            citations: Vec::new(),
         }
     }
 
@@ -637,6 +687,9 @@ pub(super) mod tests {
                 other(OtherNameKind::Religious, "Магдалина", ""),
             ],
             events: Vec::new(),
+            note: String::new(),
+            citations: Vec::new(),
+            name_citations: Vec::new(),
         };
         let id = tree.create_person(data.clone()).unwrap();
 
@@ -932,6 +985,8 @@ pub(super) mod tests {
             date,
             place,
             description: String::new(),
+            note: String::new(),
+            citations: Vec::new(),
         }
     }
 

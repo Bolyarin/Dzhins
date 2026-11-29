@@ -41,6 +41,12 @@ pub enum Action {
     AddSibling,
     EditFamily,
     DeleteFamily,
+    AddSource,
+    EditSource,
+    DeleteSource,
+    AddRepository,
+    EditRepository,
+    DeleteRepository,
     AddPlace,
     EditPlace,
     DeletePlace,
@@ -249,7 +255,11 @@ impl Edit<'_> {
     /// Makes the child rows of one parent (e.g. the events of a person) match `items`:
     /// an item with an id updates that row, an item without one is inserted, and the
     /// rows in `existing` that no item mentions are deleted. An id that is not in
-    /// `existing` belongs to another parent and is refused.
+    /// `existing` belongs to another parent and is refused. Returns the id of each
+    /// item's row, in the order of `items`.
+    ///
+    /// Rows that refer to the deleted ones (e.g. citations of a deleted event) must be
+    /// deleted first; [`removed`] tells which rows those are.
     pub fn sync<T>(
         &mut self,
         table: &'static str,
@@ -257,7 +267,8 @@ impl Edit<'_> {
         items: &[T],
         id_of: impl Fn(&T) -> Option<i64>,
         mut values_of: impl FnMut(&mut Self, &T) -> AppResult<Vec<(&'static str, Value)>>,
-    ) -> AppResult<()> {
+    ) -> AppResult<Vec<i64>> {
+        let mut ids = Vec::with_capacity(items.len());
         for item in items {
             let id = id_of(item);
             if let Some(id) = id
@@ -269,25 +280,35 @@ impl Edit<'_> {
                 ));
             }
             let values = values_of(self, item)?;
-            match id {
-                Some(id) => self.update(table, id, &values)?,
-                None => {
-                    self.insert(table, &values)?;
+            ids.push(match id {
+                Some(id) => {
+                    self.update(table, id, &values)?;
+                    id
                 }
-            }
+                None => self.insert(table, &values)?,
+            });
         }
         for &id in existing {
             if !items.iter().any(|item| id_of(item) == Some(id)) {
                 self.delete(table, id)?;
             }
         }
-        Ok(())
+        Ok(ids)
     }
 
     fn commit(self) -> AppResult<Vec<RowChange>> {
         self.tx.commit()?;
         Ok(self.rows)
     }
+}
+
+/// The rows in `existing` that `sync` will delete because no item mentions them.
+pub fn removed<T>(existing: &[i64], items: &[T], id_of: impl Fn(&T) -> Option<i64>) -> Vec<i64> {
+    existing
+        .iter()
+        .copied()
+        .filter(|&id| !items.iter().any(|item| id_of(item) == Some(id)))
+        .collect()
 }
 
 /// Writes rows back to the state they had at some point of the history, in one
