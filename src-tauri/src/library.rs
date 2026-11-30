@@ -1,6 +1,7 @@
 //! The trees the user works with: the start-screen list plus the one tree that is open.
 //! The Tauri commands are thin wrappers around this, so the logic is testable without a UI.
 
+use crate::backup::{self, BackupConfig, BackupInfo, BackupSettings};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::names::{same_path, tree_file_path, validate_tree_name};
 use crate::recent::RecentTrees;
@@ -40,14 +41,19 @@ pub struct Library {
     recent: RecentTrees,
     open: Option<TreeFile>,
     trash: TrashFn,
+    backups: BackupConfig,
+    /// The last backup that failed, until the UI asks for it.
+    backup_warning: Option<AppError>,
 }
 
 impl Library {
-    pub fn new(recent: RecentTrees) -> Self {
+    pub fn new(recent: RecentTrees, backups: BackupConfig) -> Self {
         Self {
             recent,
             open: None,
             trash: |path| trash::delete(path).map_err(|e| e.to_string()),
+            backups,
+            backup_warning: None,
         }
     }
 
@@ -55,7 +61,7 @@ impl Library {
     fn with_trash(recent: RecentTrees, trash: TrashFn) -> Self {
         Self {
             trash,
-            ..Self::new(recent)
+            ..Self::new(recent, BackupConfig::in_memory())
         }
     }
 
@@ -106,10 +112,56 @@ impl Library {
         self.switch_to(tree)
     }
 
+    /// Closes the open tree. If it changed in this session it gets a backup first
+    /// (spec 4.3); a failed backup does not stop the close, the UI is warned instead.
     pub fn close(&mut self) -> AppResult<()> {
-        match self.open.take() {
-            Some(tree) => tree.close(),
-            None => Ok(()),
+        let Some(tree) = self.open.take() else {
+            return Ok(());
+        };
+        if tree.has_changes()
+            && let Err(error) = backup::back_up(&tree, &self.backups, chrono::Local::now())
+        {
+            eprintln!("Backup failed: {error}");
+            self.backup_warning = Some(error);
+        }
+        tree.close()
+    }
+
+    pub fn backup_settings(&self) -> BackupSettings {
+        self.backups.settings().clone()
+    }
+
+    pub fn set_backup_settings(&mut self, settings: BackupSettings) -> AppResult<()> {
+        self.backups.set(settings)
+    }
+
+    /// The backups of a tree, newest first.
+    pub fn list_backups(&self, tree: &Path) -> AppResult<Vec<BackupInfo>> {
+        backup::list(tree, &self.backups)
+    }
+
+    /// The last backup that failed (once).
+    pub fn take_backup_warning(&mut self) -> Option<AppError> {
+        self.backup_warning.take()
+    }
+
+    /// Restores a backup as a new tree `<folder>\<name>.dzhins` and opens it. The
+    /// backup and every other tree stay as they are.
+    pub fn restore(&mut self, backup: &Path, folder: &Path, name: &str) -> AppResult<OpenTreeInfo> {
+        let name = validate_tree_name(name)?;
+        ensure_exists(backup)?;
+        let target = tree_file_path(folder, &name);
+        if target.exists() {
+            return Err(already_exists(&target));
+        }
+        fs::create_dir_all(folder)?;
+        copy_new_file(backup, &target)?;
+        match TreeFile::open(&target) {
+            Ok(tree) => self.switch_to(tree),
+            Err(error) => {
+                let _ = fs::remove_file(&target);
+                Err(error)
+            }
         }
     }
 
@@ -125,6 +177,7 @@ impl Library {
         }
         fs::rename(path, &new_path)?;
         self.recent.rename(path, &new_path);
+        backup::rename(&self.backups, path, &new_path);
         Ok(new_path)
     }
 
@@ -480,5 +533,224 @@ mod tests {
         lib.forget(Path::new(&info.path)).unwrap();
         assert!(lib.list().is_empty());
         assert!(Path::new(&info.path).is_file());
+    }
+
+    // ---- backups (spec 4.3) ------------------------------------------------------
+
+    /// A library with backups kept (and a second folder, if given).
+    fn library_with_backups(second: Option<&Path>) -> Library {
+        let mut backups = BackupConfig::in_memory();
+        backups
+            .set(BackupSettings {
+                keep: 10,
+                second_folder: second.map(|folder| folder.to_string_lossy().into_owned()),
+            })
+            .unwrap();
+        Library {
+            backups,
+            ..library()
+        }
+    }
+
+    /// Makes a change, so the session counts as changed.
+    fn change(lib: &mut Library, given: &str) {
+        lib.tree_mut()
+            .unwrap()
+            .create_person(crate::tree::people::tests::person(given, "Тестов"))
+            .unwrap();
+    }
+
+    fn files(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn after_twelve_changed_sessions_there_are_ten_backups() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        let info = lib.create(dir.path(), "Желеви").unwrap();
+        let path = PathBuf::from(&info.path);
+        for session in 0..12 {
+            if session > 0 {
+                lib.open(&path).unwrap();
+            }
+            change(&mut lib, &format!("Човек {session}"));
+            lib.close().unwrap();
+            // Distinct modification times for the rotation, on every file system.
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        let folder = dir.path().join("Желеви - резервни копия");
+        let backups = files(&folder);
+        assert_eq!(backups.len(), 10, "{backups:?}");
+        assert!(
+            backups
+                .iter()
+                .all(|name| backup::is_automatic_backup("Желеви", name))
+        );
+        assert_eq!(lib.take_backup_warning(), None);
+
+        // The newest copy has all 12 people.
+        let newest = lib.list_backups(&path).unwrap().remove(0);
+        let copy = TreeFile::open(Path::new(&newest.path)).unwrap();
+        assert_eq!(copy.list_people().unwrap().len(), 12);
+        copy.close().unwrap();
+    }
+
+    #[test]
+    fn a_session_without_changes_makes_no_backup() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        let info = lib.create(dir.path(), "Желеви").unwrap();
+        lib.close().unwrap();
+        lib.open(Path::new(&info.path)).unwrap();
+        lib.close().unwrap();
+        assert!(!dir.path().join("Желеви - резервни копия").exists());
+    }
+
+    #[test]
+    fn opening_another_tree_backs_up_the_one_that_changed() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        lib.create(dir.path(), "first").unwrap();
+        change(&mut lib, "Иван");
+        lib.create(dir.path(), "second").unwrap();
+        assert_eq!(files(&dir.path().join("first - резервни копия")).len(), 1);
+    }
+
+    #[test]
+    fn the_second_folder_gets_the_same_copies() {
+        let dir = TempDir::new().unwrap();
+        let second = TempDir::new().unwrap();
+        let mut lib = library_with_backups(Some(second.path()));
+        let info = lib.create(dir.path(), "Желеви").unwrap();
+        change(&mut lib, "Иван");
+        lib.close().unwrap();
+
+        let main = files(&dir.path().join("Желеви - резервни копия"));
+        let copies = files(&second.path().join("Желеви - резервни копия"));
+        assert_eq!(main.len(), 1);
+        assert_eq!(main, copies);
+        let listed = lib.list_backups(Path::new(&info.path)).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed.iter().filter(|b| b.in_second_folder).count(), 1);
+    }
+
+    #[test]
+    fn a_failed_backup_still_closes_the_tree_and_warns() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        let info = lib.create(dir.path(), "Желеви").unwrap();
+        change(&mut lib, "Иван");
+        // A file where the backup folder should be: the folder cannot be made.
+        fs::write(dir.path().join("Желеви - резервни копия"), b"in the way").unwrap();
+        lib.close().unwrap();
+        assert_eq!(lib.current().unwrap(), None);
+        let warning = lib.take_backup_warning().unwrap();
+        assert!(warning.message.contains("резервни копия"), "{warning}");
+        assert_eq!(lib.take_backup_warning(), None, "only once");
+        // The tree is closed and unlocked.
+        lib.open(Path::new(&info.path)).unwrap();
+    }
+
+    #[test]
+    fn a_restored_backup_is_a_new_tree_with_the_old_data() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        let info = lib.create(dir.path(), "Желеви").unwrap();
+        change(&mut lib, "Иван");
+        lib.close().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        lib.open(Path::new(&info.path)).unwrap();
+        change(&mut lib, "Петър");
+        lib.close().unwrap();
+
+        // The older copy has only Иван.
+        let backups = lib.list_backups(Path::new(&info.path)).unwrap();
+        assert_eq!(backups.len(), 2);
+        let older = PathBuf::from(&backups[1].path);
+        let suggestion = backup::suggest_restore(&older);
+        assert_eq!(suggestion.tree_name, "Желеви");
+        assert_eq!(suggestion.folder, display(dir.path()));
+
+        let restored = lib
+            .restore(
+                &older,
+                Path::new(&suggestion.folder),
+                "Желеви (възстановено)",
+            )
+            .unwrap();
+        assert_eq!(restored.name, "Желеви (възстановено)");
+        let people = lib.tree().unwrap().list_people().unwrap();
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].name.given, "Иван");
+        assert_eq!(names(&lib)[0], "Желеви (възстановено)");
+        assert!(older.is_file(), "the backup stays");
+
+        // An existing name is refused; so is a file that is not a tree.
+        let error = lib.restore(&older, dir.path(), "Желеви").unwrap_err();
+        assert_eq!(error.code, ErrorCode::AlreadyExists);
+        let junk = dir.path().join("junk.dzhins");
+        fs::write(&junk, "not a tree ".repeat(500)).unwrap();
+        let error = lib.restore(&junk, dir.path(), "Боклук").unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotATree);
+        assert!(!dir.path().join("Боклук.dzhins").exists());
+    }
+
+    #[test]
+    fn renaming_a_tree_renames_its_backups() {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        let info = lib.create(dir.path(), "Желеви").unwrap();
+        change(&mut lib, "Иван");
+        lib.close().unwrap();
+
+        let new_path = lib.rename(Path::new(&info.path), "Петрови").unwrap();
+        assert!(!dir.path().join("Желеви - резервни копия").exists());
+        let renamed = files(&dir.path().join("Петрови - резервни копия"));
+        assert_eq!(renamed.len(), 1);
+        assert!(
+            backup::is_automatic_backup("Петрови", &renamed[0]),
+            "{renamed:?}"
+        );
+        assert_eq!(lib.list_backups(&new_path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn opening_an_older_file_format_makes_a_copy_first() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("Старо.dzhins");
+        {
+            // A tree as step 1.6 made it (schema 6).
+            let mut conn = rusqlite::Connection::open(&path).unwrap();
+            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")
+                .unwrap();
+            crate::tree::schema::migrate(&mut conn, &crate::tree::schema::MIGRATIONS[..6]).unwrap();
+            conn.pragma_update(None, "application_id", crate::tree::APPLICATION_ID)
+                .unwrap();
+        }
+        let mut lib = library_with_backups(None);
+        lib.open(&path).unwrap();
+        let backups = lib.list_backups(&path).unwrap();
+        assert_eq!(backups.len(), 1);
+        assert!(backups[0].before_upgrade);
+        assert!(backups[0].file_name.ends_with(" преди обновяване.dzhins"));
+        let old = rusqlite::Connection::open(&backups[0].path).unwrap();
+        let version: u32 = old
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 6, "the copy keeps the old format");
+
+        // Opening again (already upgraded) makes no more copies.
+        lib.close().unwrap();
+        lib.open(&path).unwrap();
+        assert_eq!(lib.list_backups(&path).unwrap().len(), 1);
     }
 }

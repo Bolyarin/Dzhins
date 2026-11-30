@@ -102,6 +102,8 @@ struct Change {
 pub struct History {
     undo: Vec<Change>,
     redo: Vec<Change>,
+    /// How many times the tree changed this session (edits, undos and redos).
+    changes: u64,
 }
 
 impl History {
@@ -123,6 +125,7 @@ impl History {
         if !rows.is_empty() {
             self.undo.push(Change { label, rows });
             self.redo.clear();
+            self.changes += 1;
         }
         Ok(value)
     }
@@ -140,6 +143,7 @@ impl History {
         match write_back(conn, steps) {
             Ok(()) => {
                 self.redo.push(change);
+                self.changes += 1;
                 Ok(true)
             }
             Err(error) => {
@@ -158,6 +162,7 @@ impl History {
         match write_back(conn, steps) {
             Ok(()) => {
                 self.undo.push(change);
+                self.changes += 1;
                 Ok(true)
             }
             Err(error) => {
@@ -165,6 +170,11 @@ impl History {
                 Err(error)
             }
         }
+    }
+
+    /// How many times the tree changed this session (0: not at all).
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     pub fn state(&self) -> HistoryState {

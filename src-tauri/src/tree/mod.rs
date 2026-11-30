@@ -122,6 +122,14 @@ impl TreeFile {
         }
 
         check_integrity(&conn)?;
+        let version = schema::schema_version(&conn)?;
+        if version < schema::latest_version(schema::MIGRATIONS) {
+            // A copy in the old format first (spec 4.3); never deleted automatically.
+            crate::backup::before_upgrade(path, chrono::Local::now(), |target| {
+                conn.execute("VACUUM INTO ?1", [target.to_string_lossy()])?;
+                Ok(())
+            })?;
+        }
         schema::migrate(&mut conn, schema::MIGRATIONS)?;
         let auto_vacuum: i64 = conn.pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
         if auto_vacuum == 0 {
@@ -190,6 +198,11 @@ impl TreeFile {
 
     pub fn history_state(&self) -> HistoryState {
         self.history.state()
+    }
+
+    /// Whether anything changed since the tree was opened (then it gets a backup).
+    pub fn has_changes(&self) -> bool {
+        self.history.changes() > 0
     }
 
     /// Closes the file and releases the lock. Deleted media files are removed from the
