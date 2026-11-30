@@ -8,7 +8,7 @@ use super::events::{EventData, EventKind, EventOwner, owner_events, save_events}
 use super::families::remove_person_from_families;
 use super::history::{Action, ChangeLabel, Edit, removed};
 use super::media::{MediaOwner, ProfilePhoto, unlink_all};
-use super::places::place_titles;
+use super::places::{place_title, place_titles};
 use super::sources::{
     CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
 };
@@ -268,6 +268,17 @@ struct LifeEvents {
     born_on: Option<i64>,
 }
 
+/// The birth and death of one person and whether they count as deceased.
+pub(super) fn life_of(
+    conn: &Connection,
+    id: i64,
+    living: LivingStatus,
+) -> AppResult<(Option<EventSummary>, Option<EventSummary>, bool)> {
+    let life = life_events(conn, Some(id))?.remove(&id).unwrap_or_default();
+    let deceased = is_deceased(living, &life, dates::lifespan_cutoff(dates::today()));
+    Ok((life.birth, life.death, deceased))
+}
+
 /// Whether a person counts as deceased (spec 5.1): set by hand, or a death or burial,
 /// or born (or baptised) more than 110 years ago.
 fn is_deceased(living: LivingStatus, life: &LifeEvents, cutoff: i64) -> bool {
@@ -278,15 +289,26 @@ fn is_deceased(living: LivingStatus, life: &LifeEvents, cutoff: i64) -> bool {
     }
 }
 
-/// The birth, baptism, death and burial events of everybody, read once for the list.
-fn life_events(conn: &Connection) -> AppResult<HashMap<i64, LifeEvents>> {
-    let titles = place_titles(conn)?;
-    let mut stmt = conn.prepare(
+/// The birth, baptism, death and burial events of everybody (read once for the list),
+/// or of one person.
+fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64, LifeEvents>> {
+    let titles = match person {
+        None => place_titles(conn)?,
+        Some(_) => HashMap::new(),
+    };
+    let title = |id: i64| -> AppResult<String> {
+        match person {
+            None => Ok(titles.get(&id).cloned().unwrap_or_default()),
+            Some(_) => place_title(conn, id),
+        }
+    };
+    let mut stmt = conn.prepare_cached(
         "SELECT person_id, kind, date, date_sort, place_id FROM event
-         WHERE person_id IS NOT NULL AND kind IN ('birth', 'baptism', 'death', 'burial')
+         WHERE person_id IS NOT NULL AND (?1 IS NULL OR person_id = ?1)
+           AND kind IN ('birth', 'baptism', 'death', 'burial')
          ORDER BY person_id, date_sort IS NULL, date_sort, id",
     )?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map([person], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
@@ -304,9 +326,7 @@ fn life_events(conn: &Connection) -> AppResult<HashMap<i64, LifeEvents>> {
             Ok(EventSummary {
                 date: date_from_column(date)?,
                 sort_day,
-                place: place_id
-                    .and_then(|id| titles.get(&id).cloned())
-                    .unwrap_or_default(),
+                place: place_id.map(title).transpose()?.unwrap_or_default(),
             })
         };
         match kind {
@@ -329,9 +349,42 @@ fn life_events(conn: &Connection) -> AppResult<HashMap<i64, LifeEvents>> {
     Ok(people)
 }
 
+/// The person the family view starts from (spec 5.11).
+pub(super) fn main_person(conn: &Connection) -> AppResult<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT main_person_id FROM tree_setting WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 impl TreeFile {
+    /// The person the family view starts from, if one is chosen.
+    pub fn main_person(&self) -> AppResult<Option<i64>> {
+        main_person(&self.conn)
+    }
+
+    /// Chooses the person the family view starts from (None: nobody).
+    pub fn set_main_person(&mut self, person: Option<i64>) -> AppResult<()> {
+        let subject = match person {
+            Some(id) => main_name(&self.conn, id)?.short(),
+            None => String::new(),
+        };
+        self.edit(ChangeLabel::new(Action::SetMainPerson, subject), |edit| {
+            if let Some(id) = person
+                && !person_exists(edit.conn(), id)?
+            {
+                return Err(person_missing(id));
+            }
+            edit.update("tree_setting", 1, &[("main_person_id", person.into())])
+        })
+    }
+
     pub fn list_people(&self) -> AppResult<Vec<PersonSummary>> {
-        let mut life_events = life_events(&self.conn)?;
+        let mut life_events = life_events(&self.conn, None)?;
         let cutoff = dates::lifespan_cutoff(dates::today());
         let mut other_names: HashMap<i64, Vec<NameFields>> = HashMap::new();
         let mut stmt = self.conn.prepare(&format!(
@@ -524,6 +577,9 @@ impl TreeFile {
             save_events(edit, EventOwner::Person(id), &[])?;
             save_citations(edit, CitationOwner::Person(id), &[])?;
             unlink_all(edit, MediaOwner::Person(id))?;
+            if main_person(edit.conn())? == Some(id) {
+                edit.update("tree_setting", 1, &[("main_person_id", Value::Null)])?;
+            }
             for (name_id, _) in name_ids(edit.conn(), id)? {
                 save_citations(edit, CitationOwner::Name(name_id), &[])?;
                 edit.delete("person_name", name_id)?;

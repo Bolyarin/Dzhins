@@ -11,8 +11,10 @@ use super::dates::{DateValue, date_from_column};
 use super::events::{EventData, EventOwner, owner_events, save_events};
 use super::history::{Action, ChangeLabel, Edit};
 use super::media::{MediaOwner, unlink_all};
+use super::media::{ProfilePhoto, profile_photo};
 use super::people::{
-    NameFields, PersonData, Sex, insert_person, main_name, now, person_exists, person_missing,
+    LivingStatus, NameFields, PersonData, Sex, insert_person, life_of, main_name, now,
+    person_exists, person_missing,
 };
 use super::sources::{
     CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
@@ -142,6 +144,11 @@ pub struct PersonBrief {
     pub name: NameFields,
     pub birth: Option<DateValue>,
     pub death: Option<DateValue>,
+    /// Where the first birth took place ("Баня, Пловдив, България"), or "".
+    pub birth_place: String,
+    /// Whether the person counts as deceased (spec 5.1).
+    pub deceased: bool,
+    pub photo: Option<ProfilePhoto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -178,6 +185,8 @@ pub struct SiblingBrief {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonFamily {
+    /// The person themself.
+    pub person: PersonBrief,
     /// The families the person is a child in.
     pub parents: Vec<FamilyBrief>,
     /// The families the person is a partner in, by date.
@@ -365,6 +374,7 @@ impl TreeFile {
             .collect::<AppResult<_>>()?;
 
         Ok(PersonFamily {
+            person: person_brief(conn, person_id)?,
             parents,
             couples,
             siblings,
@@ -776,37 +786,21 @@ fn sort_by_birth<T>(
 }
 
 fn person_brief(conn: &Connection, id: i64) -> AppResult<PersonBrief> {
-    let sex: String = conn
-        .prepare_cached("SELECT sex FROM person WHERE id = ?1")?
-        .query_row([id], |row| row.get(0))
+    let (sex, living): (String, String) = conn
+        .prepare_cached("SELECT sex, living FROM person WHERE id = ?1")?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?
         .ok_or_else(|| person_missing(id))?;
-    let mut stmt = conn.prepare_cached(
-        "SELECT kind, date FROM event
-         WHERE person_id = ?1 AND kind IN ('birth', 'death')
-         ORDER BY date_sort IS NULL, date_sort, id",
-    )?;
-    let rows = stmt.query_map([id], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-    })?;
-    let (mut birth, mut death) = (None, None);
-    for row in rows {
-        let (kind, date) = row?;
-        let slot = if kind == "birth" {
-            &mut birth
-        } else {
-            &mut death
-        };
-        if slot.is_none() {
-            *slot = Some(date_from_column(date)?);
-        }
-    }
+    let (birth, death, deceased) = life_of(conn, id, LivingStatus::parse(&living)?)?;
     Ok(PersonBrief {
         id,
         sex: Sex::parse(&sex)?,
         name: main_name(conn, id)?,
-        birth: birth.flatten(),
-        death: death.flatten(),
+        birth_place: birth.as_ref().map(|b| b.place.clone()).unwrap_or_default(),
+        birth: birth.and_then(|b| b.date),
+        death: death.and_then(|d| d.date),
+        deceased,
+        photo: profile_photo(conn, id)?,
     })
 }
 
@@ -1359,5 +1353,60 @@ mod tests {
         .unwrap();
         assert_eq!(family.kind, FamilyKind::CivilUnion);
         assert_eq!(family.children[0].relation1, ChildRelation::Step);
+    }
+
+    #[test]
+    fn person_family_describes_the_person_for_the_family_view() {
+        let (_dir, mut tree) = new_tree();
+        let mut ivan = born("Иван", Sex::Male, 1890);
+        ivan.events[0].place = Some(PlaceRef::New("с. Баня, България".into()));
+        ivan.events.push(event(EventKind::Death, 1950));
+        let ivan = tree.create_person(ivan).unwrap();
+        let son = add(
+            &mut tree,
+            ivan,
+            RelativeKind::Child,
+            born("Петър", Sex::Male, 2000),
+        );
+
+        let family = tree.person_family(ivan).unwrap();
+        assert_eq!(family.person.id, ivan);
+        assert_eq!(family.person.birth_place, "Баня, България");
+        assert!(family.person.deceased);
+        assert_eq!(family.person.photo, None);
+        assert_eq!(family.person.birth, Some(date(DateKind::Plain, year(1890))));
+        assert_eq!(family.person.death, Some(date(DateKind::Plain, year(1950))));
+
+        let son = &tree.person_family(son).unwrap();
+        assert!(!son.person.deceased);
+        assert_eq!(son.person.birth_place, "");
+        let father = son.parents[0].partner1.as_ref().unwrap();
+        assert!(father.deceased);
+        assert_eq!(father.birth_place, "Баня, България");
+    }
+
+    #[test]
+    fn the_main_person_is_chosen_undone_and_dropped_with_the_person() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();
+        assert_eq!(tree.main_person().unwrap(), None);
+
+        tree.set_main_person(Some(ivan)).unwrap();
+        assert_eq!(tree.main_person().unwrap(), Some(ivan));
+        assert_eq!(
+            tree.history_state().undo,
+            Some(ChangeLabel::new(Action::SetMainPerson, "Иван"))
+        );
+        tree.undo().unwrap();
+        assert_eq!(tree.main_person().unwrap(), None);
+        tree.redo().unwrap();
+
+        let error = tree.set_main_person(Some(999)).unwrap_err();
+        assert_eq!(error.code, ErrorCode::RecordNotFound);
+
+        tree.delete_person(ivan).unwrap();
+        assert_eq!(tree.main_person().unwrap(), None);
+        tree.undo().unwrap();
+        assert_eq!(tree.main_person().unwrap(), Some(ivan));
     }
 }

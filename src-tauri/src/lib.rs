@@ -62,6 +62,8 @@ pub fn run() {
             commands::people::update_person,
             commands::people::delete_person,
             commands::people::add_sample_people,
+            commands::people::main_person,
+            commands::people::set_main_person,
             commands::families::get_family,
             commands::families::update_family,
             commands::families::delete_family,

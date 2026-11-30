@@ -18,6 +18,23 @@ pub struct Edited<T> {
     pub history: HistoryState,
 }
 
+/// The person the family view starts from.
+#[tauri::command]
+pub async fn main_person(state: State<'_, AppState>) -> AppResult<Option<i64>> {
+    state.library().tree()?.main_person()
+}
+
+#[tauri::command]
+pub async fn set_main_person(
+    state: State<'_, AppState>,
+    person_id: Option<i64>,
+) -> AppResult<HistoryState> {
+    let mut library = state.library();
+    let tree = library.tree_mut()?;
+    tree.set_main_person(person_id)?;
+    Ok(tree.history_state())
+}
+
 #[tauri::command]
 pub async fn list_people(state: State<'_, AppState>) -> AppResult<Vec<PersonSummary>> {
     state.library().tree()?.list_people()
