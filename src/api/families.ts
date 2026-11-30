@@ -91,6 +91,29 @@ export interface PersonFamily {
   siblings: SiblingBrief[];
 }
 
+/** A person in the ancestor chart with their parents (spec 6.11). */
+export interface AncestorNode {
+  person: PersonBrief;
+  /** The father (or the first parent) first, then the mother. */
+  parents: AncestorNode[];
+  /** The chart stops here, but the person has parents. */
+  hasMore: boolean;
+}
+
+/** A person in the descendant chart with their partners and children (spec 6.11). */
+export interface DescendantNode {
+  person: PersonBrief;
+  /** By the date of the couple. */
+  partners: PersonBrief[];
+  /** Couple by couple and by birth. */
+  children: DescendantNode[];
+  /** The chart stops here, but the person has children. */
+  hasMore: boolean;
+}
+
+/** Most generations a chart shows (`MAX_GENERATIONS` on the Rust side). */
+export const MAX_GENERATIONS = 10;
+
 /** The relative to add: someone already in the tree, or a new person. */
 export type RelativeRef = { existing: number } | { new: PersonData };
 
@@ -109,6 +132,10 @@ export const familiesApi = {
   delete: (id: number) => invoke<HistoryState>("delete_family", { id }),
   ofPerson: (personId: number) => invoke<PersonFamily>("person_family", { personId }),
   /** Returns the relative's id. */
+  ancestors: (personId: number, generations: number) =>
+    invoke<AncestorNode>("ancestors", { personId, generations }),
+  descendants: (personId: number, generations: number) =>
+    invoke<DescendantNode>("descendants", { personId, generations }),
   addRelative: (personId: number, relative: NewRelative) =>
     invoke<Edited<number>>("add_relative", { personId, relative }),
 };

@@ -1,0 +1,163 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { FakeBackend, eventData, familyData, personData, treeItem } from "../../test/fakeBackend";
+import { renderApp } from "../../test/renderApp";
+
+/**
+ * Стоян ← Георги + Мария ← Иван; Иван + Елена → Петър and Анна; Иван + Вера → Борис.
+ * (Arrows point from parents to children.)
+ */
+function openTree() {
+  const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
+  const born = (year: number) => [eventData("birth", { kind: "plain", start: { year } })];
+  const [stoyan, georgi, maria, ivan, elena, petar, anna, vera, boris] = backend.addPeople(
+    personData("Стоян", "Петров", { sex: "male", events: born(1830) }),
+    personData("Георги", "Петров", { sex: "male", events: born(1860) }),
+    personData("Мария", "Петрова", { sex: "female", events: born(1865) }),
+    personData("Иван", "Петров", { sex: "male", events: born(1890) }),
+    personData("Елена", "Петрова", { sex: "female" }),
+    personData("Петър", "Петров", { sex: "male", events: born(1925) }),
+    personData("Анна", "Петрова", { sex: "female", events: born(1920) }),
+    personData("Вера", "Иванова", { sex: "female" }),
+    personData("Борис", "Петров", { sex: "male", events: born(1935) }),
+  ) as number[];
+  backend.addFamilies(
+    familyData(stoyan as number, null, [georgi as number]),
+    // The mother first: the chart still shows the father above.
+    familyData(maria as number, georgi as number, [ivan as number]),
+    familyData(ivan as number, elena as number, [petar as number, anna as number]),
+    familyData(ivan as number, vera as number, [boris as number]),
+  );
+  const ids = { stoyan, georgi, maria, ivan, elena, petar, anna, vera, boris } as Record<
+    string,
+    number
+  >;
+  return { backend, ids };
+}
+
+const chart = (name: string) => screen.findByRole("region", { name });
+const boxes = async (name: string) =>
+  within(await chart(name))
+    .getAllByRole("button")
+    .map((box) => box.getAttribute("aria-label"));
+
+describe("the ancestor chart", () => {
+  it("shows the ancestors, as many generations as chosen", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+
+    await waitFor(async () =>
+      expect(await boxes("Предци")).toEqual([
+        "Иван Петров, р. 1890",
+        "Георги Петров, р. 1860",
+        "Мария Петрова, р. 1865",
+        "Стоян Петров, р. 1830",
+      ]),
+    );
+    expect(backend.callsTo("ancestors").at(-1)).toEqual({ personId: ids.ivan, generations: 4 });
+
+    await user.click(screen.getAllByLabelText("Поколения")[0] as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: "2" }));
+    await waitFor(async () => expect(await boxes("Предци")).toHaveLength(3));
+    // Георги has a father beyond the chart: his box says there is more.
+    const georgi = within(await chart("Предци")).getByRole("button", { name: /Георги/ });
+    expect(within(georgi).getByLabelText("Има още поколения")).toBeInTheDocument();
+    expect(localStorage.getItem("dzhins.chart.ancestors.generations")).toBe("2");
+  });
+
+  it("selects with a click, centres with a double click and has the right-click menu", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+
+    const region = await chart("Предци");
+    await user.click(await within(region).findByRole("button", { name: /Мария Петрова/ }));
+    expect(await screen.findByRole("complementary", { name: "Мария Петрова" })).toBeInTheDocument();
+
+    await user.dblClick(within(region).getByRole("button", { name: /Георги Петров/ }));
+    await waitFor(async () =>
+      expect(await boxes("Предци")).toEqual(["Георги Петров, р. 1860", "Стоян Петров, р. 1830"]),
+    );
+
+    fireEvent.contextMenu(
+      within(await chart("Предци")).getByRole("button", { name: /Стоян Петров/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Добави баща" }));
+    expect(await screen.findByRole("dialog", { name: "Нов роднина" })).toBeInTheDocument();
+  });
+
+  it("zooms and fits without losing the boxes", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+    await waitFor(async () => expect(await boxes("Предци")).toHaveLength(4));
+
+    await user.click(screen.getByRole("button", { name: "Увеличи" }));
+    await user.click(screen.getByRole("button", { name: "Намали" }));
+    await user.click(screen.getByRole("button", { name: "Побери в екрана" }));
+    expect(await boxes("Предци")).toHaveLength(4);
+  });
+});
+
+describe("the descendant chart", () => {
+  it("shows the children of all couples with the partners in the box", async () => {
+    const { ids } = openTree();
+    renderApp(`/descendants/${ids.ivan}`);
+
+    await waitFor(async () =>
+      expect(await boxes("Потомци")).toEqual([
+        "Иван Петров, р. 1890",
+        "Анна Петрова, р. 1920",
+        "Петър Петров, р. 1925",
+        "Борис Петров, р. 1935",
+      ]),
+    );
+    const ivan = within(await chart("Потомци")).getByRole("button", { name: /Иван Петров/ });
+    expect(within(ivan).getByText("⚭ Елена, Вера")).toBeInTheDocument();
+  });
+
+  it("starts with the person last in the centre of the family view", async () => {
+    const { ids } = openTree();
+    renderApp(`/family/${ids.georgi}`);
+    await screen.findByRole("region", { name: "Семеен изглед" });
+
+    renderApp("/descendants");
+    await waitFor(async () => {
+      const regions = screen.getAllByRole("region", { name: "Потомци" });
+      const labels = within(regions.at(-1) as HTMLElement)
+        .getAllByRole("button")
+        .map((box) => box.getAttribute("aria-label"));
+      expect(labels[0]).toBe("Георги Петров, р. 1860");
+    });
+  });
+});
+
+describe("adding a child from a chart", () => {
+  it("asks which couple when the person has several", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/descendants/${ids.ivan}`);
+
+    fireEvent.contextMenu(
+      within(await chart("Потомци")).getByRole("button", { name: /Иван Петров/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Добави дете" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Нов роднина" }));
+    expect(await dialog.findByText("За коя двойка на Иван Петров е детето?")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Вера Иванова" }));
+    await user.type(await dialog.findByRole("textbox", { name: "Име" }), "Христо");
+    expect(dialog.getByRole("textbox", { name: "Фамилия" })).toHaveValue("Петров");
+    await user.click(dialog.getByRole("button", { name: "Добави" }));
+
+    const vera = backend
+      .couplesOf(ids.ivan as number)
+      .find((family) => family.partner2 === ids.vera);
+    await waitFor(() =>
+      expect(backend.callsTo("add_relative").at(-1)).toMatchObject({
+        relative: { kind: "child", familyId: vera?.id },
+      }),
+    );
+  });
+});

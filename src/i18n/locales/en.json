@@ -65,8 +65,7 @@
     "deleteSubmit": "Move to Recycle Bin"
   },
   "tree": {
-    "close": "Close tree",
-    "viewComingSoon": "This view arrives in step {{step}} of the plan."
+    "close": "Close tree"
   },
   "people": {
     "title": "People",
@@ -485,7 +484,15 @@
     "addTitle": "New relative",
     "born": "Birth",
     "died": "Death",
-    "deceased": "Deceased, no date of death"
+    "deceased": "Deceased, no date of death",
+    "whichCouple": "Which couple of {{name}} is the child of?"
+  },
+  "charts": {
+    "generations": "Generations",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to screen",
+    "more": "More generations"
   },
   "dates": {
     "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
