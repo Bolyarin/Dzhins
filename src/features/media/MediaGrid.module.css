@@ -1,0 +1,51 @@
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  gap: 12px;
+  padding: 12px 12px 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--mantine-radius-sm);
+  outline-offset: 2px;
+}
+
+.card:hover .thumb {
+  filter: brightness(0.92);
+}
+
+.card[data-checked] .thumb {
+  outline: 3px solid var(--mantine-primary-color-filled);
+  outline-offset: -3px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.card:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.thumb {
+  position: relative;
+  margin-bottom: 4px;
+}
+
+.tick {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  pointer-events: none;
+}

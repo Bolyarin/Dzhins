@@ -2,6 +2,7 @@ import { Navigate, type RouteObject } from "react-router";
 import { AppLayout } from "../layout/AppLayout";
 import { TREE_NAV_ITEMS } from "../layout/navItems";
 import { HomePage } from "../features/home/HomePage";
+import { MediaPage } from "../features/media/MediaPage";
 import { PeoplePage } from "../features/people/PeoplePage";
 import { PlacesPage } from "../features/places/PlacesPage";
 import { ProfilePage } from "../features/people/ProfilePage";
@@ -25,12 +26,13 @@ export const routes: RouteObject[] = [
       { path: "people/:id", element: <ProfilePage /> },
       { path: "places", element: <PlacesPage /> },
       { path: "sources", element: <SourcesPage /> },
-      ...TREE_NAV_ITEMS.filter((item) => !["people", "places", "sources"].includes(item.key)).map(
-        (item) => ({
-          path: item.path.slice(1),
-          element: <TreeViewPage item={item} />,
-        }),
-      ),
+      { path: "media", element: <MediaPage /> },
+      ...TREE_NAV_ITEMS.filter(
+        (item) => !["people", "places", "sources", "media"].includes(item.key),
+      ).map((item) => ({
+        path: item.path.slice(1),
+        element: <TreeViewPage item={item} />,
+      })),
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

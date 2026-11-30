@@ -375,6 +375,100 @@
     "deleteTitle": "Изтриване на хранилище",
     "deleteText": "„{{name}}“ ще бъде изтрито от дървото. Може да се върне с отмяна (Ctrl+Z)."
   },
+  "media": {
+    "title": "Медия",
+    "count_one": "{{count, number}} файл",
+    "count_other": "{{count, number}} файла",
+    "addFiles": "Добави файлове",
+    "exportAll": "Изнеси всички файлове",
+    "exported_one": "{{count, number}} файл е изнесен в {{folder}}.",
+    "exported_other": "{{count, number}} файла са изнесени в {{folder}}.",
+    "search": "Търсене",
+    "searchPlaceholder": "Търси по заглавие, име на файла или описание",
+    "kindFilter": "Тип",
+    "allKinds": "Всички типове",
+    "kinds": {
+      "photo": "Снимка",
+      "document": "Документ",
+      "audio": "Аудио",
+      "video": "Видео",
+      "other": "Друго"
+    },
+    "kindsPlural": {
+      "photo": "Снимки",
+      "document": "Документи",
+      "audio": "Аудио",
+      "video": "Видео",
+      "other": "Други"
+    },
+    "sortBy": "Подреждане",
+    "sorts": {
+      "added": "Най-новите отпред",
+      "title": "По заглавие",
+      "date": "По дата"
+    },
+    "unlinkedOnly": "Само несвързаните",
+    "empty": "В дървото още няма медия. Добави файлове или ги пусни тук с влачене.",
+    "nothingFound": "Нищо не отговаря на търсенето.",
+    "dropHere": "Пусни файловете, за да ги добавиш",
+    "adding": "Добавяне на файлове",
+    "addingProgress": "Копирани {{done, number}} от {{total, number}}",
+    "addFailed_one": "{{count, number}} файл не можа да се добави",
+    "addFailed_other": "{{count, number}} файла не можаха да се добавят",
+    "editTitle": "Медия",
+    "fields": {
+      "kind": "Тип",
+      "title": "Заглавие",
+      "date": "Дата",
+      "place": "Място",
+      "description": "Описание"
+    },
+    "viewFull": "Покажи на цял екран",
+    "closeFull": "Затвори",
+    "linkedWith": "Свързано с",
+    "notLinked": "Не е свързано с никой запис.",
+    "unlinkFrom": "Махни „{{name}}“",
+    "linkPerson": "Свържи с човек",
+    "linkWho": "Човек",
+    "linkWhat": "За",
+    "link": "Свържи",
+    "links": {
+      "thePerson": "Самият човек",
+      "family": "Двойка: {{names}}",
+      "source": "Източник: {{title}}",
+      "place": "Място: {{title}}"
+    },
+    "delete": "Изтрий",
+    "deleteTitle": "Изтриване на медия",
+    "deleteText": "„{{name}}“ ще бъде изтрито от дървото заедно с връзките си. Може да се върне с отмяна (Ctrl+Z).",
+    "deleteConfirm": "Изтрий",
+    "open": "Отвори",
+    "add": "Добави медия",
+    "addTo": "Добави медия към {{name}}",
+    "of": "Медия: {{name}}",
+    "fromComputer": "Файлове от компютъра…",
+    "fromTree": "От медията в дървото…",
+    "none": "Няма медия.",
+    "pickTitle": "Избери медия",
+    "pickConfirm": "Добави ({{count, number}})",
+    "size": {
+      "b": "{{value, number}} Б",
+      "kb": "{{value, number}} КБ",
+      "mb": "{{value, number}} МБ",
+      "gb": "{{value, number}} ГБ"
+    }
+  },
+  "photo": {
+    "cropTitle": "Профилна снимка",
+    "zoom": "Мащаб",
+    "cropHint": "Премести и увеличи снимката, така че лицето да е в кръга.",
+    "make": "Направи профилна снимка",
+    "makeFrom": "Направи „{{name}}“ профилна снимка",
+    "menu": "Профилна снимка",
+    "recrop": "Изрежи отново",
+    "remove": "Махни профилната снимка",
+    "hint": "Профилната снимка се избира от медията на човека по-долу."
+  },
   "dates": {
     "placeholder": "напр. 5.3.1890, около 1890, между 1880 и 1885",
     "understood": "Разбрано като: {{date}}",
@@ -462,7 +556,14 @@
       "deleteSource": "изтриване на източник {{subject}}",
       "addRepository": "добавяне на хранилище {{subject}}",
       "editRepository": "редакция на хранилище {{subject}}",
-      "deleteRepository": "изтриване на хранилище {{subject}}"
+      "deleteRepository": "изтриване на хранилище {{subject}}",
+      "addMedia": "добавяне на файл {{subject}}",
+      "addMediaFiles": "добавяне на {{subject, number}} файла",
+      "editMedia": "редакция на медия {{subject}}",
+      "deleteMedia": "изтриване на медия {{subject}}",
+      "linkMedia": "добавяне на медия към {{subject}}",
+      "unlinkMedia": "махане на медия от {{subject}}",
+      "editPhoto": "профилна снимка на {{subject}}"
     }
   },
   "errors": {

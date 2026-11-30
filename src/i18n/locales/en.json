@@ -375,6 +375,100 @@
     "deleteTitle": "Delete repository",
     "deleteText": "“{{name}}” will be deleted from the tree. Undo (Ctrl+Z) brings it back."
   },
+  "media": {
+    "title": "Media",
+    "count_one": "{{count, number}} file",
+    "count_other": "{{count, number}} files",
+    "addFiles": "Add files",
+    "exportAll": "Export all files",
+    "exported_one": "{{count, number}} file was exported to {{folder}}.",
+    "exported_other": "{{count, number}} files were exported to {{folder}}.",
+    "search": "Search",
+    "searchPlaceholder": "Search by title, file name or description",
+    "kindFilter": "Type",
+    "allKinds": "All types",
+    "kinds": {
+      "photo": "Photo",
+      "document": "Document",
+      "audio": "Audio",
+      "video": "Video",
+      "other": "Other"
+    },
+    "kindsPlural": {
+      "photo": "Photos",
+      "document": "Documents",
+      "audio": "Audio",
+      "video": "Videos",
+      "other": "Other"
+    },
+    "sortBy": "Sort by",
+    "sorts": {
+      "added": "Newest first",
+      "title": "By title",
+      "date": "By date"
+    },
+    "unlinkedOnly": "Only unlinked",
+    "empty": "There are no media in the tree yet. Add files or drag them here.",
+    "nothingFound": "Nothing matches the search.",
+    "dropHere": "Drop the files to add them",
+    "adding": "Adding files",
+    "addingProgress": "Copied {{done, number}} of {{total, number}}",
+    "addFailed_one": "{{count, number}} file could not be added",
+    "addFailed_other": "{{count, number}} files could not be added",
+    "editTitle": "Media",
+    "fields": {
+      "kind": "Type",
+      "title": "Title",
+      "date": "Date",
+      "place": "Place",
+      "description": "Description"
+    },
+    "viewFull": "Show full screen",
+    "closeFull": "Close",
+    "linkedWith": "Linked with",
+    "notLinked": "Not linked with any record.",
+    "unlinkFrom": "Remove “{{name}}”",
+    "linkPerson": "Link with a person",
+    "linkWho": "Person",
+    "linkWhat": "For",
+    "link": "Link",
+    "links": {
+      "thePerson": "The person",
+      "family": "Couple: {{names}}",
+      "source": "Source: {{title}}",
+      "place": "Place: {{title}}"
+    },
+    "delete": "Delete",
+    "deleteTitle": "Delete media",
+    "deleteText": "“{{name}}” will be deleted from the tree together with its links. Undo (Ctrl+Z) brings it back.",
+    "deleteConfirm": "Delete",
+    "open": "Open",
+    "add": "Add media",
+    "addTo": "Add media to {{name}}",
+    "of": "Media: {{name}}",
+    "fromComputer": "Files from the computer…",
+    "fromTree": "From the media in the tree…",
+    "none": "No media.",
+    "pickTitle": "Choose media",
+    "pickConfirm": "Add ({{count, number}})",
+    "size": {
+      "b": "{{value, number}} B",
+      "kb": "{{value, number}} KB",
+      "mb": "{{value, number}} MB",
+      "gb": "{{value, number}} GB"
+    }
+  },
+  "photo": {
+    "cropTitle": "Profile photo",
+    "zoom": "Zoom",
+    "cropHint": "Move and zoom the picture so that the face is in the circle.",
+    "make": "Make profile photo",
+    "makeFrom": "Make “{{name}}” the profile photo",
+    "menu": "Profile photo",
+    "recrop": "Crop again",
+    "remove": "Remove the profile photo",
+    "hint": "The profile photo is chosen from the person’s media below."
+  },
   "dates": {
     "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
     "understood": "Read as: {{date}}",
@@ -462,7 +556,14 @@
       "deleteSource": "delete source {{subject}}",
       "addRepository": "add repository {{subject}}",
       "editRepository": "edit repository {{subject}}",
-      "deleteRepository": "delete repository {{subject}}"
+      "deleteRepository": "delete repository {{subject}}",
+      "addMedia": "adding file {{subject}}",
+      "addMediaFiles": "adding {{subject, number}} files",
+      "editMedia": "editing media {{subject}}",
+      "deleteMedia": "deleting media {{subject}}",
+      "linkMedia": "adding media to {{subject}}",
+      "unlinkMedia": "removing media from {{subject}}",
+      "editPhoto": "profile photo of {{subject}}"
     }
   },
   "errors": {

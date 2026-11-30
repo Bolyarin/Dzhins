@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { DateValue } from "../lib/dates";
 import type { HistoryState } from "./history";
+import type { ProfilePhoto } from "./media";
 import type { CitationData } from "./sources";
 
 /** The types below mirror `src-tauri/src/tree/people.rs` and `events.rs`. */
@@ -138,6 +139,8 @@ export interface PersonData {
 export interface Person extends PersonData {
   id: number;
   updatedAt: number;
+  /** Changed with `mediaApi.setProfilePhoto`, not with the form. */
+  photo: ProfilePhoto | null;
 }
 
 /** The date and place of a birth or a death, for the people list. */

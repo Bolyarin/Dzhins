@@ -1,0 +1,40 @@
+.item {
+  position: relative;
+}
+
+.remove,
+.photo {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.remove {
+  top: -6px;
+  right: -6px;
+}
+
+.photo {
+  bottom: -6px;
+  right: -6px;
+}
+
+.item:hover .remove,
+.item:hover .photo,
+.remove:focus-visible,
+.photo:focus-visible {
+  opacity: 1;
+}
+
+.addTile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-dimmed);
+}
+
+.addTile:hover {
+  background: var(--mantine-color-default-hover);
+}

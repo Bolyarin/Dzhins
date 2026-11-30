@@ -6,21 +6,30 @@ import {
   Center,
   Group,
   Loader,
+  Menu,
   Paper,
   Stack,
   Text,
   Title,
+  Tooltip,
+  UnstyledButton,
 } from "@mantine/core";
-import { IconArrowLeft, IconPencil, IconUsers } from "@tabler/icons-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { IconArrowLeft, IconCrop, IconPencil, IconTrash, IconUsers } from "@tabler/icons-react";
+import { notifications } from "@mantine/notifications";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { errorMessage, isAppError } from "../../api/errors";
 import { peopleApi, type EventData, type Person } from "../../api/people";
+import { mediaApi, type MediaOwner } from "../../api/media";
 import type { CitationData } from "../../api/sources";
 import { useFormatDate } from "../dates/dateFormat";
 import { FamilySection } from "../families/FamilySection";
 import { lifespan } from "../families/relatives";
+import { MediaStrip } from "../media/MediaStrip";
+import { PersonAvatar } from "../media/PersonAvatar";
+import { PhotoCropper, type CropSubject } from "../media/PhotoCropper";
+import { useOwnerMedia } from "../media/useMediaList";
 import { NoteView } from "../notes/NoteView";
 import { usePlaceIndex } from "../places/usePlaceIndex";
 import { useSourceIndex, type SourceIndex } from "../sources/useSourceIndex";
@@ -34,7 +43,7 @@ export function ProfilePage() {
   const { id } = useParams();
   const personId = Number(id);
   const navigate = useNavigate();
-  const { tree, ready, revision } = useOpenTree();
+  const { tree, ready, revision, changed } = useOpenTree();
   const nameFormat = useNameFormat();
   const formatDate = useFormatDate();
   const { index: places } = usePlaceIndex();
@@ -42,6 +51,19 @@ export function ProfilePage() {
   const [person, setPerson] = useState<Person | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editor, setEditor] = useState<EditorTab | null>(null);
+  const [cropping, setCropping] = useState<(CropSubject & { mediaId: number }) | null>(null);
+  // The person's own media and those of each event, in one call.
+  const owners = useMemo<MediaOwner[]>(
+    () =>
+      person && person.id === personId
+        ? [
+            { person: person.id },
+            ...person.events.flatMap((event) => (event.id === null ? [] : [{ event: event.id }])),
+          ]
+        : [],
+    [person, personId],
+  );
+  const media = useOwnerMedia(owners);
 
   const path = tree?.path;
   useEffect(() => {
@@ -103,6 +125,22 @@ export function ProfilePage() {
   }
 
   const name = formatName(person.name, nameFormat);
+  const mediaOf = (owner: MediaOwner) => {
+    const index = owners.findIndex((other) => JSON.stringify(other) === JSON.stringify(owner));
+    return media && index >= 0 ? media[index] : undefined;
+  };
+  const savePhoto = async (mediaId: number | null, crop?: CropSubject["crop"]) => {
+    changed(
+      await mediaApi.setProfilePhoto(
+        person.id,
+        mediaId === null || !crop ? null : { mediaId, crop },
+      ),
+    );
+  };
+  const removePhoto = () =>
+    savePhoto(null).catch((err: unknown) =>
+      notifications.show({ color: "red", message: errorMessage(t, err), autoClose: 8000 }),
+    );
   const birth = person.events.find((event) => event.kind === "birth")?.date;
   const death = person.events.find((event) => event.kind === "death")?.date;
   const facts = [lifespan(birth, death, t), person.sex === "unknown" ? "" : t(`sex.${person.sex}`)]
@@ -140,10 +178,54 @@ export function ProfilePage() {
     <Stack gap="lg" maw={960}>
       {back}
       <Group justify="space-between" align="flex-start" wrap="nowrap">
-        <Stack gap={2}>
-          <Title order={2}>{name || t("people.unnamed")}</Title>
-          {facts && <Text c="dimmed">{facts}</Text>}
-        </Stack>
+        <Group gap="md" wrap="nowrap">
+          {person.photo ? (
+            <Menu position="bottom-start">
+              <Menu.Target>
+                <UnstyledButton aria-label={t("photo.menu")} style={{ borderRadius: "50%" }}>
+                  <PersonAvatar photo={person.photo} name={name} size={88} />
+                </UnstyledButton>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  leftSection={<IconCrop size={16} />}
+                  onClick={() => {
+                    const photo = person.photo;
+                    const item = mediaOf({ person: person.id })?.find(
+                      (other) => other.id === photo?.mediaId,
+                    );
+                    if (photo) {
+                      setCropping({
+                        mediaId: photo.mediaId,
+                        key: photo.key,
+                        width: item?.width ?? null,
+                        height: item?.height ?? null,
+                        crop: photo.crop,
+                      });
+                    }
+                  }}
+                >
+                  {t("photo.recrop")}
+                </Menu.Item>
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconTrash size={16} />}
+                  onClick={() => void removePhoto()}
+                >
+                  {t("photo.remove")}
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          ) : (
+            <Tooltip label={t("photo.hint")} multiline w={240}>
+              <PersonAvatar photo={null} name={name} size={88} />
+            </Tooltip>
+          )}
+          <Stack gap={2}>
+            <Title order={2}>{name || t("people.unnamed")}</Title>
+            {facts && <Text c="dimmed">{facts}</Text>}
+          </Stack>
+        </Group>
         <Group gap="xs" wrap="nowrap">
           <Button
             variant="default"
@@ -209,6 +291,14 @@ export function ProfilePage() {
                   </Group>
                   {event.description && <Text size="sm">{event.description}</Text>}
                   {event.note && <NoteView html={event.note} />}
+                  {event.id !== null && (
+                    <MediaStrip
+                      owner={{ event: event.id }}
+                      media={mediaOf({ event: event.id }) ?? []}
+                      label={eventLabel(event)}
+                      compact
+                    />
+                  )}
                   {sources && event.citations.length > 0 && (
                     <Stack gap={2} mt={4}>
                       {event.citations.map((citation, position) => (
@@ -238,6 +328,23 @@ export function ProfilePage() {
         />
       </Section>
 
+      <Section title={t("media.title")}>
+        <MediaStrip
+          owner={{ person: person.id }}
+          media={mediaOf({ person: person.id }) ?? []}
+          label={name || t("people.unnamed")}
+          onMakeProfilePhoto={(item) =>
+            setCropping({
+              mediaId: item.id,
+              key: item.key,
+              width: item.width,
+              height: item.height,
+              crop: person.photo?.mediaId === item.id ? person.photo.crop : undefined,
+            })
+          }
+        />
+      </Section>
+
       <Section title={t("citations.title")}>
         {cited.length === 0 ? (
           <Text size="sm" c="dimmed">
@@ -264,6 +371,12 @@ export function ProfilePage() {
           <NoteView html={person.note} />
         </Section>
       )}
+
+      <PhotoCropper
+        subject={cropping}
+        onClose={() => setCropping(null)}
+        onSave={(crop) => (cropping ? savePhoto(cropping.mediaId, crop) : Promise.resolve())}
+      />
 
       <PersonEditor
         opened={editor !== null}

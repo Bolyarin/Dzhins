@@ -31,6 +31,7 @@ import {
   type PlaceUse,
 } from "../../api/places";
 import { DateInput } from "../dates/DateInput";
+import { MediaStrip } from "../media/MediaStrip";
 import { NoteEditor } from "../notes/NoteEditor";
 import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
 import { formatName, useNameFormat } from "../people/names";
@@ -392,6 +393,12 @@ function EditorBody({
           value={form.note}
           onChange={(note) => update({ note })}
         />
+        {placeId !== null && (
+          <Stack gap="xs">
+            <Title order={5}>{t("media.title")}</Title>
+            <MediaStrip owner={{ place: placeId }} label={form.name} />
+          </Stack>
+        )}
 
         {placeId !== null && (
           <Stack gap="xs">
