@@ -328,15 +328,9 @@ impl TreeFile {
             .map(|&id| family_brief(conn, id))
             .collect::<AppResult<_>>()?;
 
-        let mut couple_ids = families_as_partner(conn, person_id)?;
-        let mut keyed = Vec::with_capacity(couple_ids.len());
-        for id in couple_ids.drain(..) {
-            keyed.push((first_event_day(conn, id)?, id));
-        }
-        keyed.sort_by_key(|&(day, id)| (day.is_none(), day, id));
-        let couples = keyed
+        let couples = couples_by_date(conn, person_id)?
             .into_iter()
-            .map(|(_, id)| family_brief(conn, id))
+            .map(|id| family_brief(conn, id))
             .collect::<AppResult<_>>()?;
 
         // Full siblings share a family with the person; half-siblings are children of
@@ -700,20 +694,20 @@ fn family_row(conn: &Connection, id: i64) -> AppResult<Option<FamilyRow>> {
     .transpose()
 }
 
-fn partners_of(conn: &Connection, family: i64) -> AppResult<[Option<i64>; 2]> {
+pub(super) fn partners_of(conn: &Connection, family: i64) -> AppResult<[Option<i64>; 2]> {
     Ok(family_row(conn, family)?
         .ok_or_else(|| family_missing(family))?
         .partners)
 }
 
-struct ChildRow {
-    link: i64,
-    person: i64,
-    relations: [ChildRelation; 2],
+pub(super) struct ChildRow {
+    pub(super) link: i64,
+    pub(super) person: i64,
+    pub(super) relations: [ChildRelation; 2],
 }
 
 /// The children of a family in the order they were added.
-fn child_rows(conn: &Connection, family: i64) -> AppResult<Vec<ChildRow>> {
+pub(super) fn child_rows(conn: &Connection, family: i64) -> AppResult<Vec<ChildRow>> {
     let mut stmt = conn.prepare_cached(
         "SELECT id, person_id, relation1, relation2 FROM family_child
          WHERE family_id = ?1 ORDER BY id",
@@ -748,7 +742,7 @@ fn ids(conn: &Connection, sql: &str, person: i64) -> AppResult<Vec<i64>> {
 }
 
 /// The families a person is a child in, oldest first.
-fn families_as_child(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
+pub(super) fn families_as_child(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
     ids(
         conn,
         "SELECT family_id FROM family_child WHERE person_id = ?1 ORDER BY family_id",
@@ -793,7 +787,7 @@ fn first_event_day(conn: &Connection, family: i64) -> AppResult<Option<i64>> {
 }
 
 /// Sorts people by birth; those without a birth date last, by `key.1` (the order added).
-fn sort_by_birth<T>(
+pub(super) fn sort_by_birth<T>(
     conn: &Connection,
     items: &mut Vec<T>,
     key: impl Fn(&T) -> (i64, i64),
@@ -808,7 +802,17 @@ fn sort_by_birth<T>(
     Ok(())
 }
 
-fn person_brief(conn: &Connection, id: i64) -> AppResult<PersonBrief> {
+/// The couples of a person by the date of their first event (undated last).
+pub(super) fn couples_by_date(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
+    let mut keyed = Vec::new();
+    for id in families_as_partner(conn, person)? {
+        keyed.push((first_event_day(conn, id)?, id));
+    }
+    keyed.sort_by_key(|&(day, id)| (day.is_none(), day, id));
+    Ok(keyed.into_iter().map(|(_, id)| id).collect())
+}
+
+pub(super) fn person_brief(conn: &Connection, id: i64) -> AppResult<PersonBrief> {
     let (sex, living): (String, String) = conn
         .prepare_cached("SELECT sex, living FROM person WHERE id = ?1")?
         .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
