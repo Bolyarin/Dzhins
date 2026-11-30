@@ -7,6 +7,7 @@
 
 use super::dates::{DateValue, date_from_column, date_values};
 use super::history::{Edit, removed};
+use super::media::{MediaOwner, unlink_all};
 use super::people::MAX_FIELD_CHARS;
 use super::places::{place_exists, resolve_place};
 use super::sources::{
@@ -197,6 +198,7 @@ pub(super) fn save_events(
     let existing = event_ids(edit.conn(), owner)?;
     for event in removed(&existing, events, |event| event.id) {
         save_citations(edit, CitationOwner::Event(event), &[])?;
+        unlink_all(edit, MediaOwner::Event(event))?;
     }
     let ids = edit.sync(
         "event",

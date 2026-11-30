@@ -4,6 +4,7 @@
 use super::dates::{DateValue, date_from_column, date_values};
 use super::events::EventKind;
 use super::history::{Action, ChangeLabel, Edit};
+use super::media::{MediaOwner, unlink_all};
 use super::people::{MAX_FIELD_CHARS, NameFields, main_name};
 use super::{TreeFile, trimmed_text};
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -358,13 +359,21 @@ impl TreeFile {
                 [id],
                 |row| row.get(0),
             )?;
-            if events > 0 || children > 0 {
+            let media: i64 = conn.query_row(
+                "SELECT count(*) FROM media WHERE place_id = ?1",
+                [id],
+                |row| row.get(0),
+            )?;
+            if events > 0 || children > 0 || media > 0 {
                 return Err(AppError::new(
                     ErrorCode::RecordInUse,
-                    format!("place {id} is used by {events} events and {children} places"),
+                    format!(
+                        "place {id} is used by {events} events, {media} media and {children} places"
+                    ),
                 ));
             }
             save_place_names(edit, id, &[])?;
+            unlink_all(edit, MediaOwner::Place(id))?;
             edit.delete("place", id)
         })
     }
