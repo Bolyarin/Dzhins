@@ -1,0 +1,70 @@
+.box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 220px;
+  min-height: 72px;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-top: 4px solid var(--box-color);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  text-align: left;
+  transition:
+    box-shadow 120ms ease,
+    border-color 120ms ease;
+}
+
+.box:hover {
+  box-shadow: var(--mantine-shadow-sm);
+}
+
+.box[data-deceased] {
+  border-top-color: color-mix(in srgb, var(--box-color) 45%, var(--mantine-color-body));
+}
+
+.box[data-selected] {
+  border-color: var(--mantine-primary-color-filled);
+  border-top-color: var(--box-color);
+  box-shadow: 0 0 0 1px var(--mantine-primary-color-filled);
+}
+
+.box[data-central] {
+  width: 240px;
+  min-height: 84px;
+}
+
+.box[data-central] .name {
+  font-size: var(--mantine-font-size-md);
+}
+
+.text {
+  min-width: 0;
+  flex: 1;
+}
+
+.cross {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 220px;
+  min-height: 72px;
+  border: 1px dashed var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  color: var(--mantine-color-dimmed);
+}
+
+.empty:hover {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}

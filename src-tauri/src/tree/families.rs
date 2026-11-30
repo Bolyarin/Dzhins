@@ -210,6 +210,8 @@ pub struct NewRelative {
     pub kind: RelativeKind,
     pub person: RelativeRef,
     /// For a child: the couple it belongs to (needed when the person has several).
+    /// For a partner: a couple of the person with an empty place to fill (otherwise
+    /// the partner makes a new couple).
     #[serde(default)]
     pub family_id: Option<i64>,
     /// For a parent or a child: how they are related.
@@ -435,14 +437,35 @@ impl TreeFile {
                     {
                         return Err(already_related("they are already a couple"));
                     }
-                    edit.insert(
-                        "family",
-                        &[
-                            ("kind", FamilyKind::Marriage.into()),
-                            ("partner1_id", person_id.into()),
-                            ("partner2_id", relative_id.into()),
-                        ],
-                    )?
+                    match family_id {
+                        // A couple of the person with an empty place (e.g. only children).
+                        Some(family) => {
+                            let partners = partners_of(edit.conn(), family)?;
+                            if !partners.contains(&Some(person_id)) {
+                                return Err(family_missing(family));
+                            }
+                            let column = match partners {
+                                [None, _] => "partner1_id",
+                                [_, None] => "partner2_id",
+                                _ => {
+                                    return Err(AppError::new(
+                                        ErrorCode::InvalidInput,
+                                        format!("family {family} already has two partners"),
+                                    ));
+                                }
+                            };
+                            edit.update("family", family, &[(column, relative_id.into())])?;
+                            family
+                        }
+                        None => edit.insert(
+                            "family",
+                            &[
+                                ("kind", FamilyKind::Marriage.into()),
+                                ("partner1_id", person_id.into()),
+                                ("partner2_id", relative_id.into()),
+                            ],
+                        )?,
+                    }
                 }
                 RelativeKind::Child => {
                     let family = child_family(edit, person_id, family_id)?;
@@ -1408,5 +1431,39 @@ mod tests {
         assert_eq!(tree.main_person().unwrap(), None);
         tree.undo().unwrap();
         assert_eq!(tree.main_person().unwrap(), Some(ivan));
+    }
+
+    #[test]
+    fn a_partner_can_fill_the_empty_place_of_a_couple() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();
+        // A child first: Иван is alone in the couple with the child.
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Child,
+            born("Петър", Sex::Male, 1920),
+        );
+        let couple = tree.person_family(ivan).unwrap().couples[0].id;
+        let mut wife = relative(RelativeKind::Partner, new(born("Мария", Sex::Female, 1895)));
+        wife.family_id = Some(couple);
+        let maria = tree.add_relative(ivan, wife).unwrap();
+
+        let couples = tree.person_family(ivan).unwrap().couples;
+        assert_eq!(couples.len(), 1, "no new couple");
+        assert_eq!(couples[0].partner2.as_ref().unwrap().id, maria);
+        assert_eq!(children(&couples[0]), vec!["Петър"]);
+
+        // A full couple has no empty place.
+        let mut third = relative(RelativeKind::Partner, new(born("Елена", Sex::Female, 1900)));
+        third.family_id = Some(couple);
+        let error = tree.add_relative(ivan, third).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        // Somebody else's couple cannot be filled.
+        let other = tree.create_person(born("Георги", Sex::Male, 1880)).unwrap();
+        let mut stranger = relative(RelativeKind::Partner, new(born("Вера", Sex::Female, 1885)));
+        stranger.family_id = Some(couple);
+        let error = tree.add_relative(other, stranger).unwrap_err();
+        assert_eq!(error.code, ErrorCode::RecordNotFound);
     }
 }

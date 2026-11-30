@@ -174,6 +174,9 @@ export interface Edited<T> {
 
 export const peopleApi = {
   list: () => invoke<PersonSummary[]>("list_people"),
+  /** The person the family view starts from (spec 5.11). */
+  mainPerson: () => invoke<number | null>("main_person"),
+  setMainPerson: (personId: number | null) => invoke<HistoryState>("set_main_person", { personId }),
   get: (id: number) => invoke<Person>("get_person", { id }),
   create: (person: PersonData) => invoke<Edited<number>>("create_person", { person }),
   update: (id: number, person: PersonData) => invoke<HistoryState>("update_person", { id, person }),
