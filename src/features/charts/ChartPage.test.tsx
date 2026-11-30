@@ -134,6 +134,26 @@ describe("the descendant chart", () => {
   });
 });
 
+describe("switching charts", () => {
+  it("goes from the ancestors to the descendants of the same person", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/ancestors/${ids.georgi}`);
+    await waitFor(async () => expect(await boxes("Предци")).toHaveLength(2));
+
+    await user.click(screen.getByRole("link", { name: "Потомци" }));
+    await waitFor(async () =>
+      expect(await boxes("Потомци")).toEqual([
+        "Георги Петров, р. 1860",
+        "Иван Петров, р. 1890",
+        "Анна Петрова, р. 1920",
+        "Петър Петров, р. 1925",
+        "Борис Петров, р. 1935",
+      ]),
+    );
+  });
+});
+
 describe("adding a child from a chart", () => {
   it("asks which couple when the person has several", async () => {
     const user = userEvent.setup();

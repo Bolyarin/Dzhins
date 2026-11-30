@@ -35,9 +35,20 @@ import { storedValue, useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
 import { ChartBox } from "./ChartBox";
-import { fitTransform, layoutChart, type ChartKind } from "./layout";
+import {
+  BOX_WIDTH,
+  fitTransform,
+  layoutChart,
+  overlaps,
+  type Area,
+  type ChartKind,
+} from "./layout";
 
 const MIN_GENERATIONS = 2;
+/** Smallest zoom: enough to fit 10 full generations. */
+const MIN_SCALE = 0.01;
+/** Around this zoom only the boxes are drawn, without texts and photos. */
+const DETAIL_SCALE = 0.4;
 const DEFAULT_GENERATIONS = 4;
 
 const parseGenerations = (value: unknown) =>
@@ -114,7 +125,8 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
         </Paper>
       ) : (
         <Chart
-          key={`${tree.path}:${focus}`}
+          // Another chart, tree or person: a fresh chart (no data of the old one).
+          key={`${kind}:${tree.path}:${focus}`}
           kind={kind}
           path={tree.path}
           focus={focus}
@@ -200,6 +212,22 @@ function Chart({
 
   const layout = useMemo(() => (data ? layoutChart(kind, data.root) : null), [kind, data]);
 
+  // Only the boxes near the visible part are in the page (null: all of them), so
+  // zooming stays smooth with a thousand boxes. Far out all are drawn, without texts.
+  const [drawn, setDrawn] = useState<Area | null>(null);
+  const drawnRef = useRef<Area | null>(null);
+  const shown = useMemo(() => {
+    if (!layout || !drawn) return layout;
+    const height = layout.boxHeight;
+    return {
+      ...layout,
+      boxes: layout.boxes.filter((box) =>
+        overlaps(drawn, { x0: box.x, y0: box.y, x1: box.x + BOX_WIDTH, y1: box.y + height }),
+      ),
+      links: layout.links.filter((link) => overlaps(drawn, link.area)),
+    };
+  }, [layout, drawn]);
+
   // Panning and zooming change only the transform of one group, not React state, so
   // even 1023 boxes move smoothly.
   useEffect(() => {
@@ -216,11 +244,54 @@ function Chart({
         (event: MouseEvent) =>
           (!event.ctrlKey || event.type === "wheel") && !event.button && event.view != null,
       )
-      .scaleExtent([0.05, 2.5])
+      .scaleExtent([MIN_SCALE, 2.5])
       .clickDistance(4)
-      .on("zoom", (event: { transform: { toString(): string } }) => {
-        viewportRef.current?.setAttribute("transform", event.transform.toString());
-      });
+      .on(
+        "zoom",
+        (event: { transform: { x: number; y: number; k: number; toString(): string } }) => {
+          viewportRef.current?.setAttribute("transform", event.transform.toString());
+          const { x, y, k } = event.transform;
+          const [width, height] = [svg.clientWidth, svg.clientHeight];
+          if (width > 0 && height > 0) {
+            const view = { x0: -x / k, y0: -y / k, x1: (width - x) / k, y1: (height - y) / k };
+            const current = drawnRef.current;
+            const outside =
+              !current ||
+              view.x0 < current.x0 ||
+              view.y0 < current.y0 ||
+              view.x1 > current.x1 ||
+              view.y1 > current.y1;
+            // Zoomed in a lot since the last drawing: draw fewer boxes.
+            const tooBig =
+              current !== null &&
+              (current.x1 - current.x0) * (current.y1 - current.y0) >
+                16 * (view.x1 - view.x0) * (view.y1 - view.y0);
+            if (outside || tooBig) {
+              const [marginX, marginY] = [view.x1 - view.x0, view.y1 - view.y0];
+              const next = {
+                x0: view.x0 - marginX,
+                y0: view.y0 - marginY,
+                x1: view.x1 + marginX,
+                y1: view.y1 + marginY,
+              };
+              drawnRef.current = next;
+              setDrawn(next);
+            }
+          }
+          // Far out the texts cannot be read anyway; drawing only the boxes keeps
+          // zooming smooth with a thousand of them.
+          // A little apart, so zooming around the limit does not flicker.
+          const detail =
+            svg.dataset.detail === "boxes"
+              ? k >= DETAIL_SCALE
+                ? "full"
+                : "boxes"
+              : k < DETAIL_SCALE * 0.85
+                ? "boxes"
+                : "full";
+          if (svg.dataset.detail !== detail) svg.dataset.detail = detail;
+        },
+      );
     const selection = select(svg);
     selection.call(behavior).on("dblclick.zoom", null);
     zoomRef.current = behavior;
@@ -277,10 +348,10 @@ function Chart({
       <div className={classes.canvas}>
         <svg ref={svgRef} className={classes.svg} role="region" aria-label={t(`nav.${kind}`)}>
           <g ref={viewportRef}>
-            {layout.links.map((link) => (
+            {shown?.links.map((link) => (
               <path key={link.key} d={link.path} className={classes.link} />
             ))}
-            {layout.boxes.map((box) => (
+            {shown?.boxes.map((box) => (
               <ChartBox
                 key={box.key}
                 box={box}

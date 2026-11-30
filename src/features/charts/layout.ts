@@ -13,6 +13,19 @@ const DESCENDANT_GAP_Y = 64;
 
 export type ChartKind = "ancestors" | "descendants";
 
+/** A rectangle in chart coordinates. */
+export interface Area {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Whether two rectangles overlap. */
+export function overlaps(a: Area, b: Area): boolean {
+  return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+}
+
 /** A box placed on the chart (top-left corner). */
 export interface PlacedBox {
   /** Unique on the chart (a person can appear twice in a pedigree). */
@@ -28,7 +41,7 @@ export interface PlacedBox {
 export interface ChartLayout {
   boxes: PlacedBox[];
   /** SVG paths of the lines between the boxes. */
-  links: { key: string; path: string }[];
+  links: { key: string; path: string; area: Area }[];
   width: number;
   height: number;
   boxHeight: number;
@@ -123,7 +136,13 @@ export function layoutChart(kind: ChartKind, root: AncestorNode | DescendantNode
       const middle = y1 + (y2 - y1) / 2;
       path = `M${x1},${y1}V${middle}H${x2}V${y2}`;
     }
-    return { key: `${keys.get(link.source)}>${keys.get(link.target)}`, path };
+    const area = {
+      x0: Math.min(from.x, to.x),
+      y0: Math.min(from.y, to.y),
+      x1: Math.max(from.x, to.x) + BOX_WIDTH,
+      y1: Math.max(from.y, to.y) + boxHeight,
+    };
+    return { key: `${keys.get(link.source)}>${keys.get(link.target)}`, path, area };
   });
 
   const minX = Math.min(...boxes.map((b) => b.x));
@@ -147,7 +166,7 @@ export function fitTransform(
   padding = 32,
 ): { x: number; y: number; k: number } {
   const k = Math.max(
-    0.05,
+    0.01,
     Math.min(
       1,
       (viewport.width - 2 * padding) / Math.max(1, bounds.width),
