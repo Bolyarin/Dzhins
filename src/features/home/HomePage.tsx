@@ -14,6 +14,7 @@ import {
   IconAlertCircle,
   IconFileImport,
   IconFolderOpen,
+  IconHistory,
   IconPlus,
   IconTrees,
 } from "@tabler/icons-react";
@@ -21,13 +22,24 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { pickTreeFile } from "../../api/dialogs";
 import { errorMessage } from "../../api/errors";
-import { treesApi, type TreeListItem } from "../../api/trees";
+import { treesApi, type RestoreSuggestion, type TreeListItem } from "../../api/trees";
 import { useOpenTree } from "../trees/treeContext";
+import { BackupsDialog } from "./BackupsDialog";
 import { DeleteTreeDialog, NewTreeDialog, TreeNameDialog } from "./TreeDialogs";
 import { TreeRow, type TreeRowActions } from "./TreeRow";
 
 type Dialog =
-  { kind: "new" } | { kind: "rename" | "duplicate" | "delete"; tree: TreeListItem } | null;
+  | { kind: "new" }
+  | { kind: "rename" | "duplicate" | "delete" | "backups"; tree: TreeListItem }
+  | { kind: "restore"; backup: string; suggestion: RestoreSuggestion }
+  | null;
+
+/** "30.11.2026", for the name of a restored tree. */
+function today(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`;
+}
 
 export function HomePage() {
   const { t } = useTranslation();
@@ -73,6 +85,19 @@ export function HomePage() {
       if (path) setTree(await treesApi.open(path));
     });
 
+  /** Asks for the name of the new tree a backup becomes (spec 4.3). */
+  const restoreFrom = (backup: string) =>
+    run(async () => {
+      const suggestion = await treesApi.restoreSuggestion(backup);
+      setDialog({ kind: "restore", backup, suggestion });
+    });
+
+  const restoreFile = () =>
+    run(async () => {
+      const path = await pickTreeFile(t("home.fileFilter"));
+      if (path) await restoreFrom(path);
+    });
+
   const actions: TreeRowActions = {
     open: (tree) => void run(async () => setTree(await treesApi.open(tree.path))),
     close: () =>
@@ -82,6 +107,7 @@ export function HomePage() {
       }),
     rename: (tree) => setDialog({ kind: "rename", tree }),
     duplicate: (tree) => setDialog({ kind: "duplicate", tree }),
+    backups: (tree) => setDialog({ kind: "backups", tree }),
     reveal: (tree) => void run(() => treesApi.reveal(tree.path)),
     forget: (tree) => void run(() => treesApi.forget(tree.path)),
     delete: (tree) => setDialog({ kind: "delete", tree }),
@@ -104,6 +130,13 @@ export function HomePage() {
             onClick={() => void openFile()}
           >
             {t("home.openFile")}
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconHistory size={16} />}
+            onClick={() => void restoreFile()}
+          >
+            {t("home.restore")}
           </Button>
           <Tooltip label={soon}>
             <Button variant="default" leftSection={<IconFileImport size={16} />} disabled>
@@ -179,6 +212,29 @@ export function HomePage() {
           onClose={closeDialog}
           onSubmit={async (name) => {
             await treesApi.duplicate(dialog.tree.path, name);
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "backups" && (
+        <BackupsDialog
+          tree={dialog.tree}
+          onClose={closeDialog}
+          onRestore={(backup) => void restoreFrom(backup.path)}
+        />
+      )}
+      {dialog?.kind === "restore" && (
+        <TreeNameDialog
+          title={t("backups.restoreTitle")}
+          submitLabel={t("backups.restore")}
+          description={t("backups.restoreHint", { folder: dialog.suggestion.folder })}
+          initialName={t("backups.restoredName", {
+            name: dialog.suggestion.treeName,
+            date: today(),
+          })}
+          onClose={closeDialog}
+          onSubmit={async (name) => {
+            setTree(await treesApi.restore(dialog.backup, dialog.suggestion.folder, name));
             reload();
           }}
         />

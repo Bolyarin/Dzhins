@@ -41,7 +41,7 @@ import type {
   SourceData,
   SourceSummary,
 } from "../api/sources";
-import type { OpenTree, TreeListItem } from "../api/trees";
+import type { BackupInfo, BackupSettings, OpenTree, TreeListItem } from "../api/trees";
 import { dayNumber, type DateValue } from "../lib/dates";
 
 export const DEFAULT_FOLDER = "C:\\Users\\me\\Documents\\Dzhins";
@@ -265,6 +265,11 @@ export class FakeBackend {
   media = new Map<number, StoredMedia>();
   /** The person the family view starts from. */
   mainPerson: number | null = null;
+  backupSettings: BackupSettings = { keep: 10, secondFolder: null };
+  /** The backups of each tree, by tree path (newest first). */
+  backups = new Map<string, BackupInfo[]>();
+  /** What the next `take_backup_warning` returns. */
+  backupWarning: AppError | null = null;
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | string[] | null = null;
@@ -1467,6 +1472,44 @@ export class FakeBackend {
         return null;
       case "reveal_tree":
         return null;
+      case "backup_settings":
+        return this.backupSettings;
+      case "set_backup_settings": {
+        const settings = args.settings as BackupSettings;
+        if (settings.keep < 1 || settings.keep > 100) {
+          throw { code: "invalidInput", message: "keep is 1 to 100" };
+        }
+        this.backupSettings = { ...settings };
+        return this.backupSettings;
+      }
+      case "list_backups":
+        return this.backups.get(path) ?? [];
+      case "restore_suggestion": {
+        const parts = path.split("\\");
+        const folder = parts.slice(0, -2).join("\\");
+        const tree = (parts.at(-2) ?? "").replace(/ - резервни копия$/, "");
+        return { folder, treeName: tree };
+      }
+      case "restore_backup": {
+        const folder = args.folder as string;
+        const name = (args.name as string).trim();
+        if (this.trees.some((tree) => tree.name === name && tree.folder === folder)) {
+          throw { code: "alreadyExists", message: `${name} exists` };
+        }
+        const tree = treeItem(name, {
+          path: `${folder}\\${name}.dzhins`,
+          folder,
+          lastOpened: Date.now(),
+        });
+        this.trees.unshift(tree);
+        this.open = toOpenTree(tree);
+        return this.open;
+      }
+      case "take_backup_warning": {
+        const warning = this.backupWarning;
+        this.backupWarning = null;
+        return warning;
+      }
       case "plugin:dialog|open":
         return this.dialogResult;
       case "plugin:opener|open_url":
