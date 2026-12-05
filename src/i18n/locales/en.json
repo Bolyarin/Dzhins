@@ -44,7 +44,9 @@
     "reveal": "Show in folder",
     "forget": "Remove from list",
     "delete": "Delete",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "backups": "Backups…",
+    "restore": "Restore from backup"
   },
   "treeDialog": {
     "newTitle": "New tree",
@@ -494,6 +496,19 @@
     "fit": "Fit to screen",
     "more": "More generations"
   },
+  "backups": {
+    "title": "Backups of “{{name}}”",
+    "none": "No backups yet. A copy is made when the tree is closed after changes.",
+    "beforeUpgrade": "before upgrade",
+    "secondFolder": "second folder",
+    "restore": "Restore",
+    "restoreTitle": "Restore from a backup",
+    "restoreHint": "The copy becomes a new tree in {{folder}}. Nothing that exists is changed.",
+    "restoredName": "{{name}} (restored {{date}})",
+    "hint": "A restored copy is a new tree; the current one is not replaced.",
+    "close": "Close",
+    "failed": "The backup could not be made"
+  },
   "dates": {
     "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
     "understood": "Read as: {{date}}",
@@ -631,7 +646,13 @@
     "boxBirthPlace": "Birth place",
     "boxColors": "Colours by sex",
     "boxReset": "Default colours",
-    "boxPreview": "Example"
+    "boxPreview": "Example",
+    "backups": "Backups",
+    "backupsHint": "When a tree with changes is closed, a copy goes to the folder “<name> - резервни копия” next to it.",
+    "backupsKeep": "How many copies to keep",
+    "backupsSecondFolder": "Second folder (e.g. in OneDrive)",
+    "backupsNoSecondFolder": "None",
+    "backupsClearFolder": "No second folder"
   },
   "languages": {
     "bg": "Български",

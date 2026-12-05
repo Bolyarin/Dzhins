@@ -1,6 +1,7 @@
 //! Commands for the start screen: the list of trees, opening and closing.
 
 use super::AppState;
+use crate::backup::{self, BackupInfo, BackupSettings, RestoreSuggestion};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::library::{OpenTreeInfo, TreeListItem};
 use std::path::{Path, PathBuf};
@@ -85,4 +86,50 @@ pub async fn forget_tree(state: State<'_, AppState>, path: String) -> AppResult<
 pub async fn reveal_tree(path: String) -> AppResult<()> {
     tauri_plugin_opener::reveal_item_in_dir(&path)
         .map_err(|error| AppError::new(ErrorCode::Io, error.to_string()))
+}
+
+#[tauri::command]
+pub async fn backup_settings(state: State<'_, AppState>) -> AppResult<BackupSettings> {
+    Ok(state.library().backup_settings())
+}
+
+#[tauri::command]
+pub async fn set_backup_settings(
+    state: State<'_, AppState>,
+    settings: BackupSettings,
+) -> AppResult<BackupSettings> {
+    let mut library = state.library();
+    library.set_backup_settings(settings)?;
+    Ok(library.backup_settings())
+}
+
+/// The backups of a tree, newest first.
+#[tauri::command]
+pub async fn list_backups(state: State<'_, AppState>, path: String) -> AppResult<Vec<BackupInfo>> {
+    state.library().list_backups(Path::new(&path))
+}
+
+/// Where a restored copy of a backup goes and the tree's name, for the restore form.
+#[tauri::command]
+pub async fn restore_suggestion(path: String) -> AppResult<RestoreSuggestion> {
+    Ok(backup::suggest_restore(Path::new(&path)))
+}
+
+/// Restores a backup as a new tree and opens it.
+#[tauri::command]
+pub async fn restore_backup(
+    state: State<'_, AppState>,
+    backup: String,
+    folder: String,
+    name: String,
+) -> AppResult<OpenTreeInfo> {
+    state
+        .library()
+        .restore(Path::new(&backup), Path::new(&folder), &name)
+}
+
+/// The last backup that failed, once (the UI shows it after closing a tree).
+#[tauri::command]
+pub async fn take_backup_warning(state: State<'_, AppState>) -> AppResult<Option<AppError>> {
+    Ok(state.library().take_backup_warning())
 }

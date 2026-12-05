@@ -1,10 +1,13 @@
+import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { EMPTY_HISTORY, historyApi, type HistoryState } from "../../api/history";
 import { treesApi, type OpenTree } from "../../api/trees";
 import { TreeContext } from "./treeContext";
 
 /** Holds the open tree and its undo/redo state for the whole UI. */
 export function TreeProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const [tree, setTreeState] = useState<OpenTree | null>(null);
   const [ready, setReady] = useState(false);
   const [history, setHistory] = useState<HistoryState>(EMPTY_HISTORY);
@@ -44,10 +47,27 @@ export function TreeProvider({ children }: { children: ReactNode }) {
     };
   }, [path]);
 
-  const setTree = useCallback((next: OpenTree | null) => {
-    setTreeState(next);
-    setHistory(EMPTY_HISTORY);
-  }, []);
+  const setTree = useCallback(
+    (next: OpenTree | null) => {
+      setTreeState(next);
+      setHistory(EMPTY_HISTORY);
+      // Closing a tree (also by opening another) backs it up; say if that failed.
+      treesApi
+        .takeBackupWarning()
+        .then((warning) => {
+          if (warning) {
+            notifications.show({
+              color: "red",
+              title: t("backups.failed"),
+              message: warning.message,
+              autoClose: false,
+            });
+          }
+        })
+        .catch(() => {});
+    },
+    [t],
+  );
 
   const changed = useCallback((state: HistoryState) => {
     setHistory(state);

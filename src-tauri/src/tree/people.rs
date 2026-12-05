@@ -677,7 +677,7 @@ pub(super) fn now() -> i64 {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tree::TREE_EXTENSION;
     use crate::tree::dates::tests::{date, on, text, year};

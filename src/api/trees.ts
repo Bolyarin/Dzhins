@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AppError } from "./errors";
 
 /** A row of the start screen (see `TreeListItem` in `src-tauri/src/library.rs`). */
 export interface TreeListItem {
@@ -20,6 +21,33 @@ export interface OpenTree {
   schemaVersion: number;
 }
 
+/** Backup settings (see `src-tauri/src/backup.rs`, spec 4.3). */
+export interface BackupSettings {
+  /** How many automatic copies of each tree to keep (1–100). */
+  keep: number;
+  secondFolder: string | null;
+}
+
+export const MAX_BACKUPS_KEPT = 100;
+
+/** A backup in the list of a tree's backups. */
+export interface BackupInfo {
+  path: string;
+  fileName: string;
+  /** Milliseconds since the Unix epoch. */
+  modified: number;
+  size: number;
+  /** Made before an upgrade of the file format. */
+  beforeUpgrade: boolean;
+  inSecondFolder: boolean;
+}
+
+/** Where a restored copy goes and the tree's name, read from the backup. */
+export interface RestoreSuggestion {
+  folder: string;
+  treeName: string;
+}
+
 /** Calls into the Rust side (`src-tauri/src/commands.rs`). */
 export const treesApi = {
   list: () => invoke<TreeListItem[]>("list_trees"),
@@ -28,6 +56,15 @@ export const treesApi = {
   create: (folder: string, name: string) => invoke<OpenTree>("create_tree", { folder, name }),
   open: (path: string) => invoke<OpenTree>("open_tree", { path }),
   close: () => invoke<void>("close_tree"),
+  backupSettings: () => invoke<BackupSettings>("backup_settings"),
+  setBackupSettings: (settings: BackupSettings) =>
+    invoke<BackupSettings>("set_backup_settings", { settings }),
+  listBackups: (path: string) => invoke<BackupInfo[]>("list_backups", { path }),
+  restoreSuggestion: (path: string) => invoke<RestoreSuggestion>("restore_suggestion", { path }),
+  restore: (backup: string, folder: string, name: string) =>
+    invoke<OpenTree>("restore_backup", { backup, folder, name }),
+  /** The last backup that failed, once. */
+  takeBackupWarning: () => invoke<AppError | null>("take_backup_warning"),
   rename: (path: string, newName: string) => invoke<string>("rename_tree", { path, newName }),
   duplicate: (path: string, newName: string) => invoke<string>("duplicate_tree", { path, newName }),
   trash: (path: string) => invoke<void>("trash_tree", { path }),

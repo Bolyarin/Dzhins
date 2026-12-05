@@ -106,6 +106,8 @@ export function NewTreeDialog({ onClose, onCreate }: NewTreeDialogProps) {
 interface TreeNameDialogProps {
   title: string;
   submitLabel: string;
+  /** Said above the name, e.g. where the tree goes. */
+  description?: string;
   initialName: string;
   onClose: () => void;
   onSubmit: (name: string) => Promise<void>;
@@ -115,6 +117,7 @@ interface TreeNameDialogProps {
 export function TreeNameDialog({
   title,
   submitLabel,
+  description,
   initialName,
   onClose,
   onSubmit,
@@ -132,6 +135,7 @@ export function TreeNameDialog({
     <Modal opened onClose={onClose} title={title}>
       <form onSubmit={handleSubmit}>
         <Stack>
+          {description && <Text size="sm">{description}</Text>}
           <TextInput
             label={t("treeDialog.name")}
             description={t("treeDialog.nameHint")}

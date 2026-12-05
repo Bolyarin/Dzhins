@@ -3,6 +3,7 @@ import {
   IconCopy,
   IconDots,
   IconFolderOpen,
+  IconHistory,
   IconListDetails,
   IconPencil,
   IconTrash,
@@ -17,6 +18,7 @@ export interface TreeRowActions {
   close: () => void;
   rename: (tree: TreeListItem) => void;
   duplicate: (tree: TreeListItem) => void;
+  backups: (tree: TreeListItem) => void;
   reveal: (tree: TreeListItem) => void;
   forget: (tree: TreeListItem) => void;
   delete: (tree: TreeListItem) => void;
@@ -99,6 +101,12 @@ export function TreeRow({ tree, actions }: { tree: TreeListItem; actions: TreeRo
                 onClick={() => actions.duplicate(tree)}
               >
                 {t("home.duplicate")}
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconHistory size={16} />}
+                onClick={() => actions.backups(tree)}
+              >
+                {t("home.backups")}
               </Menu.Item>
               <Menu.Item
                 leftSection={<IconFolderOpen size={16} />}

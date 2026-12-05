@@ -4,6 +4,7 @@
 //! in them, undo/redo, the list of trees on the start screen and, in later steps, GEDCOM
 //! import/export and backups.
 
+mod backup;
 mod commands;
 mod error;
 mod library;
@@ -12,6 +13,7 @@ mod names;
 mod recent;
 mod tree;
 
+use backup::{BACKUP_SETTINGS_FILE, BackupConfig};
 use commands::AppState;
 use library::Library;
 use recent::{RECENT_FILE_NAME, RecentTrees};
@@ -34,14 +36,17 @@ pub fn run() {
         .setup(|app| {
             // Copies of media opened in other programs by an earlier run.
             tree::media::clean_temp_root();
-            let recent = match app.path().app_data_dir() {
-                Ok(dir) => RecentTrees::load(dir.join(RECENT_FILE_NAME)),
+            let (recent, backups) = match app.path().app_data_dir() {
+                Ok(dir) => (
+                    RecentTrees::load(dir.join(RECENT_FILE_NAME)),
+                    BackupConfig::load(dir.join(BACKUP_SETTINGS_FILE)),
+                ),
                 Err(error) => {
                     eprintln!("No app data folder, the list of trees is not saved: {error}");
-                    RecentTrees::in_memory()
+                    (RecentTrees::in_memory(), BackupConfig::in_memory())
                 }
             };
-            app.manage(AppState::new(Library::new(recent)));
+            app.manage(AppState::new(Library::new(recent, backups)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -56,6 +61,12 @@ pub fn run() {
             commands::trees::trash_tree,
             commands::trees::forget_tree,
             commands::trees::reveal_tree,
+            commands::trees::backup_settings,
+            commands::trees::set_backup_settings,
+            commands::trees::list_backups,
+            commands::trees::restore_suggestion,
+            commands::trees::restore_backup,
+            commands::trees::take_backup_warning,
             commands::people::list_people,
             commands::people::get_person,
             commands::people::create_person,
