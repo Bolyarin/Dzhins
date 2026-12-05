@@ -10,6 +10,7 @@ import type {
   PersonBrief,
   PersonFamily,
 } from "../api/families";
+import type { ImportPreview, ImportReport, TextEncoding } from "../api/gedcom";
 import type { ChangeLabel, HistoryAction, HistoryState } from "../api/history";
 import {
   ownerKey,
@@ -270,6 +271,10 @@ export class FakeBackend {
   backups = new Map<string, BackupInfo[]>();
   /** What the next `take_backup_warning` returns. */
   backupWarning: AppError | null = null;
+  /** What `gedcom_preview` returns (the encoding follows the request). */
+  gedcomPreview: ImportPreview = gedcomPreview();
+  /** What `import_gedcom` reports. */
+  importReport: ImportReport = importReport();
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | string[] | null = null;
@@ -1505,6 +1510,29 @@ export class FakeBackend {
         this.open = toOpenTree(tree);
         return this.open;
       }
+      case "gedcom_preview": {
+        const encoding = (args.encoding as TextEncoding | null) ?? this.gedcomPreview.encoding;
+        return {
+          ...this.gedcomPreview,
+          encoding,
+          decodeErrors: encoding !== this.gedcomPreview.detectedEncoding,
+        };
+      }
+      case "import_gedcom": {
+        const folder = args.folder as string;
+        const name = (args.name as string).trim();
+        if (this.trees.some((tree) => tree.name === name && tree.folder === folder)) {
+          throw { code: "alreadyExists", message: `${name} exists` };
+        }
+        const tree = treeItem(name, {
+          path: `${folder}\\${name}.dzhins`,
+          folder,
+          lastOpened: Date.now(),
+        });
+        this.trees.unshift(tree);
+        this.open = toOpenTree(tree);
+        return { tree: this.open, report: this.importReport };
+      }
       case "take_backup_warning": {
         const warning = this.backupWarning;
         this.backupWarning = null;
@@ -1524,6 +1552,42 @@ export class FakeBackend {
     if (!tree) throw new Error(`FakeBackend: no tree at ${path}`);
     return tree;
   }
+}
+
+/** A preview of a GEDCOM file for tests. */
+export function gedcomPreview(overrides: Partial<ImportPreview> = {}): ImportPreview {
+  return {
+    version: "5.5.1",
+    program: "MyHeritage Family Tree Builder",
+    encoding: "utf8",
+    detectedEncoding: "utf8",
+    decodeErrors: false,
+    people: 120,
+    families: 40,
+    sources: 3,
+    repositories: 1,
+    media: 15,
+    patronymicCandidates: 0,
+    patronymicSuggested: false,
+    patronymicExamples: [],
+    ...overrides,
+  };
+}
+
+/** An import report for tests. */
+export function importReport(overrides: Partial<ImportReport> = {}): ImportReport {
+  return {
+    people: 120,
+    families: 40,
+    places: 25,
+    sources: 3,
+    repositories: 1,
+    media: 15,
+    missingFiles: [],
+    warnings: [],
+    moreWarnings: 0,
+    ...overrides,
+  };
 }
 
 function toOpenTree(tree: TreeListItem): OpenTree {

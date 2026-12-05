@@ -119,6 +119,8 @@ impl History {
         let mut edit = Edit {
             tx: conn.transaction()?,
             rows: Vec::new(),
+            tracked: true,
+            changed: false,
         };
         let value = f(&mut edit)?;
         let rows = edit.commit()?;
@@ -189,6 +191,29 @@ impl History {
 pub struct Edit<'conn> {
     tx: Transaction<'conn>,
     rows: Vec<RowChange>,
+    /// False for a change that is not an undo step (see [`Edit::untracked`]): then
+    /// nothing is recorded, which keeps a big import fast and small in memory.
+    tracked: bool,
+    changed: bool,
+}
+
+impl<'conn> Edit<'conn> {
+    /// A transaction with the same checks and helpers as a normal edit, but outside the
+    /// history: for filling a new tree (the GEDCOM import), which is not an undo step.
+    pub(super) fn untracked(conn: &'conn mut Connection) -> AppResult<Self> {
+        Ok(Self {
+            tx: conn.transaction()?,
+            rows: Vec::new(),
+            tracked: false,
+            changed: false,
+        })
+    }
+
+    /// Commits an untracked edit.
+    pub(super) fn finish(self) -> AppResult<()> {
+        self.tx.commit()?;
+        Ok(())
+    }
 }
 
 impl Edit<'_> {
@@ -199,7 +224,7 @@ impl Edit<'_> {
 
     /// True once anything has been changed in this edit.
     pub fn has_changes(&self) -> bool {
-        !self.rows.is_empty()
+        self.changed
     }
 
     /// Inserts a row and returns its id.
@@ -214,13 +239,16 @@ impl Edit<'_> {
             .prepare_cached(&sql)?
             .execute(params_from_iter(values.iter().map(|(_, value)| value)))?;
         let id = self.tx.last_insert_rowid();
-        let after = read_row(&self.tx, table, id)?;
-        self.rows.push(RowChange {
-            table,
-            id,
-            before: None,
-            after,
-        });
+        self.changed = true;
+        if self.tracked {
+            let after = read_row(&self.tx, table, id)?;
+            self.rows.push(RowChange {
+                table,
+                id,
+                before: None,
+                after,
+            });
+        }
         Ok(id)
     }
 
@@ -251,13 +279,16 @@ impl Edit<'_> {
         self.tx
             .prepare_cached(&sql)?
             .execute(params_from_iter(params))?;
-        let after = read_row(&self.tx, table, id)?;
-        self.rows.push(RowChange {
-            table,
-            id,
-            before: Some(before),
-            after,
-        });
+        self.changed = true;
+        if self.tracked {
+            let after = read_row(&self.tx, table, id)?;
+            self.rows.push(RowChange {
+                table,
+                id,
+                before: Some(before),
+                after,
+            });
+        }
         Ok(())
     }
 
@@ -266,12 +297,15 @@ impl Edit<'_> {
         self.tx
             .prepare_cached(&format!("DELETE FROM {table} WHERE id = ?1"))?
             .execute([id])?;
-        self.rows.push(RowChange {
-            table,
-            id,
-            before: Some(before),
-            after: None,
-        });
+        self.changed = true;
+        if self.tracked {
+            self.rows.push(RowChange {
+                table,
+                id,
+                before: Some(before),
+                after: None,
+            });
+        }
         Ok(())
     }
 

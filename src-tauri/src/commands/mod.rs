@@ -4,6 +4,7 @@
 //! instead of blocking the window.
 
 pub mod families;
+pub mod gedcom;
 pub mod media;
 pub mod people;
 pub mod places;

@@ -123,6 +123,11 @@ impl MediaOwner {
         }
     }
 
+    /// The column of `media_link` that points to the record, and the record's id.
+    pub(super) fn column_and_id(self) -> (&'static str, i64) {
+        (self.column(), self.id())
+    }
+
     const COLUMNS: [&'static str; 5] = [
         "person_id",
         "family_id",
@@ -1326,7 +1331,7 @@ fn link_id(conn: &Connection, media: i64, owner: MediaOwner) -> AppResult<Option
         .optional()?)
 }
 
-fn insert_link(edit: &mut Edit<'_>, media: i64, owner: MediaOwner) -> AppResult<i64> {
+pub(super) fn insert_link(edit: &mut Edit<'_>, media: i64, owner: MediaOwner) -> AppResult<i64> {
     edit.insert(
         "media_link",
         &[

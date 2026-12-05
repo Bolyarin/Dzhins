@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Button,
-  Center,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Text,
-  Title,
-  Tooltip,
-} from "@mantine/core";
+import { Alert, Button, Center, Group, Loader, Paper, Stack, Text, Title } from "@mantine/core";
 import {
   IconAlertCircle,
   IconFileImport,
@@ -20,11 +9,14 @@ import {
 } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { pickTreeFile } from "../../api/dialogs";
+import { pickGedcomFile, pickTreeFile } from "../../api/dialogs";
 import { errorMessage } from "../../api/errors";
+import type { ImportReport } from "../../api/gedcom";
 import { treesApi, type RestoreSuggestion, type TreeListItem } from "../../api/trees";
 import { useOpenTree } from "../trees/treeContext";
 import { BackupsDialog } from "./BackupsDialog";
+import { ImportDialog } from "./ImportDialog";
+import { ImportReportDialog } from "./ImportReportDialog";
 import { DeleteTreeDialog, NewTreeDialog, TreeNameDialog } from "./TreeDialogs";
 import { TreeRow, type TreeRowActions } from "./TreeRow";
 
@@ -32,6 +24,8 @@ type Dialog =
   | { kind: "new" }
   | { kind: "rename" | "duplicate" | "delete" | "backups"; tree: TreeListItem }
   | { kind: "restore"; backup: string; suggestion: RestoreSuggestion }
+  | { kind: "import"; path: string }
+  | { kind: "importReport"; name: string; report: ImportReport }
   | null;
 
 /** "30.11.2026", for the name of a restored tree. */
@@ -98,6 +92,12 @@ export function HomePage() {
       if (path) await restoreFrom(path);
     });
 
+  const importFile = () =>
+    run(async () => {
+      const path = await pickGedcomFile(t("import.fileFilter"));
+      if (path) setDialog({ kind: "import", path });
+    });
+
   const actions: TreeRowActions = {
     open: (tree) => void run(async () => setTree(await treesApi.open(tree.path))),
     close: () =>
@@ -114,7 +114,6 @@ export function HomePage() {
   };
 
   const closeDialog = () => setDialog(null);
-  const soon = t("home.comingSoon");
 
   return (
     <Stack gap="lg" maw={900}>
@@ -138,11 +137,13 @@ export function HomePage() {
           >
             {t("home.restore")}
           </Button>
-          <Tooltip label={soon}>
-            <Button variant="default" leftSection={<IconFileImport size={16} />} disabled>
-              {t("home.import")}
-            </Button>
-          </Tooltip>
+          <Button
+            variant="default"
+            leftSection={<IconFileImport size={16} />}
+            onClick={() => void importFile()}
+          >
+            {t("home.import")}
+          </Button>
         </Group>
       </Group>
 
@@ -238,6 +239,20 @@ export function HomePage() {
             reload();
           }}
         />
+      )}
+      {dialog?.kind === "import" && (
+        <ImportDialog
+          path={dialog.path}
+          onClose={closeDialog}
+          onImported={({ tree, report }) => {
+            setTree(tree);
+            reload();
+            setDialog({ kind: "importReport", name: tree.name, report });
+          }}
+        />
+      )}
+      {dialog?.kind === "importReport" && (
+        <ImportReportDialog name={dialog.name} report={dialog.report} onClose={closeDialog} />
       )}
       {dialog?.kind === "delete" && (
         <DeleteTreeDialog
