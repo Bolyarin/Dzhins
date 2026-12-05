@@ -69,6 +69,8 @@ pub fn run() {
             commands::families::delete_family,
             commands::families::person_family,
             commands::families::add_relative,
+            commands::families::ancestors,
+            commands::families::descendants,
             commands::sources::list_sources,
             commands::sources::get_source,
             commands::sources::create_source,

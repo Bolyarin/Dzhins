@@ -3,6 +3,7 @@
 use super::AppState;
 use super::people::Edited;
 use crate::error::AppResult;
+use crate::tree::charts::{AncestorNode, DescendantNode};
 use crate::tree::families::{Family, FamilyData, NewRelative, PersonFamily};
 use crate::tree::history::HistoryState;
 use tauri::State;
@@ -52,4 +53,24 @@ pub async fn add_relative(
         value: id,
         history: tree.history_state(),
     })
+}
+
+/// The ancestors of a person, `generations` deep (spec 6.11).
+#[tauri::command]
+pub async fn ancestors(
+    state: State<'_, AppState>,
+    person_id: i64,
+    generations: u32,
+) -> AppResult<AncestorNode> {
+    state.library().tree()?.ancestors(person_id, generations)
+}
+
+/// The descendants of a person, `generations` deep (spec 6.11).
+#[tauri::command]
+pub async fn descendants(
+    state: State<'_, AppState>,
+    person_id: i64,
+    generations: u32,
+) -> AppResult<DescendantNode> {
+    state.library().tree()?.descendants(person_id, generations)
 }

@@ -1,7 +1,9 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppError, ErrorCode } from "../api/errors";
 import type {
+  AncestorNode,
   ChildData,
+  DescendantNode,
   FamilyBrief,
   FamilyData,
   NewRelative,
@@ -539,6 +541,49 @@ export class FakeBackend {
     });
   }
 
+  /** Like `TreeFile::ancestors`: biological parents first, father first. */
+  private ancestors(personId: number, left: number): AncestorNode {
+    const families = this.parentFamiliesOf(personId);
+    const biological = families.find((family) => {
+      const own = family.children.find((c) => c.personId === personId);
+      return (
+        (family.partner1 !== null && own?.relation1 === "biological") ||
+        (family.partner2 !== null && own?.relation2 === "biological")
+      );
+    });
+    const family = biological ?? families[0];
+    const parents = [family?.partner1 ?? null, family?.partner2 ?? null]
+      .filter((id): id is number => id !== null)
+      .sort(
+        (a, b) =>
+          Number(this.getPerson(a).sex === "female") - Number(this.getPerson(b).sex === "female"),
+      );
+    return {
+      person: this.brief(personId),
+      parents: left <= 1 ? [] : parents.map((id) => this.ancestors(id, left - 1)),
+      hasMore: left <= 1 && parents.length > 0,
+    };
+  }
+
+  /** Like `TreeFile::descendants`. */
+  private descendants(personId: number, left: number): DescendantNode {
+    const partners: PersonBrief[] = [];
+    const children: number[] = [];
+    for (const couple of this.couplesOf(personId)) {
+      const partner = couple.partner1 === personId ? couple.partner2 : couple.partner1;
+      if (partner !== null) partners.push(this.brief(partner));
+      for (const child of this.byBirth(couple.children, (c) => c.personId)) {
+        if (!children.includes(child.personId)) children.push(child.personId);
+      }
+    }
+    return {
+      person: this.brief(personId),
+      partners,
+      children: left <= 1 ? [] : children.map((id) => this.descendants(id, left - 1)),
+      hasMore: left <= 1 && children.length > 0,
+    };
+  }
+
   private brief(personId: number): PersonBrief {
     const person = this.getPerson(personId);
     const date = (kind: EventData["kind"]) =>
@@ -887,6 +932,10 @@ export class FakeBackend {
     switch (cmd) {
       case "person_family":
         return this.personFamily(args.personId as number);
+      case "ancestors":
+        return this.ancestors(args.personId as number, args.generations as number);
+      case "descendants":
+        return this.descendants(args.personId as number, args.generations as number);
       case "get_family":
         return structuredClone(this.getFamily(id));
       case "update_family": {

@@ -4,96 +4,47 @@ import {
   Center,
   Group,
   Loader,
-  Menu,
-  Modal,
   Paper,
   SegmentedControl,
   Stack,
   Text,
   Title,
 } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import {
-  IconCrosshair,
-  IconHome,
-  IconPencil,
-  IconPlus,
-  IconUser,
-  IconUserPlus,
-} from "@tabler/icons-react";
+import { IconPlus } from "@tabler/icons-react";
 import type { TFunction } from "i18next";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { errorMessage, isAppError } from "../../api/errors";
 import {
   familiesApi,
+  type ChildRelation,
   type FamilyBrief,
   type PersonBrief,
   type PersonFamily,
   type RelativeKind,
 } from "../../api/families";
-import { peopleApi } from "../../api/people";
 import { useFormatDate } from "../dates/dateFormat";
-import { AddRelative } from "../families/AddRelative";
-import type { AddRequest } from "../families/FamilySection";
-import { relationNote, surnameFor } from "../families/relatives";
+import { relationNote } from "../families/relatives";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
 import { PersonPicker } from "../people/PersonPicker";
-import { usePeopleIndex } from "../people/usePeopleIndex";
+import type { PeopleIndex } from "../people/usePeopleIndex";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./FamilyView.module.css";
+import { rememberFocus, useViewFocus } from "./focus";
 import { PersonPanel } from "./PersonPanel";
 import { EmptyBox, PersonBox } from "./PersonBox";
-
-/** The person last put in the centre, per tree, for this session. */
-const FOCUS_KEY = "dzhins.familyFocus:";
-
-function rememberedFocus(path: string): number | null {
-  try {
-    const value = Number(sessionStorage.getItem(FOCUS_KEY + path));
-    return Number.isInteger(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function rememberFocus(path: string, id: number | null): void {
-  try {
-    if (id === null) sessionStorage.removeItem(FOCUS_KEY + path);
-    else sessionStorage.setItem(FOCUS_KEY + path, String(id));
-  } catch {
-    // Without storage the view starts from the main person.
-  }
-}
+import { usePersonActions } from "./usePersonActions";
 
 /** The family view (spec 6.10): parents, the person with a partner, their children. */
 export function FamilyViewPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const navigate = useNavigate();
-  const { tree, ready, revision } = useOpenTree();
-  const people = usePeopleIndex();
-  const path = tree?.path;
-  const [mainPerson, setMainPerson] = useState<{ path: string; id: number | null } | null>(null);
+  const { tree, ready } = useOpenTree();
+  const { ready: known, focus, mainPerson, people } = useViewFocus(id);
   const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    if (!path) return;
-    let cancelled = false;
-    peopleApi
-      .mainPerson()
-      .then((main) => {
-        if (!cancelled) setMainPerson({ path, id: main });
-      })
-      .catch(() => {
-        if (!cancelled) setMainPerson({ path, id: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, revision]);
 
   if (!ready) {
     return (
@@ -102,21 +53,8 @@ export function FamilyViewPage() {
       </Center>
     );
   }
-  if (!tree || !path) return <Navigate to="/" replace />;
-
-  const main = mainPerson?.path === path ? mainPerson.id : undefined;
-  const fromUrl = id !== undefined && Number.isInteger(Number(id)) ? Number(id) : null;
-  const remembered = rememberedFocus(path);
-  const exists = (personId: number | null) =>
-    personId !== null && (!people || people.byId.has(personId));
-  const focus =
-    fromUrl ??
-    (exists(remembered) ? remembered : null) ??
-    (main !== undefined && exists(main) ? main : null) ??
-    people?.options[0]?.person.id ??
-    null;
-
-  if (fromUrl === null && (main === undefined || !people)) {
+  if (!tree) return <Navigate to="/" replace />;
+  if (!known) {
     return (
       <Center h={200}>
         <Loader />
@@ -126,19 +64,7 @@ export function FamilyViewPage() {
 
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="flex-end" wrap="nowrap">
-        <Title order={2}>{t("nav.family")}</Title>
-        {people && people.options.length > 0 && (
-          <div className={classes.goTo}>
-            <PersonPicker
-              label={t("familyView.goTo")}
-              value={null}
-              onChange={(personId) => personId !== null && void navigate(`/family/${personId}`)}
-              people={people}
-            />
-          </div>
-        )}
-      </Group>
+      <ViewHeader title={t("nav.family")} people={people} base="/family" />
 
       {focus === null ? (
         <Paper withBorder p="xl">
@@ -151,13 +77,13 @@ export function FamilyViewPage() {
         </Paper>
       ) : (
         <FamilyChart
-          key={`${path}:${focus}`}
-          path={path}
+          key={`${tree.path}:${focus}`}
+          path={tree.path}
           focus={focus}
-          mainPerson={main ?? null}
+          mainPerson={mainPerson}
           onCentre={(personId) => void navigate(`/family/${personId}`)}
           onMissing={() => {
-            rememberFocus(path, null);
+            rememberFocus(tree.path, null);
             void navigate("/family", { replace: true });
           }}
         />
@@ -173,9 +99,39 @@ export function FamilyViewPage() {
   );
 }
 
-interface AddState {
-  person: PersonBrief;
-  request: AddRequest;
+/** The title of a view with "Go to person" (spec 6.10, 6.11). */
+export function ViewHeader({
+  title,
+  people,
+  base,
+  children,
+}: {
+  title: string;
+  people: PeopleIndex | null;
+  /** Where a chosen person opens: `${base}/${id}`. */
+  base: string;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <Group justify="space-between" align="flex-end" wrap="nowrap">
+      <Title order={2}>{title}</Title>
+      <Group gap="sm" align="flex-end" wrap="nowrap">
+        {children}
+        {people && people.options.length > 0 && (
+          <div className={classes.goTo}>
+            <PersonPicker
+              label={t("familyView.goTo")}
+              value={null}
+              onChange={(personId) => personId !== null && void navigate(`${base}/${personId}`)}
+              people={people}
+            />
+          </div>
+        )}
+      </Group>
+    </Group>
+  );
 }
 
 function FamilyChart({
@@ -192,8 +148,7 @@ function FamilyChart({
   onMissing: () => void;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { revision, changed } = useOpenTree();
+  const { revision } = useOpenTree();
   const nameFormat = useNameFormat();
   const formatDate = useFormatDate();
   const [family, setFamily] = useState<PersonFamily | null>(null);
@@ -201,9 +156,7 @@ function FamilyChart({
   const [parentIndex, setParentIndex] = useState(0);
   const [coupleIndex, setCoupleIndex] = useState(0);
   const [selected, setSelected] = useState(focus);
-  const [menu, setMenu] = useState<{ person: PersonBrief; x: number; y: number } | null>(null);
-  const [adding, setAdding] = useState<AddState | null>(null);
-  const [editing, setEditing] = useState<number | null>(null);
+  const actions = usePersonActions({ mainPerson, centred: focus, onCentre });
 
   useEffect(() => {
     rememberFocus(path, focus);
@@ -256,23 +209,8 @@ function FamilyChart({
       : couple.partner1
     : null;
   const own = parents?.children.find((child) => child.person.id === person.id);
-  const childNote = (family: FamilyBrief, relations: [ChildRelationLike, ChildRelationLike]) =>
-    relationNote(relations, [nameOf(family.partner1), nameOf(family.partner2)], t);
-
-  const add = (target: PersonBrief, kind: RelativeKind, familyId: number | null = null) => {
-    const ownSurname = target.name.surname;
-    const fatherInCouple =
-      target.id === person.id && couple
-        ? [couple.partner1, couple.partner2].find((p) => p?.sex === "male")
-        : undefined;
-    const surname =
-      kind === "father"
-        ? surnameFor(ownSurname, "male")
-        : kind === "child"
-          ? (fatherInCouple?.name.surname ?? ownSurname)
-          : ownSurname;
-    setAdding({ person: target, request: { kind, familyId, surname } });
-  };
+  const childNote = (each: FamilyBrief, relations: [ChildRelation, ChildRelation]) =>
+    relationNote(relations, [nameOf(each.partner1), nameOf(each.partner2)], t);
 
   const box = (brief: PersonBrief, note?: string) => (
     <PersonBox
@@ -283,7 +221,7 @@ function FamilyChart({
       note={note}
       onSelect={(chosen) => setSelected(chosen.id)}
       onOpen={(chosen) => onCentre(chosen.id)}
-      onMenu={(chosen, point) => setMenu({ person: chosen, ...point })}
+      onMenu={actions.openMenu}
     />
   );
 
@@ -291,24 +229,12 @@ function FamilyChart({
     slot: PersonBrief | null,
     other: PersonBrief | null,
     fallback: RelativeKind,
-  ) =>
-    slot ? (
-      box(slot)
-    ) : (
-      <EmptyBox
-        label={t(
-          `relatives.add.${other ? (other.sex === "male" ? "mother" : "father") : fallback}`,
-        )}
-        onClick={() => add(person, other ? (other.sex === "male" ? "mother" : "father") : fallback)}
-      />
+  ) => {
+    if (slot) return box(slot);
+    const kind: RelativeKind = other ? (other.sex === "male" ? "mother" : "father") : fallback;
+    return (
+      <EmptyBox label={t(`relatives.add.${kind}`)} onClick={() => actions.add(person, kind)} />
     );
-
-  const makeMain = async (personId: number) => {
-    try {
-      changed(await peopleApi.setMainPerson(personId));
-    } catch (err) {
-      notifications.show({ color: "red", message: errorMessage(t, err), autoClose: 8000 });
-    }
   };
 
   return (
@@ -370,7 +296,7 @@ function FamilyChart({
           ) : (
             <EmptyBox
               label={t("relatives.add.partner")}
-              onClick={() => add(person, "partner", couple?.id ?? null)}
+              onClick={() => actions.add(person, "partner", couple?.id ?? null)}
             />
           )}
         </div>
@@ -382,7 +308,7 @@ function FamilyChart({
           )}
           <EmptyBox
             label={t("relatives.add.child")}
-            onClick={() => add(person, "child", couple?.id ?? null)}
+            onClick={() => actions.add(person, "child", couple?.id ?? null)}
           />
         </div>
       </Paper>
@@ -392,109 +318,12 @@ function FamilyChart({
         isMain={selected === mainPerson}
         onSelect={setSelected}
         onCentre={onCentre}
-        onEdit={setEditing}
+        onEdit={actions.edit}
       />
-
-      <Menu
-        opened={menu !== null}
-        onChange={(opened) => !opened && setMenu(null)}
-        position="bottom-start"
-        withinPortal
-      >
-        <Menu.Target>
-          <div
-            style={{
-              position: "fixed",
-              left: menu?.x ?? 0,
-              top: menu?.y ?? 0,
-              width: 1,
-              height: 1,
-            }}
-          />
-        </Menu.Target>
-        <Menu.Dropdown aria-label={menu ? (nameOf(menu.person) ?? "") : ""}>
-          {menu && (
-            <>
-              {(["father", "mother", "partner", "child", "sibling"] as const).map((kind) => (
-                <Menu.Item
-                  key={kind}
-                  leftSection={<IconUserPlus size={16} />}
-                  onClick={() =>
-                    add(
-                      menu.person,
-                      kind,
-                      kind === "child" && menu.person.id === person.id
-                        ? (couple?.id ?? null)
-                        : null,
-                    )
-                  }
-                >
-                  {t(`relatives.add.${kind}`)}
-                </Menu.Item>
-              ))}
-              <Menu.Divider />
-              {menu.person.id !== person.id && (
-                <Menu.Item
-                  leftSection={<IconCrosshair size={16} />}
-                  onClick={() => onCentre(menu.person.id)}
-                >
-                  {t("familyView.centre")}
-                </Menu.Item>
-              )}
-              <Menu.Item
-                leftSection={<IconPencil size={16} />}
-                onClick={() => setEditing(menu.person.id)}
-              >
-                {t("familyView.edit")}
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconUser size={16} />}
-                onClick={() => void navigate(`/people/${menu.person.id}`)}
-              >
-                {t("familyView.profile")}
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconHome size={16} />}
-                disabled={menu.person.id === mainPerson}
-                onClick={() => void makeMain(menu.person.id)}
-              >
-                {menu.person.id === mainPerson ? t("familyView.isMain") : t("familyView.makeMain")}
-              </Menu.Item>
-            </>
-          )}
-        </Menu.Dropdown>
-      </Menu>
-
-      <Modal
-        opened={adding !== null}
-        onClose={() => setAdding(null)}
-        size="lg"
-        closeOnClickOutside={false}
-        title={t("familyView.addTitle")}
-      >
-        {adding && (
-          <AddRelative
-            personId={adding.person.id}
-            personName={nameOf(adding.person) ?? ""}
-            personSex={adding.person.sex}
-            request={adding.request}
-            onDone={() => setAdding(null)}
-            onCancel={() => setAdding(null)}
-          />
-        )}
-      </Modal>
-
-      <PersonEditor
-        opened={editing !== null}
-        personId={editing}
-        onClose={() => setEditing(null)}
-        onOpenPerson={setEditing}
-      />
+      {actions.elements}
     </div>
   );
 }
-
-type ChildRelationLike = FamilyBrief["children"][number]["relation1"];
 
 /** "Георги Петров и Мария Петрова". */
 function coupleName(
