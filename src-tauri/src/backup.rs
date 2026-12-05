@@ -491,19 +491,24 @@ mod tests {
 
     #[test]
     fn restore_suggestions() {
-        let suggestion = suggest_restore(Path::new(
-            r"C:\Дървета\Желеви - резервни копия\Желеви 2026-11-30 14-05-33.dzhins",
-        ));
+        // Paths are joined, not written as "C:\…": CI runs on Linux, where "\" is not
+        // a separator and the whole text would be one file name.
+        let root = TempDir::new().unwrap();
+        let trees = root.path().join("Дървета");
+        let suggestion = suggest_restore(
+            &trees
+                .join("Желеви - резервни копия")
+                .join("Желеви 2026-11-30 14-05-33.dzhins"),
+        );
         assert_eq!(suggestion.tree_name, "Желеви");
-        assert!(suggestion.folder.ends_with("Дървета"));
+        assert_eq!(Path::new(&suggestion.folder), trees);
 
-        let loose = suggest_restore(Path::new(
-            r"D:\OneDrive\Петрови 2026-11-30 14-05-33 (2).dzhins",
-        ));
+        let one_drive = root.path().join("OneDrive");
+        let loose = suggest_restore(&one_drive.join("Петрови 2026-11-30 14-05-33 (2).dzhins"));
         assert_eq!(loose.tree_name, "Петрови");
-        assert!(loose.folder.ends_with("OneDrive"));
+        assert_eq!(Path::new(&loose.folder), one_drive);
 
-        let odd = suggest_restore(Path::new(r"D:\копие.dzhins"));
+        let odd = suggest_restore(&root.path().join("копие.dzhins"));
         assert_eq!(odd.tree_name, "копие");
     }
 
