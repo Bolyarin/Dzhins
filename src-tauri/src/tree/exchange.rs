@@ -29,6 +29,8 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TreeData {
+    /// The note for the whole tree (HTML, spec 5.11).
+    pub note: String,
     pub people: Vec<XPerson>,
     pub families: Vec<XFamily>,
     pub sources: Vec<XSource>,
@@ -302,8 +304,11 @@ impl<'conn> Reader<'conn> {
     }
 
     fn read(mut self) -> AppResult<TreeData> {
-        let mut data = TreeData::default();
         let conn = self.conn;
+        let mut data = TreeData {
+            note: super::people::tree_note(conn)?,
+            ..TreeData::default()
+        };
 
         let mut stmt =
             conn.prepare("SELECT id, name, address, note FROM repository ORDER BY id")?;
@@ -802,6 +807,13 @@ impl Writer {
             let id = self.person(edit, person)?;
             self.people.push(id);
         }
+        if !data.note.trim().is_empty() {
+            edit.update(
+                "tree_setting",
+                1,
+                &[("note", text(&data.note, MAX_NOTE_CHARS))],
+            )?;
+        }
         let mut families = 0;
         for family in &data.families {
             if self.family(edit, family)? {
@@ -1280,6 +1292,7 @@ mod tests {
         // A person-only kind in a couple becomes "other".
         let odd = XEvent::new(EventKind::Residence);
         let data = TreeData {
+            note: "<p>Бележка за дървото</p>".into(),
             people: vec![ivan, maria, child],
             families: vec![
                 XFamily {

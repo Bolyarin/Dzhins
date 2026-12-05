@@ -349,6 +349,16 @@ fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64,
     Ok(people)
 }
 
+/// The note for the whole tree (spec 5.11).
+pub(super) fn tree_note(conn: &Connection) -> AppResult<String> {
+    Ok(conn
+        .query_row("SELECT note FROM tree_setting WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?
+        .unwrap_or_default())
+}
+
 /// The person the family view starts from (spec 5.11).
 pub(super) fn main_person(conn: &Connection) -> AppResult<Option<i64>> {
     Ok(conn
@@ -380,6 +390,21 @@ impl TreeFile {
                 return Err(person_missing(id));
             }
             edit.update("tree_setting", 1, &[("main_person_id", person.into())])
+        })
+    }
+
+    /// The note for the whole tree, which is also its description (spec 5.11).
+    pub fn tree_note(&self) -> AppResult<String> {
+        tree_note(&self.conn)
+    }
+
+    pub fn set_tree_note(&mut self, note: &str) -> AppResult<()> {
+        let note = super::sources::cleaned_note(note)?;
+        if note == self.tree_note()? {
+            return Ok(());
+        }
+        self.edit(ChangeLabel::new(Action::EditTreeNote, ""), |edit| {
+            edit.update("tree_setting", 1, &[("note", note.into())])
         })
     }
 

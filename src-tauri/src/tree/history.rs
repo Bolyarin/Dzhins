@@ -63,6 +63,8 @@ pub enum Action {
     EditPhoto,
     /// The person the family view starts from; the subject is their name.
     SetMainPerson,
+    /// The note for the whole tree (spec 5.11); no subject.
+    EditTreeNote,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

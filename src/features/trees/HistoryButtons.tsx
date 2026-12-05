@@ -46,10 +46,12 @@ export function HistoryButtons() {
     }
   };
 
+  // By the place of the key, so they work with a Cyrillic keyboard layout too.
+  const physical = { usePhysicalKeys: true };
   useHotkeys([
-    ["mod+Z", () => void run("undo")],
-    ["mod+Y", () => void run("redo")],
-    ["mod+shift+Z", () => void run("redo")],
+    ["mod+Z", () => void run("undo"), physical],
+    ["mod+Y", () => void run("redo"), physical],
+    ["mod+shift+Z", () => void run("redo"), physical],
   ]);
 
   const undoLabel = history.undo

@@ -55,8 +55,6 @@ pub enum WarningKind {
     Lines,
     /// Characters that could not be decoded.
     Decoding,
-    /// Data in the header of the file (e.g. a note for the whole file).
-    Header,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -290,13 +288,14 @@ impl<'a> Reader<'a> {
                 .collect::<Vec<_>>()
                 .join(" ");
         }
-        for note in head.children_with("NOTE") {
-            let text = self.note_text(note);
-            if !text.trim().is_empty() {
-                self.out
-                    .warn(WarningKind::Header, Some(note.line), text.trim());
-            }
-        }
+        // The note for the whole file is the note for the tree (spec 5.11).
+        let notes: Vec<String> = head
+            .children
+            .iter()
+            .filter(|child| matches!(child.tag.as_str(), "NOTE" | "SNOTE"))
+            .map(|note| self.note_text(note))
+            .collect();
+        self.out.data.note = self.note_html(&notes, &[]);
     }
 
     // -----------------------------------------------------------------------------
@@ -1713,13 +1712,8 @@ mod tests {
             .iter()
             .map(|w| (w.kind, w.text.as_str()))
             .collect();
-        assert_eq!(
-            kinds,
-            vec![
-                (WarningKind::Record, "_PLAC (2)"),
-                (WarningKind::Header, "Бележка за файла")
-            ]
-        );
+        assert_eq!(kinds, vec![(WarningKind::Record, "_PLAC (2)")]);
+        assert_eq!(parsed.data.note, "<p>Бележка за файла</p>");
     }
 
     #[test]

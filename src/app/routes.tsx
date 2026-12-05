@@ -10,6 +10,7 @@ import { ProfilePage } from "../features/people/ProfilePage";
 import { SourcesPage } from "../features/sources/SourcesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { TreeProvider } from "../features/trees/TreeProvider";
+import { TreeSettingsPage } from "../features/trees/TreeSettingsPage";
 
 export const routes: RouteObject[] = [
   {
@@ -22,6 +23,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "tree-settings", element: <TreeSettingsPage /> },
       { path: "people", element: <PeoplePage /> },
       { path: "people/:id", element: <ProfilePage /> },
       { path: "places", element: <PlacesPage /> },

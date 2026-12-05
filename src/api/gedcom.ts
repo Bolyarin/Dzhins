@@ -37,8 +37,7 @@ export interface ImportOptions {
   language: string;
 }
 
-export type ImportWarningKind =
-  "date" | "pointer" | "family" | "record" | "lines" | "decoding" | "header";
+export type ImportWarningKind = "date" | "pointer" | "family" | "record" | "lines" | "decoding";
 
 export interface ImportWarning {
   kind: ImportWarningKind;

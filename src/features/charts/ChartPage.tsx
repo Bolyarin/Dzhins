@@ -19,7 +19,6 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import { errorMessage, isAppError } from "../../api/errors";
 import {
   familiesApi,
-  MAX_GENERATIONS,
   type AncestorNode,
   type DescendantNode,
   type PersonBrief,
@@ -31,7 +30,8 @@ import { PersonPanel } from "../family/PersonPanel";
 import { usePersonActions } from "../family/usePersonActions";
 import { useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
-import { storedValue, useStoredValue } from "../settings/preferences";
+import { useStoredValue } from "../settings/preferences";
+import { GENERATION_CHOICES, generationSettings } from "./generations";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
 import { ChartBox } from "./ChartBox";
@@ -44,34 +44,10 @@ import {
   type ChartKind,
 } from "./layout";
 
-const MIN_GENERATIONS = 2;
 /** Smallest zoom: enough to fit 10 full generations. */
 const MIN_SCALE = 0.01;
 /** Around this zoom only the boxes are drawn, without texts and photos. */
 const DETAIL_SCALE = 0.4;
-const DEFAULT_GENERATIONS = 4;
-
-const parseGenerations = (value: unknown) =>
-  typeof value === "number" &&
-  Number.isInteger(value) &&
-  value >= MIN_GENERATIONS &&
-  value <= MAX_GENERATIONS
-    ? value
-    : undefined;
-
-/** The number of generations, remembered for each chart (spec 6.11). */
-const generationSettings = {
-  ancestors: storedValue(
-    "dzhins.chart.ancestors.generations",
-    DEFAULT_GENERATIONS,
-    parseGenerations,
-  ),
-  descendants: storedValue(
-    "dzhins.chart.descendants.generations",
-    DEFAULT_GENERATIONS,
-    parseGenerations,
-  ),
-};
 
 /** The ancestor or descendant chart of a person (spec 6.11). */
 export function ChartPage({ kind }: { kind: ChartKind }) {
@@ -96,9 +72,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
     <Select
       w={130}
       label={t("charts.generations")}
-      data={Array.from({ length: MAX_GENERATIONS - MIN_GENERATIONS + 1 }, (_, index) =>
-        String(index + MIN_GENERATIONS),
-      )}
+      data={GENERATION_CHOICES}
       value={String(generations)}
       onChange={(value) => value && generationSettings[kind].set(Number(value))}
       allowDeselect={false}

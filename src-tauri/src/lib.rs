@@ -16,13 +16,31 @@ mod tree;
 
 use backup::{BACKUP_SETTINGS_FILE, BackupConfig};
 use commands::AppState;
+use commands::{LaunchFile, tree_argument};
 use library::Library;
 use recent::{RECENT_FILE_NAME, RecentTrees};
-use tauri::Manager;
+use std::sync::Mutex;
+use tauri::{Emitter, Manager};
+
+/// The event that tells the window to open a tree file (a double click on a `.dzhins`
+/// while the app runs).
+const OPEN_TREE_FILE_EVENT: &str = "open-tree-file";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so that a second start only hands over its file and quits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(path) = tree_argument(&args)
+                && let Err(error) = app.emit(OPEN_TREE_FILE_EVENT, path)
+            {
+                eprintln!("Could not pass on the tree file: {error}");
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(
@@ -48,6 +66,8 @@ pub fn run() {
                 }
             };
             app.manage(AppState::new(Library::new(recent, backups)));
+            let args: Vec<String> = std::env::args().collect();
+            app.manage(LaunchFile(Mutex::new(tree_argument(&args))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +91,7 @@ pub fn run() {
             commands::gedcom::gedcom_preview,
             commands::gedcom::import_gedcom,
             commands::gedcom::export_gedcom,
+            commands::trees::take_launch_file,
             commands::people::list_people,
             commands::people::get_person,
             commands::people::create_person,
@@ -79,6 +100,8 @@ pub fn run() {
             commands::people::add_sample_people,
             commands::people::main_person,
             commands::people::set_main_person,
+            commands::people::tree_note,
+            commands::people::set_tree_note,
             commands::families::get_family,
             commands::families::update_family,
             commands::families::delete_family,

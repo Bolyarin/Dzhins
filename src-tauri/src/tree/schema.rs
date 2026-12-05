@@ -44,6 +44,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 7,
         sql: include_str!("migrations/0007_tree_settings.sql"),
     },
+    Migration {
+        version: 8,
+        sql: include_str!("migrations/0008_tree_note.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.

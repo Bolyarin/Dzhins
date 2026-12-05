@@ -29,6 +29,7 @@ export type HistoryAction =
   | "unlinkMedia"
   | "editPhoto"
   | "setMainPerson"
+  | "editTreeNote"
   | "addSamplePeople";
 
 export interface ChangeLabel {

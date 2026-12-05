@@ -1,4 +1,5 @@
 import {
+  IconAdjustments,
   IconArrowDown,
   IconArrowUp,
   IconBook,
@@ -10,7 +11,14 @@ import {
 } from "@tabler/icons-react";
 
 export type TreeNavKey =
-  "family" | "ancestors" | "descendants" | "people" | "places" | "sources" | "media";
+  | "family"
+  | "ancestors"
+  | "descendants"
+  | "people"
+  | "places"
+  | "sources"
+  | "media"
+  | "treeSettings";
 
 export interface TreeNavItem {
   key: TreeNavKey;
@@ -29,4 +37,8 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "places", path: "/places", icon: IconMapPin, step: "1.3" },
   { key: "sources", path: "/sources", icon: IconBook, step: "1.5" },
   { key: "media", path: "/media", icon: IconPhoto, step: "1.6" },
+  { key: "treeSettings", path: "/tree-settings", icon: IconAdjustments, step: "1.12" },
 ];
+
+/** The views of the tree, which Ctrl+1 … Ctrl+7 open in this order (spec 10). */
+export const TREE_VIEW_ITEMS = TREE_NAV_ITEMS.filter((item) => item.key !== "treeSettings");

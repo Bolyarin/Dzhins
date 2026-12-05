@@ -1,6 +1,6 @@
 [package]
 name = "dzhins"
-version = "0.0.1"
+version = "0.1.0"
 description = "Dzhins (Джинс) - family tree desktop app"
 edition = "2024"
 publish = false
@@ -32,6 +32,10 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 encoding_rs = "0.8.44"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 unicode-normalization = "0.1.26"
+
+# A .dzhins opened while the app runs goes to the running window (spec 4.1).
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
 
 [dev-dependencies]
 tempfile = "3"

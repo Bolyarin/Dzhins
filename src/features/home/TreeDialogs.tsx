@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { pickFolder } from "../../api/dialogs";
 import { errorMessage } from "../../api/errors";
-import { treesApi } from "../../api/trees";
+import { defaultTreeFolder } from "../trees/treeFolder";
 
 /** Runs a dialog's async submit and keeps its busy/error state. */
 function useSubmit(onDone: () => void) {
@@ -47,8 +47,7 @@ export function NewTreeDialog({ onClose, onCreate }: NewTreeDialogProps) {
   const { busy, error, submit } = useSubmit(onClose);
 
   useEffect(() => {
-    treesApi
-      .defaultFolder()
+    defaultTreeFolder()
       .then((path) => setFolder((current) => current || path))
       .catch((failure: unknown) => console.warn("No default folder", failure));
   }, []);

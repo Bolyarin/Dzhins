@@ -48,7 +48,7 @@ pub fn write(data: &TreeData, options: &WriteOptions<'_>) -> String {
         bulgarian: options.bulgarian,
         media_paths: options.media_paths,
     };
-    writer.header(options);
+    writer.header(options, &data.note);
     let links = Links::of(data);
     for (index, person) in data.people.iter().enumerate() {
         writer.person(index, person, data, &links);
@@ -200,7 +200,8 @@ impl Writer<'_> {
     // -----------------------------------------------------------------------------
     // Header
 
-    fn header(&mut self, options: &WriteOptions<'_>) {
+    /// The header, with the note for the whole tree (spec 5.11).
+    fn header(&mut self, options: &WriteOptions<'_>, note: &str) {
         let (year, month, day, hour, minute, second) = options.now;
         let month = MONTHS[usize::try_from(month.clamp(1, 12)).unwrap_or(1) - 1];
         if self.version == Version::V7 {
@@ -226,10 +227,14 @@ impl Writer<'_> {
                 self.some(1, "FILE", options.file_name);
                 self.line(1, "CHAR", "UTF-8");
                 self.line(1, "LANG", self.label("Bulgarian", "English"));
+                self.note(1, note);
                 self.record("@U1@", "SUBM");
                 self.line(1, "NAME", self.label("Не е посочено", "Not given"));
             }
-            Version::V7 => self.line(1, "LANG", self.label("bg", "en")),
+            Version::V7 => {
+                self.line(1, "LANG", self.label("bg", "en"));
+                self.note(1, note);
+            }
         }
     }
 
@@ -780,6 +785,13 @@ mod tests {
         assert!(text.contains("0 @U1@ SUBM\r\n"));
         assert!(text.contains("1 DATE 5 DEC 2026\r\n2 TIME 21:30:00\r\n"));
         assert!(text.ends_with("0 TRLR\r\n"));
+        // The note for the tree is in the header, before the submitter record.
+        let noted = TreeData {
+            note: "<p>Родът на Желеви</p>".into(),
+            ..TreeData::default()
+        };
+        let text = write(&noted, &options(Version::V551));
+        assert!(text.contains("1 LANG Bulgarian\r\n1 NOTE Родът на Желеви\r\n0 @U1@ SUBM\r\n"));
         let text = write(&TreeData::default(), &options(Version::V7));
         assert!(text.starts_with("\u{feff}0 HEAD\r\n1 GEDC\r\n2 VERS 7.0\r\n"));
         assert!(!text.contains("SUBM"));
