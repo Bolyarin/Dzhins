@@ -48,6 +48,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 8,
         sql: include_str!("migrations/0008_tree_note.sql"),
     },
+    Migration {
+        version: 9,
+        sql: include_str!("migrations/0009_photo_tags.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -279,6 +283,33 @@ mod tests {
         // There is only ever one row.
         assert!(
             conn.execute("INSERT INTO tree_setting (id) VALUES (2)", [])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_version_8_file_gets_photo_tags_on_person_links_only() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..8]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);
+             INSERT INTO source (id, title) VALUES (1, 'S');
+             INSERT INTO media_file (id, sha256, size, mime) VALUES (1, x'00', 0, 'image/png');
+             INSERT INTO media (id, file_id, kind, file_name, added_at)
+             VALUES (1, 1, 'photo', 'a.png', 0);
+             INSERT INTO media_link (id, media_id, person_id) VALUES (1, 1, 1);
+             INSERT INTO media_link (id, media_id, source_id) VALUES (2, 1, 1);",
+        )
+        .unwrap();
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 8);
+        let tag: Option<String> = conn
+            .query_row("SELECT tag FROM media_link WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(tag, None);
+        conn.execute("UPDATE media_link SET tag = '0,0,10,10' WHERE id = 1", [])
+            .unwrap();
+        assert!(
+            conn.execute("UPDATE media_link SET tag = '0,0,10,10' WHERE id = 2", [])
                 .is_err()
         );
     }

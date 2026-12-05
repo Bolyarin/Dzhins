@@ -15,7 +15,7 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
-import { IconExternalLink, IconLink, IconTrash } from "@tabler/icons-react";
+import { IconExternalLink, IconLink, IconTag, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -27,15 +27,17 @@ import {
   mediaApi,
   mediaUrls,
   ownerKey,
+  type Crop,
   type LinkInfo,
   type Media,
   type MediaData,
   type MediaKind,
+  type PhotoTag,
 } from "../../api/media";
 import { DateInput } from "../dates/DateInput";
 import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
 import { NoteEditor } from "../notes/NoteEditor";
-import { useNameFormat } from "../people/names";
+import { formatName, useNameFormat } from "../people/names";
 import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
 import { PlaceInput } from "../places/PlaceInput";
@@ -45,6 +47,7 @@ import { useOpenTree } from "../trees/treeContext";
 import { linkLabel } from "./linkLabels";
 import { formatSize } from "./mediaIndex";
 import { MediaThumb } from "./MediaThumb";
+import { TaggedPhoto, type ShownTag } from "./TaggedPhoto";
 
 interface MediaEditorProps {
   opened: boolean;
@@ -78,6 +81,7 @@ interface FormState {
   description: string;
   note: string;
   links: LinkInfo[];
+  tags: PhotoTag[];
 }
 
 function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void }) {
@@ -93,6 +97,9 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [adding, setAdding] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
+  const [tagging, setTagging] = useState(false);
+  /** A rectangle drawn on the photo, waiting for its person. */
+  const [draft, setDraft] = useState<Crop | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,6 +117,7 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
           description: loaded.description,
           note: loaded.note,
           links: loaded.linkInfo,
+          tags: loaded.tags,
         });
       })
       .catch((err: unknown) => {
@@ -162,6 +170,7 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
       description: form.description,
       note: form.note,
       links: form.links.map((link) => link.owner),
+      tags: form.tags,
     };
     void run(async () => changed(await mediaApi.update(mediaId, data)));
   };
@@ -198,27 +207,57 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
     media.file.width && media.file.height ? `${media.file.width} × ${media.file.height}` : "",
   ].filter(Boolean);
   const linked = new Set(form.links.map((link) => ownerKey(link.owner)));
+  const personLink = (personId: number) =>
+    form.links.find((link) => "person" in link.owner && link.owner.person === personId);
+  const shownTags: ShownTag[] = form.tags.map((tag) => {
+    const names = personLink(tag.personId)?.names[0];
+    return { ...tag, name: (names && formatName(names, nameFormat)) || t("people.unnamed") };
+  });
+  const tagged = new Set(form.tags.map((tag) => tag.personId));
+
+  /** Marks the person on the drawn rectangle, linking them if they are not yet. */
+  const tagPerson = async (personId: number) => {
+    if (!draft) return;
+    let links = form.links;
+    if (!personLink(personId)) {
+      const target = (await mediaApi.linkTargets(personId)).find((item) => "person" in item.owner);
+      if (target) links = [...links, target];
+    }
+    update({
+      links,
+      tags: [...form.tags.filter((tag) => tag.personId !== personId), { personId, area: draft }],
+    });
+    setDraft(null);
+  };
 
   return (
     <form onSubmit={save}>
       <Stack gap="md">
         <Stack gap={4} align="center">
-          {media.file.viewable ? (
+          {media.file.viewable && tagging ? (
+            <TaggedPhoto
+              src={mediaUrls.view(media.file.key)}
+              alt={name}
+              tags={shownTags}
+              tagging
+              draft={draft}
+              onDraw={setDraft}
+              onRemove={(personId) =>
+                update({ tags: form.tags.filter((tag) => tag.personId !== personId) })
+              }
+              imageStyle={{ maxHeight: 320 }}
+            />
+          ) : media.file.viewable ? (
             <UnstyledButton
               onClick={() => setFullScreen(true)}
               aria-label={t("media.viewFull")}
-              style={{ cursor: "zoom-in" }}
+              style={{ cursor: "zoom-in", maxWidth: "100%" }}
             >
-              <img
+              <TaggedPhoto
                 src={mediaUrls.view(media.file.key)}
                 alt={name}
-                style={{
-                  display: "block",
-                  maxWidth: "100%",
-                  maxHeight: 320,
-                  objectFit: "contain",
-                  borderRadius: "var(--mantine-radius-sm)",
-                }}
+                tags={shownTags}
+                imageStyle={{ maxHeight: 320 }}
               />
             </UnstyledButton>
           ) : (
@@ -230,6 +269,26 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
           <Text size="xs" c="dimmed">
             {facts.join(" · ")}
           </Text>
+          {media.file.viewable && (
+            <Button
+              variant={tagging ? "filled" : "light"}
+              size="xs"
+              mt={4}
+              leftSection={<IconTag size={14} />}
+              onClick={() => {
+                setTagging(!tagging);
+                setDraft(null);
+              }}
+            >
+              {tagging ? t("media.tagDone") : t("media.tagPeople")}
+            </Button>
+          )}
+          {tagging && !draft && (
+            <Text size="sm" c="dimmed">
+              {t("media.tagHint")}
+            </Text>
+          )}
+          {draft && <TagWho onTag={tagPerson} onCancel={() => setDraft(null)} />}
         </Stack>
 
         <Group grow align="flex-start">
@@ -296,12 +355,25 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
                     ) : (
                       <Text size="sm">{label.text}</Text>
                     )}
+                    {"person" in link.owner && tagged.has(link.owner.person) && (
+                      <IconTag
+                        size={14}
+                        color="var(--mantine-color-dimmed)"
+                        aria-label={t("media.tagged")}
+                        role="img"
+                      />
+                    )}
                     <CloseButton
                       size="sm"
                       aria-label={t("media.unlinkFrom", { name: label.text })}
                       onClick={() =>
                         update({
                           links: form.links.filter((other) => ownerKey(other.owner) !== label.key),
+                          // The tag goes with the link.
+                          tags: form.tags.filter(
+                            (tag) =>
+                              !("person" in link.owner && link.owner.person === tag.personId),
+                          ),
                         })
                       }
                     />
@@ -380,16 +452,79 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
         <UnstyledButton
           onClick={() => setFullScreen(false)}
           aria-label={t("media.closeFull")}
-          style={{ width: "100%", height: "100%", cursor: "zoom-out" }}
+          style={{
+            width: "100%",
+            height: "100%",
+            cursor: "zoom-out",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
-          <img
+          <TaggedPhoto
             src={mediaUrls.view(media.file.key)}
             alt={name}
-            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+            tags={shownTags}
+            imageStyle={{ maxHeight: "calc(100vh - 100px)" }}
           />
         </UnstyledButton>
       </Modal>
     </form>
+  );
+}
+
+/** Who is on the rectangle just drawn (spec 6.8). */
+function TagWho({
+  onTag,
+  onCancel,
+}: {
+  onTag: (personId: number) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const people = usePeopleIndex();
+  const [personId, setPersonId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  if (!people) return <Loader size="sm" />;
+  const tag = () => {
+    if (personId === null) return;
+    setBusy(true);
+    onTag(personId).catch((err: unknown) => {
+      setError(err);
+      setBusy(false);
+    });
+  };
+  return (
+    <Stack
+      gap="xs"
+      p="sm"
+      w="100%"
+      style={{
+        border: "1px solid var(--mantine-color-default-border)",
+        borderRadius: "var(--mantine-radius-sm)",
+      }}
+    >
+      <PersonPicker
+        label={t("media.tagWho")}
+        value={personId}
+        onChange={setPersonId}
+        people={people}
+      />
+      {error !== null && (
+        <Alert color="red" role="alert">
+          {errorMessage(t, error)}
+        </Alert>
+      )}
+      <Group justify="flex-end" gap="xs">
+        <Button variant="default" size="xs" onClick={onCancel}>
+          {t("person.cancel")}
+        </Button>
+        <Button size="xs" disabled={personId === null} loading={busy} onClick={tag}>
+          {t("media.tag")}
+        </Button>
+      </Group>
+    </Stack>
   );
 }
 

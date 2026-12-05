@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FakeBackend,
   eventData,
@@ -137,6 +137,59 @@ describe("the media view", () => {
       },
     });
     await waitFor(async () => expect(await cards()).toContain("Акт за раждане"));
+  });
+
+  it("tags people on a photo, linking the ones not linked yet", async () => {
+    const user = userEvent.setup();
+    const { backend, ivan, wedding } = openTree();
+    const [maria] = backend.addPeople(personData("Мария", "Петрова")) as [number];
+    renderApp("/media");
+
+    await user.click(within(await gallery()).getByRole("listitem", { name: "Сватбата" }));
+    const dialog = await screen.findByRole("dialog", { name: "Медия" });
+    await user.click(await within(dialog).findByRole("button", { name: "Отбележи хора" }));
+    expect(within(dialog).getByText("Очертай лице с влачене върху снимката.")).toBeInTheDocument();
+
+    // The photo is 400 × 200 on the screen: drag from (40, 20) to (120, 100).
+    const photo = within(dialog).getByRole("img", { name: "Сватбата" });
+    vi.spyOn(photo, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 200 }),
+    );
+    fireEvent.mouseDown(photo, { clientX: 40, clientY: 20, button: 0 });
+    fireEvent.mouseMove(window, { clientX: 100, clientY: 80 });
+    fireEvent.mouseUp(window, { clientX: 120, clientY: 100 });
+
+    await user.click(await within(dialog).findByRole("textbox", { name: "Кой е това?" }));
+    await user.click(await screen.findByRole("option", { name: /Мария Петрова/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Отбележи" }));
+    // The name under the rectangle, and in the list.
+    await waitFor(() => expect(within(dialog).getAllByText("Мария Петрова")).toHaveLength(2));
+    // Мария is linked now, and marked as tagged in the list.
+    const links = within(dialog).getByRole("list", { name: "Свързано с" });
+    const mariaRow = within(links).getByRole("link", { name: "Мария Петрова" }).parentElement;
+    expect(
+      within(mariaRow as HTMLElement).getByRole("img", { name: "отбелязан на снимката" }),
+    ).toBeInTheDocument();
+
+    // A tag can be taken off without the link.
+    fireEvent.mouseDown(photo, { clientX: 200, clientY: 20, button: 0 });
+    fireEvent.mouseUp(window, { clientX: 280, clientY: 100 });
+    await user.click(await within(dialog).findByRole("textbox", { name: "Кой е това?" }));
+    await user.click(await screen.findByRole("option", { name: /Иван Петров/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Отбележи" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Махни отметката на Иван Петров" }),
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Запази" }));
+    await waitFor(() => expect(backend.callsTo("update_media")).toHaveLength(1));
+    expect(backend.callsTo("update_media")[0]).toMatchObject({
+      id: wedding,
+      media: {
+        links: [{ person: ivan }, { person: maria }],
+        tags: [{ personId: maria, area: { x: 1000, y: 1000, width: 2000, height: 4000 } }],
+      },
+    });
   });
 
   it("deletes a file after asking, and undo brings it back", async () => {

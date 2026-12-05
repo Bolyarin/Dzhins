@@ -563,7 +563,14 @@
       "kb": "{{value, number}} KB",
       "mb": "{{value, number}} MB",
       "gb": "{{value, number}} GB"
-    }
+    },
+    "tagPeople": "Tag people",
+    "tagDone": "Done",
+    "tagHint": "Drag over the photo to frame a face.",
+    "tagWho": "Who is this?",
+    "tag": "Tag",
+    "tagged": "tagged on the photo",
+    "untag": "Remove the tag of {{name}}"
   },
   "photo": {
     "cropTitle": "Profile photo",

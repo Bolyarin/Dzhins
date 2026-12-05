@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MediaSummary } from "../../api/media";
 import i18n from "../../i18n";
-import { centredSquare, cropFromArea } from "./crop";
+import { centredSquare, cropFromArea, squareAround } from "./crop";
 import { DEFAULT_FILTER, buildMediaItems, filterMedia, formatSize, mediaTitle } from "./mediaIndex";
 
 function media(id: number, overrides: Partial<MediaSummary> = {}): MediaSummary {
@@ -20,6 +20,7 @@ function media(id: number, overrides: Partial<MediaSummary> = {}): MediaSummary 
     linkCount: 1,
     width: 800,
     height: 600,
+    tag: null,
     ...overrides,
   };
 }
@@ -92,6 +93,24 @@ describe("crops", () => {
       y: 9000,
       width: 10_000,
       height: 1000,
+    });
+  });
+});
+
+describe("the crop around a tag", () => {
+  it("is a square a little bigger than the tag, kept inside the picture", () => {
+    // A 1000 × 500 picture with a 100 × 100 face in the middle.
+    const square = squareAround({ x: 4500, y: 4000, width: 1000, height: 2000 }, 1000, 500);
+    expect(square).toEqual({ x: 4300, y: 3600, width: 1400, height: 2800 });
+    // A face at the corner: the square moves inside.
+    const corner = squareAround({ x: 0, y: 0, width: 1000, height: 2000 }, 1000, 500);
+    expect(corner).toEqual({ x: 0, y: 0, width: 1400, height: 2800 });
+    // Without the size of the picture: the tag itself.
+    expect(squareAround({ x: 1, y: 2, width: 3, height: 4 }, null, null)).toEqual({
+      x: 1,
+      y: 2,
+      width: 3,
+      height: 4,
     });
   });
 });

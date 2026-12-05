@@ -35,6 +35,7 @@ import { FamilySection } from "../families/FamilySection";
 import { lifespan } from "../families/relatives";
 import { MediaStrip } from "../media/MediaStrip";
 import { PersonAvatar } from "../media/PersonAvatar";
+import { squareAround } from "../media/crop";
 import { PhotoCropper, type CropSubject } from "../media/PhotoCropper";
 import { useOwnerMedia } from "../media/useMediaList";
 import { NoteView } from "../notes/NoteView";
@@ -354,7 +355,13 @@ export function ProfilePage() {
               key: item.key,
               width: item.width,
               height: item.height,
-              crop: person.photo?.mediaId === item.id ? person.photo.crop : undefined,
+              // The current crop, or a square around where the person is marked.
+              crop:
+                person.photo?.mediaId === item.id
+                  ? person.photo.crop
+                  : item.tag
+                    ? squareAround(item.tag, item.width, item.height)
+                    : undefined,
             })
           }
         />

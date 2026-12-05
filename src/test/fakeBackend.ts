@@ -25,6 +25,7 @@ import {
   type MediaOwner,
   type MediaSummary,
   type PhotoChoice,
+  type PhotoTag,
   type StoredFile,
 } from "../api/media";
 import {
@@ -143,6 +144,7 @@ export interface StoredMedia {
   note: string;
   addedAt: number;
   links: MediaOwner[];
+  tags: PhotoTag[];
 }
 
 /** A media item for tests (`addMedia`). */
@@ -159,6 +161,7 @@ export function mediaData(fileName: string, overrides: Partial<StoredMedia> = {}
     note: "",
     addedAt: Date.UTC(2026, 10, 30, 12, 0),
     links: [],
+    tags: [],
     ...overrides,
   };
 }
@@ -1385,6 +1388,7 @@ export class FakeBackend {
   private mediaSummary(media: StoredMedia): MediaSummary {
     const start = media.date?.start;
     return {
+      tag: null,
       id: media.id,
       kind: media.kind,
       title: media.title,
@@ -1487,6 +1491,9 @@ export class FakeBackend {
           description: media.description,
           note: media.note,
           links,
+          tags: media.tags.filter((tag) =>
+            links.some((link) => "person" in link && link.person === tag.personId),
+          ),
           fileName: media.fileName,
           addedAt: media.addedAt,
           file: {
@@ -1506,7 +1513,13 @@ export class FakeBackend {
         return (args.owners as MediaOwner[]).map((wanted) =>
           [...this.media.values()]
             .filter((media) => this.liveLinks(media).some((link) => sameOwner(link, wanted)))
-            .map((media) => this.mediaSummary(media))
+            .map((media) => ({
+              ...this.mediaSummary(media),
+              tag:
+                "person" in wanted
+                  ? (media.tags.find((tag) => tag.personId === wanted.person)?.area ?? null)
+                  : null,
+            }))
             .sort(
               (a, b) =>
                 (a.dateSort === null ? 1 : 0) - (b.dateSort === null ? 1 : 0) ||
@@ -1557,16 +1570,27 @@ export class FakeBackend {
             (link) => !data.links.some((other) => sameOwner(link, other)),
           );
           for (const link of removed) if ("person" in link) this.clearPhotos(id, link.person);
+          // One tag per person (the last), and a tagged person is linked.
+          const tags = data.tags.filter(
+            (tag, index) => !data.tags.slice(index + 1).some((o) => o.personId === tag.personId),
+          );
+          const links = [...data.links];
+          for (const tag of tags) {
+            if (!links.some((link) => "person" in link && link.person === tag.personId)) {
+              links.push({ person: tag.personId });
+            }
+          }
           this.media.set(id, {
             ...media,
+            tags: structuredClone(tags),
             kind: data.kind,
             title: data.title.trim(),
             date: data.date,
             placeId,
             description: data.description.trim(),
             note: data.note,
-            links: data.links.filter(
-              (link, index) => data.links.findIndex((other) => sameOwner(link, other)) === index,
+            links: links.filter(
+              (link, index) => links.findIndex((other) => sameOwner(link, other)) === index,
             ),
           });
         });
@@ -1589,7 +1613,10 @@ export class FakeBackend {
         const media = this.getMedia(id);
         return this.edit("unlinkMedia", this.ownerSubject(owner), () => {
           media.links = media.links.filter((link) => ownerKey(link) !== ownerKey(owner));
-          if ("person" in owner) this.clearPhotos(id, owner.person);
+          if ("person" in owner) {
+            this.clearPhotos(id, owner.person);
+            media.tags = media.tags.filter((tag) => tag.personId !== owner.person);
+          }
         });
       }
       case "set_profile_photo": {
