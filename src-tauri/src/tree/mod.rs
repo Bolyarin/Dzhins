@@ -42,6 +42,7 @@ macro_rules! text_enum {
 pub mod charts;
 pub mod dates;
 pub mod events;
+pub mod exchange;
 pub mod families;
 pub mod history;
 pub mod media;

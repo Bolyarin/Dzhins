@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   "relationshipLoop",
   "alreadyRelated",
   "invalidInput",
+  "notGedcom",
   "io",
   "database",
 ] as const;

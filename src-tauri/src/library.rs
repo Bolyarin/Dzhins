@@ -112,6 +112,11 @@ impl Library {
         self.switch_to(tree)
     }
 
+    /// Opens a tree that was just made (by the GEDCOM import) instead of the current one.
+    pub fn adopt(&mut self, tree: TreeFile) -> AppResult<OpenTreeInfo> {
+        self.switch_to(tree)
+    }
+
     /// Closes the open tree. If it changed in this session it gets a backup first
     /// (spec 4.3); a failed backup does not stop the close, the UI is warned instead.
     pub fn close(&mut self) -> AppResult<()> {

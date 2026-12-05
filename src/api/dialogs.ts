@@ -10,6 +10,16 @@ export async function pickTreeFile(filterName: string): Promise<string | null> {
   return path ?? null;
 }
 
+/** Asks for a GEDCOM file to import (`.ged`, `.gdz` or `.zip`). Returns its path, or null. */
+export async function pickGedcomFile(filterName: string): Promise<string | null> {
+  const path = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: filterName, extensions: ["ged", "gdz", "zip"] }],
+  });
+  return path ?? null;
+}
+
 /** Asks for any number of files. Returns their paths (none if cancelled). */
 export async function pickFiles(): Promise<string[]> {
   const paths = await open({ multiple: true, directory: false });

@@ -38,6 +38,8 @@ pub enum ErrorCode {
     AlreadyRelated,
     /// The UI sent data that cannot be saved (e.g. a name part that is too long).
     InvalidInput,
+    /// The file to import is not GEDCOM (nor a GEDZIP or ZIP with a `.ged` in it).
+    NotGedcom,
     /// Any other file system error.
     Io,
     /// Any other database error.

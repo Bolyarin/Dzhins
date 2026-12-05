@@ -1,12 +1,13 @@
 //! Dzhins (Джинс) — family tree desktop app.
 //!
 //! The Rust side owns the tree files (SQLite) with the people, events, places and media
-//! in them, undo/redo, the list of trees on the start screen and, in later steps, GEDCOM
-//! import/export and backups.
+//! in them, undo/redo, the list of trees on the start screen, backups and GEDCOM import
+//! and export.
 
 mod backup;
 mod commands;
 mod error;
+mod gedcom;
 mod library;
 mod media_protocol;
 mod names;
@@ -67,6 +68,8 @@ pub fn run() {
             commands::trees::restore_suggestion,
             commands::trees::restore_backup,
             commands::trees::take_backup_warning,
+            commands::gedcom::gedcom_preview,
+            commands::gedcom::import_gedcom,
             commands::people::list_people,
             commands::people::get_person,
             commands::people::create_person,
