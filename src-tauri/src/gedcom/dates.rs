@@ -185,7 +185,6 @@ fn numeric(value: &str) -> Option<DateValue> {
 }
 
 /// Which GEDCOM a date is written for.
-#[allow(dead_code)] // The export comes in step 1.11.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     V551,
@@ -194,7 +193,6 @@ pub enum Dialect {
 
 /// Writes a date. A free-text date comes back as `None` with its text as the phrase:
 /// 5.5.1 writes it as "(text)", 7.0 as an empty `DATE` with a `PHRASE`.
-#[allow(dead_code)] // The export comes in step 1.11.
 pub fn format(date: &DateValue, dialect: Dialect) -> (String, Option<String>) {
     let calendar = date.calendar;
     let one = |part: &Option<DatePart>| part.map(|part| format_part(part, calendar, dialect));
@@ -225,7 +223,6 @@ pub fn format(date: &DateValue, dialect: Dialect) -> (String, Option<String>) {
     (value.unwrap_or_default(), None)
 }
 
-#[allow(dead_code)] // The export comes in step 1.11.
 fn format_part(part: DatePart, calendar: Calendar, dialect: Dialect) -> String {
     let mut words = Vec::new();
     if calendar == Calendar::Julian {

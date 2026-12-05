@@ -1,4 +1,4 @@
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 
 /** Asks for a `.dzhins` file. Returns its path, or null if cancelled. */
 export async function pickTreeFile(filterName: string): Promise<string | null> {
@@ -29,5 +29,18 @@ export async function pickFiles(): Promise<string[]> {
 /** Asks for a folder. Returns its path, or null if cancelled. */
 export async function pickFolder(defaultPath?: string): Promise<string | null> {
   const path = await open({ multiple: false, directory: true, defaultPath });
+  return path ?? null;
+}
+
+/** Asks where to save a file of one type. Returns its path, or null if cancelled. */
+export async function pickSaveFile(
+  defaultPath: string,
+  filterName: string,
+  extension: string,
+): Promise<string | null> {
+  const path = await save({
+    defaultPath,
+    filters: [{ name: filterName, extensions: [extension] }],
+  });
   return path ?? null;
 }

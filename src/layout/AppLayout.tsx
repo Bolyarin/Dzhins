@@ -12,6 +12,7 @@ import {
   useMantineColorScheme,
 } from "@mantine/core";
 import {
+  IconFileExport,
   IconHome,
   IconLanguage,
   IconMoon,
@@ -23,11 +24,13 @@ import {
 } from "@tabler/icons-react";
 import { Notifications } from "@mantine/notifications";
 import { spotlight } from "@mantine/spotlight";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { treesApi } from "../api/trees";
 import { WindowTitleSync } from "../app/WindowTitleSync";
 import { QuickSearch } from "../features/search/QuickSearch";
+import { ExportDialog } from "../features/trees/ExportDialog";
 import { HistoryButtons } from "../features/trees/HistoryButtons";
 import { useOpenTree } from "../features/trees/treeContext";
 import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
@@ -94,7 +97,10 @@ export function AppLayout() {
               <Text size="sm" fw={600} truncate title={tree.name}>
                 {tree.name}
               </Text>
-              <CloseTreeButton />
+              <Group gap={2} wrap="nowrap">
+                <ExportButton />
+                <CloseTreeButton />
+              </Group>
             </Group>
           ) : (
             <Text size="xs" fw={600} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
@@ -132,6 +138,30 @@ export function AppLayout() {
         <Outlet />
       </AppShell.Main>
     </AppShell>
+  );
+}
+
+function ExportButton() {
+  const { t } = useTranslation();
+  const { tree } = useOpenTree();
+  const [open, setOpen] = useState(false);
+  if (!tree) return null;
+
+  return (
+    <>
+      <Tooltip label={t("export.title")}>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="sm"
+          aria-label={t("export.title")}
+          onClick={() => setOpen(true)}
+        >
+          <IconFileExport size={14} />
+        </ActionIcon>
+      </Tooltip>
+      {open && <ExportDialog tree={tree} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

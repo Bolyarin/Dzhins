@@ -5,9 +5,14 @@
 //! [`TreeFile::write_data`] fills a new, empty tree from it (the import is not an undo
 //! step, spec 8.1.1). Texts that are too long for the app are shortened instead of
 //! failing, so that a big file never stops at one odd value.
+//!
+//! [`TreeFile::read_data`] reads a whole tree into it for the export (spec 8.2). What the
+//! model has no place for (place records, unused places) stays behind.
 
 use super::TreeFile;
-use super::dates::{DateKind, DateValue, MAX_DATE_TEXT_CHARS, date_values};
+use super::dates::{
+    DateKind, DateValue, MAX_DATE_TEXT_CHARS, date_from_column, date_values, lifespan_cutoff, today,
+};
 use super::events::{EventKind, MAX_DESCRIPTION_CHARS};
 use super::families::{ChildRelation, FamilyKind};
 use super::history::Edit;
@@ -15,7 +20,7 @@ use super::media::{CROP_SCALE, Crop, MAX_FILE_NAME_CHARS, MediaKind, MediaOwner,
 use super::people::{
     LivingStatus, MAIN_KIND, MAX_FIELD_CHARS, NameFields, OtherNameKind, Sex, now,
 };
-use super::places::{MAX_PATH_PARTS, resolve_place};
+use super::places::{MAX_PATH_PARTS, PlaceKind, resolve_place};
 use super::sources::{MAX_DETAIL_CHARS, MAX_NOTE_CHARS, MAX_RELIABILITY};
 use crate::error::AppResult;
 use rusqlite::OptionalExtension;
@@ -45,6 +50,32 @@ pub struct XPerson {
     /// Indices into [`TreeData::media`].
     pub media: Vec<usize>,
     pub photo: Option<XPhoto>,
+}
+
+impl XPerson {
+    /// Whether the person counts as deceased (spec 5.1), the same way the people list
+    /// shows it: set by hand, or a death or burial, or a birth or baptism before
+    /// `cutoff` (a day number, see [`lifespan_cutoff`]).
+    pub fn is_deceased(&self, cutoff: i64) -> bool {
+        match self.living {
+            LivingStatus::Living => false,
+            LivingStatus::Deceased => true,
+            LivingStatus::Auto => self.events.iter().any(|event| match event.kind {
+                EventKind::Death | EventKind::Burial => true,
+                EventKind::Birth | EventKind::Baptism => event
+                    .date
+                    .as_ref()
+                    .and_then(DateValue::sort_day)
+                    .is_some_and(|day| day < cutoff),
+                _ => false,
+            }),
+        }
+    }
+}
+
+/// The day before which a birth makes a person count as deceased, as of today.
+pub fn deceased_cutoff() -> i64 {
+    lifespan_cutoff(today())
 }
 
 impl Default for XPerson {
@@ -107,7 +138,9 @@ impl XEvent {
 }
 
 /// A place as a comma-separated path, smallest place first ("Баня, Пловдив, България"),
-/// with the coordinates of the smallest place.
+/// with the coordinates of the smallest place. A path read from a tree has the type
+/// abbreviations ("с. Баня, обл. Пловдив, България"), which the import understands
+/// again (spec 8.2.2).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct XPlace {
     pub path: String,
@@ -221,6 +254,483 @@ impl TreeFile {
         edit.finish()?;
         Ok(counts)
     }
+
+    /// Reads the whole tree, in a stable order: records by id, the events of a record
+    /// by date (then by id), the children of a couple as they were added.
+    pub fn read_data(&self) -> AppResult<TreeData> {
+        Reader::new(&self.conn)?.read()
+    }
+}
+
+/// Indices of the records in [`TreeData`] by database id.
+#[derive(Default)]
+struct Indices {
+    people: HashMap<i64, usize>,
+    families: HashMap<i64, usize>,
+    sources: HashMap<i64, usize>,
+    repositories: HashMap<i64, usize>,
+    media: HashMap<i64, usize>,
+}
+
+/// What belongs to which record, by database id.
+#[derive(Default)]
+struct Owned {
+    /// By (owner column, owner id).
+    citations: HashMap<(&'static str, i64), Vec<XCitation>>,
+    media: HashMap<(&'static str, i64), Vec<usize>>,
+    /// Events by ("person_id" | "family_id", owner id).
+    events: HashMap<(&'static str, i64), Vec<XEvent>>,
+}
+
+struct Reader<'conn> {
+    conn: &'conn rusqlite::Connection,
+    places: HashMap<i64, XPlace>,
+    indices: Indices,
+}
+
+impl<'conn> Reader<'conn> {
+    fn new(conn: &'conn rusqlite::Connection) -> AppResult<Self> {
+        Ok(Self {
+            conn,
+            places: read_places(conn)?,
+            indices: Indices::default(),
+        })
+    }
+
+    fn place(&self, id: Option<i64>) -> Option<XPlace> {
+        id.and_then(|id| self.places.get(&id).cloned())
+    }
+
+    fn read(mut self) -> AppResult<TreeData> {
+        let mut data = TreeData::default();
+        let conn = self.conn;
+
+        let mut stmt =
+            conn.prepare("SELECT id, name, address, note FROM repository ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                XRepository {
+                    name: row.get(1)?,
+                    address: row.get(2)?,
+                    note: row.get(3)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, repository) = row?;
+            self.indices
+                .repositories
+                .insert(id, data.repositories.len());
+            data.repositories.push(repository);
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT id, title, author, publication, repository_id, note FROM source ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(4)?,
+                XSource {
+                    title: row.get(1)?,
+                    author: row.get(2)?,
+                    publication: row.get(3)?,
+                    repository: None,
+                    note: row.get(5)?,
+                    media: Vec::new(),
+                },
+            ))
+        })?;
+        let mut source_ids = Vec::new();
+        for row in rows {
+            let (id, repository, mut source) = row?;
+            source.repository = repository.and_then(|r| self.indices.repositories.get(&r).copied());
+            self.indices.sources.insert(id, data.sources.len());
+            source_ids.push(id);
+            data.sources.push(source);
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT id, file_id, kind, file_name, title, date, place_id, description, note
+             FROM media ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, String>(8)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, file_id, kind, file_name, title, date, place, description, note) = row?;
+            self.indices.media.insert(id, data.media.len());
+            data.media.push(XMedia {
+                file_id,
+                kind: MediaKind::parse(&kind)?,
+                file_name,
+                title,
+                date: date_from_column(date)?,
+                place: self.place(place),
+                description,
+                note,
+            });
+        }
+
+        let mut stmt = conn.prepare("SELECT id FROM person ORDER BY id")?;
+        let ids: Vec<i64> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        for (index, id) in ids.iter().enumerate() {
+            self.indices.people.insert(*id, index);
+        }
+        let mut stmt = conn.prepare("SELECT id FROM family ORDER BY id")?;
+        let ids: Vec<i64> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        for (index, id) in ids.iter().enumerate() {
+            self.indices.families.insert(*id, index);
+        }
+
+        let mut owned = self.owned()?;
+        for (source, id) in data.sources.iter_mut().zip(source_ids) {
+            source.media = owned.media.remove(&("source_id", id)).unwrap_or_default();
+        }
+        data.people = self.people(&mut owned)?;
+        data.families = self.families(&mut owned)?;
+        Ok(data)
+    }
+
+    /// Citations, media links and events, by owner.
+    fn owned(&self) -> AppResult<Owned> {
+        let conn = self.conn;
+        let mut owned = Owned::default();
+
+        let mut stmt = conn.prepare(
+            "SELECT source_id, person_id, name_id, event_id, family_id, page, date, reliability,
+                    note
+             FROM citation ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                [
+                    ("person_id", row.get::<_, Option<i64>>(1)?),
+                    ("name_id", row.get::<_, Option<i64>>(2)?),
+                    ("event_id", row.get::<_, Option<i64>>(3)?),
+                    ("family_id", row.get::<_, Option<i64>>(4)?),
+                ],
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<i64>>(7)?,
+                row.get::<_, String>(8)?,
+            ))
+        })?;
+        for row in rows {
+            let (source, owners, page, date, reliability, note) = row?;
+            let (Some(&source), Some(owner)) = (
+                self.indices.sources.get(&source),
+                owners
+                    .iter()
+                    .find_map(|(column, id)| id.map(|id| (*column, id))),
+            ) else {
+                continue;
+            };
+            owned.citations.entry(owner).or_default().push(XCitation {
+                source,
+                page,
+                date: date_from_column(date)?,
+                reliability: reliability.and_then(|value| u8::try_from(value).ok()),
+                note,
+            });
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT media_id, person_id, family_id, event_id, source_id FROM media_link ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                [
+                    ("person_id", row.get::<_, Option<i64>>(1)?),
+                    ("family_id", row.get::<_, Option<i64>>(2)?),
+                    ("event_id", row.get::<_, Option<i64>>(3)?),
+                    ("source_id", row.get::<_, Option<i64>>(4)?),
+                ],
+            ))
+        })?;
+        for row in rows {
+            let (media, owners) = row?;
+            // Links to places stay behind (spec 8.2.2).
+            if let (Some(&media), Some(owner)) = (
+                self.indices.media.get(&media),
+                owners
+                    .iter()
+                    .find_map(|(column, id)| id.map(|id| (*column, id))),
+            ) {
+                owned.media.entry(owner).or_default().push(media);
+            }
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT id, person_id, family_id, kind, custom_kind, date, place_id, description, note
+             FROM event ORDER BY date_sort IS NULL, date_sort, id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, String>(8)?,
+            ))
+        })?;
+        let mut events = Vec::new();
+        for row in rows {
+            events.push(row?);
+        }
+        for (id, person, family, kind, custom_kind, date, place, description, note) in events {
+            let owner = match (person, family) {
+                (Some(person), _) => ("person_id", person),
+                (None, Some(family)) => ("family_id", family),
+                (None, None) => continue,
+            };
+            let event = XEvent {
+                kind: EventKind::parse(&kind)?,
+                custom_kind,
+                date: date_from_column(date)?,
+                place: self.place(place),
+                description,
+                note,
+                citations: owned
+                    .citations
+                    .remove(&("event_id", id))
+                    .unwrap_or_default(),
+                media: owned.media.remove(&("event_id", id)).unwrap_or_default(),
+            };
+            owned.events.entry(owner).or_default().push(event);
+        }
+        Ok(owned)
+    }
+
+    fn people(&self, owned: &mut Owned) -> AppResult<Vec<XPerson>> {
+        let conn = self.conn;
+        // (name id, kind, parts, date) by person.
+        type Name = (i64, String, NameFields, Option<DateValue>);
+        let mut names: HashMap<i64, Vec<Name>> = HashMap::new();
+        let mut stmt = conn.prepare(
+            "SELECT id, person_id, kind, prefix, given, patronymic, surname, birth_surname,
+                    nickname, suffix, date
+             FROM person_name ORDER BY person_id, id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                NameFields {
+                    prefix: row.get(3)?,
+                    given: row.get(4)?,
+                    patronymic: row.get(5)?,
+                    surname: row.get(6)?,
+                    birth_surname: row.get(7)?,
+                    nickname: row.get(8)?,
+                    suffix: row.get(9)?,
+                },
+                row.get::<_, Option<String>>(10)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, person, kind, fields, date) = row?;
+            names
+                .entry(person)
+                .or_default()
+                .push((id, kind, fields, date_from_column(date)?));
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT id, sex, living, note, photo_id, photo_crop FROM person ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<i64>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        let mut people = Vec::new();
+        for row in rows {
+            let (id, sex, living, note, photo, crop) = row?;
+            let mut person = XPerson {
+                sex: Sex::parse(&sex)?,
+                living: LivingStatus::parse(&living)?,
+                note,
+                ..XPerson::default()
+            };
+            for (name_id, kind, fields, date) in names.remove(&id).unwrap_or_default() {
+                let citations = owned
+                    .citations
+                    .remove(&("name_id", name_id))
+                    .unwrap_or_default();
+                if kind == MAIN_KIND {
+                    person.name = fields;
+                    person.name_citations = citations;
+                } else {
+                    person.other_names.push(XName {
+                        kind: OtherNameKind::parse(&kind)?,
+                        name: fields,
+                        date,
+                        citations,
+                    });
+                }
+            }
+            person.events = owned.events.remove(&("person_id", id)).unwrap_or_default();
+            person.citations = owned
+                .citations
+                .remove(&("person_id", id))
+                .unwrap_or_default();
+            person.media = owned.media.remove(&("person_id", id)).unwrap_or_default();
+            person.photo = photo
+                .and_then(|photo| self.indices.media.get(&photo).copied())
+                .map(|media| XPhoto {
+                    media,
+                    crop: crop.as_deref().and_then(|crop| Crop::parse(crop).ok()),
+                });
+            people.push(person);
+        }
+        Ok(people)
+    }
+
+    fn families(&self, owned: &mut Owned) -> AppResult<Vec<XFamily>> {
+        let conn = self.conn;
+        let mut children: HashMap<i64, Vec<XChild>> = HashMap::new();
+        let mut stmt = conn.prepare(
+            "SELECT family_id, person_id, relation1, relation2 FROM family_child
+             ORDER BY family_id, id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (family, person, relation1, relation2) = row?;
+            if let Some(&person) = self.indices.people.get(&person) {
+                children.entry(family).or_default().push(XChild {
+                    person,
+                    relation1: ChildRelation::parse(&relation1)?,
+                    relation2: ChildRelation::parse(&relation2)?,
+                });
+            }
+        }
+
+        let mut stmt = conn
+            .prepare("SELECT id, kind, partner1_id, partner2_id, note FROM family ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?;
+        let mut families = Vec::new();
+        for row in rows {
+            let (id, kind, partner1, partner2, note) = row?;
+            let partner = |id: Option<i64>| id.and_then(|id| self.indices.people.get(&id).copied());
+            families.push(XFamily {
+                kind: FamilyKind::parse(&kind)?,
+                partner1: partner(partner1),
+                partner2: partner(partner2),
+                children: children.remove(&id).unwrap_or_default(),
+                events: owned.events.remove(&("family_id", id)).unwrap_or_default(),
+                note,
+                citations: owned
+                    .citations
+                    .remove(&("family_id", id))
+                    .unwrap_or_default(),
+                media: owned.media.remove(&("family_id", id)).unwrap_or_default(),
+            });
+        }
+        Ok(families)
+    }
+}
+
+/// Every place as a path with the type abbreviations and its own coordinates.
+fn read_places(conn: &rusqlite::Connection) -> AppResult<HashMap<i64, XPlace>> {
+    type Row = (Option<i64>, PlaceKind, String, Option<f64>, Option<f64>);
+    let mut stmt =
+        conn.prepare("SELECT id, parent_id, kind, name, latitude, longitude FROM place")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, Option<i64>>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<f64>>(4)?,
+            row.get::<_, Option<f64>>(5)?,
+        ))
+    })?;
+    let mut places: HashMap<i64, Row> = HashMap::new();
+    for row in rows {
+        let (id, parent, kind, name, latitude, longitude) = row?;
+        places.insert(
+            id,
+            (parent, PlaceKind::parse(&kind)?, name, latitude, longitude),
+        );
+    }
+    let mut out = HashMap::with_capacity(places.len());
+    for (&id, (_, _, _, latitude, longitude)) in &places {
+        let mut parts = Vec::new();
+        let mut current = Some(id);
+        while let Some(place) = current
+            && parts.len() < MAX_PATH_PARTS
+            && let Some((parent, kind, name, _, _)) = places.get(&place)
+        {
+            parts.push(with_abbreviation(*kind, name));
+            current = *parent;
+        }
+        out.insert(
+            id,
+            XPlace {
+                path: parts.join(", "),
+                latitude: *latitude,
+                longitude: *longitude,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// "Баня" of type village → "с. Баня", which the import reads back as a village.
+fn with_abbreviation(kind: PlaceKind, name: &str) -> String {
+    let abbreviation = match kind {
+        PlaceKind::Hamlet => "мах.",
+        PlaceKind::Village => "с.",
+        PlaceKind::Town => "гр.",
+        PlaceKind::Municipality => "общ.",
+        PlaceKind::District => "окол.",
+        PlaceKind::Province => "обл.",
+        PlaceKind::Country | PlaceKind::Other => return name.to_string(),
+    };
+    format!("{abbreviation} {name}")
 }
 
 struct Writer {

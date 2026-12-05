@@ -116,6 +116,58 @@
       "header": "a note for the whole file: “{{text}}”."
     }
   },
+  "export": {
+    "title": "Export (GEDCOM)",
+    "format": "Format",
+    "formats": {
+      "gedcom551": {
+        "label": "GEDCOM 5.5.1 (.ged)",
+        "hint": "The most compatible: MyHeritage, FamilySearch, Ancestry, Gramps… Without the files, only references to them."
+      },
+      "gedcom551Zip": {
+        "label": "GEDCOM 5.5.1 + media (.zip)",
+        "hint": "The .ged and a media/ folder with the photos and documents, for programs such as Gramps and RootsMagic."
+      },
+      "gedcom7": {
+        "label": "GEDCOM 7.0 (.ged)",
+        "hint": "The new standard, without the files."
+      },
+      "gedzip": {
+        "label": "GEDZIP (.gdz)",
+        "hint": "GEDCOM 7.0 with all photos and documents in one file, by the official standard."
+      }
+    },
+    "living": "Living people",
+    "livingOptions": {
+      "all": "Everything",
+      "namesOnly": "Names only",
+      "hidden": "Hidden as “Living”"
+    },
+    "livingHint": "Living is everyone who does not count as deceased: no death or burial, and not born more than 110 years ago.",
+    "include": "Include",
+    "notes": "Notes",
+    "sourcesOption": "Sources and citations",
+    "mediaOption": "Media",
+    "losses": "GEDCOM has no place records, so the place types “country” and “other”, old names, notes and photos of places are not exported. Notes are exported as plain text.",
+    "submit": "Export…",
+    "cancel": "Cancel",
+    "done": "Saved to {{path}}",
+    "contents": "Exported",
+    "people": "people",
+    "families": "families",
+    "sources": "sources",
+    "repositories": "repositories",
+    "media": "files in the tree",
+    "files": "files in the package",
+    "livingLimited": {
+      "namesOnly_one": "{{count, number}} living person was exported with the names only.",
+      "namesOnly_other": "{{count, number}} living people were exported with the names only.",
+      "hidden_one": "{{count, number}} living person is hidden as “Living”.",
+      "hidden_other": "{{count, number}} living people are hidden as “Living”."
+    },
+    "reveal": "Show in folder",
+    "close": "Close"
+  },
   "tree": {
     "close": "Close tree"
   },
