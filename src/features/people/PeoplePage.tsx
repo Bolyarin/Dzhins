@@ -18,7 +18,7 @@ import {
 import { IconColumns, IconFlask, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import type { SortingState } from "@tanstack/react-table";
 import { errorMessage } from "../../api/errors";
 import { peopleApi, type PersonSummary } from "../../api/people";
@@ -51,6 +51,19 @@ export function PeoplePage() {
     [navigate],
   );
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
+
+  // Ctrl+N comes here with `{ newPerson: <number> }` and opens the form for a new person.
+  const location = useLocation();
+  const newPerson = (location.state as { newPerson?: number } | null)?.newPerson;
+  const [handledNewPerson, setHandledNewPerson] = useState<number | undefined>(undefined);
+  if (newPerson !== undefined && newPerson !== handledNewPerson) {
+    setHandledNewPerson(newPerson);
+    setEditor({ personId: null });
+  }
+  useEffect(() => {
+    // Not again when coming back to this page through the history.
+    if (newPerson !== undefined) void navigate(location.pathname, { replace: true, state: null });
+  }, [newPerson, navigate, location.pathname]);
 
   const path = tree?.path;
   useEffect(() => {

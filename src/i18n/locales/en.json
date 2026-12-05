@@ -15,7 +15,8 @@
     "sources": "Sources",
     "media": "Media",
     "settings": "Settings",
-    "openTreeFirst": "Open a tree first"
+    "openTreeFirst": "Open a tree first",
+    "treeSettings": "Tree settings"
   },
   "header": {
     "search": "Search…",
@@ -112,8 +113,7 @@
       "family": "family {{text}} has no partners and fewer than two children and was not imported.",
       "record": "records the app does not import: {{text}}.",
       "lines": "lines outside the GEDCOM format (added to the line before them): {{text}}.",
-      "decoding": "Some characters cannot be read with the chosen character set.",
-      "header": "a note for the whole file: “{{text}}”."
+      "decoding": "Some characters cannot be read with the chosen character set."
     }
   },
   "export": {
@@ -706,7 +706,8 @@
       "linkMedia": "adding media to {{subject}}",
       "unlinkMedia": "removing media from {{subject}}",
       "editPhoto": "profile photo of {{subject}}",
-      "setMainPerson": "main person {{subject}}"
+      "setMainPerson": "main person {{subject}}",
+      "editTreeNote": "tree note"
     }
   },
   "errors": {
@@ -755,7 +756,41 @@
     "backupsKeep": "How many copies to keep",
     "backupsSecondFolder": "Second folder (e.g. in OneDrive)",
     "backupsNoSecondFolder": "None",
-    "backupsClearFolder": "No second folder"
+    "backupsClearFolder": "No second folder",
+    "generations": "Generations in the charts",
+    "generationsHint": "How many generations the charts show until you change it in the charts themselves.",
+    "ancestorGenerations": "Ancestors",
+    "descendantGenerations": "Descendants",
+    "treeFolder": "Folder for new and imported trees",
+    "treeFolderDefault": "{{folder}} (default)",
+    "chooseFolder": "Choose folder…",
+    "resetFolder": "Default",
+    "shortcuts": "Keyboard shortcuts",
+    "shortcutsHint": "While you type in a field, only search works."
+  },
+  "treeSettings": {
+    "title": "Tree settings",
+    "file": "File",
+    "fileHint": "The name of the tree is the name of its file. Rename it from the start screen.",
+    "reveal": "Show in folder",
+    "mainPerson": "Main person",
+    "mainPersonHint": "The family view starts from them.",
+    "noMainPerson": "No main person. Choose one with “Make main person” in the menu of a box in the family view.",
+    "openMainPerson": "Open",
+    "clearMainPerson": "Remove",
+    "note": "Tree note",
+    "noteHint": "What the tree is about, who keeps it, common sources. It is also the description of the tree, and in GEDCOM the note for the whole file.",
+    "save": "Save note",
+    "saved": "The note is saved."
+  },
+  "shortcuts": {
+    "search": "Find a person",
+    "undo": "Undo",
+    "redo": "Redo",
+    "newPerson": "New person",
+    "views": "The views of the tree, in menu order",
+    "export": "Export (GEDCOM)",
+    "settings": "Settings"
   },
   "languages": {
     "bg": "Български",

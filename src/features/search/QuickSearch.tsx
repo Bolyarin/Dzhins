@@ -42,7 +42,8 @@ export function QuickSearch() {
       onQueryChange={setQuery}
       // The actions are already the matches (Latin ↔ Cyrillic), so no second filter.
       filter={(_, found) => found}
-      shortcut="mod + K"
+      // Ctrl+K is in useAppShortcuts, by the place of the key (Cyrillic layouts too).
+      shortcut={null}
       onSpotlightOpen={() => setOpen(true)}
       onSpotlightClose={() => setOpen(false)}
       nothingFound={people ? t("search.nothingFound") : t("search.loading")}

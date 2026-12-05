@@ -35,6 +35,20 @@ pub async fn set_main_person(
     Ok(tree.history_state())
 }
 
+/// The note for the whole tree (spec 5.11).
+#[tauri::command]
+pub async fn tree_note(state: State<'_, AppState>) -> AppResult<String> {
+    state.library().tree()?.tree_note()
+}
+
+#[tauri::command]
+pub async fn set_tree_note(state: State<'_, AppState>, note: String) -> AppResult<HistoryState> {
+    let mut library = state.library();
+    let tree = library.tree_mut()?;
+    tree.set_tree_note(&note)?;
+    Ok(tree.history_state())
+}
+
 #[tauri::command]
 pub async fn list_people(state: State<'_, AppState>) -> AppResult<Vec<PersonSummary>> {
     state.library().tree()?.list_people()

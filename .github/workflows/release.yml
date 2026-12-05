@@ -1,0 +1,52 @@
+name: Release
+
+# A tag such as v0.1.0 builds the Windows installers and puts them into a draft release
+# on GitHub; the owner checks it and publishes it (spec 10).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows installers
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: The tag matches the version of the app
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          for version in "$(node -p "require('./package.json').version")" \
+            "$(node -p "require('./src-tauri/tauri.conf.json').version")" "$cargo"; do
+            if [ "$version" != "$tag" ]; then
+              echo "::error::The tag $GITHUB_REF_NAME does not match the version $version"
+              exit 1
+            fi
+          done
+      - run: npm test
+      - run: npm run tauri build
+      - name: Draft release with the installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --draft \
+              --title "Джинс $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+          fi

@@ -82,6 +82,16 @@ pub async fn forget_tree(state: State<'_, AppState>, path: String) -> AppResult<
     state.library().forget(Path::new(&path))
 }
 
+/// The `.dzhins` the app was started with, once (spec 4.1).
+#[tauri::command]
+pub async fn take_launch_file(launch: State<'_, super::LaunchFile>) -> AppResult<Option<String>> {
+    Ok(launch
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take())
+}
+
 #[tauri::command]
 pub async fn reveal_tree(path: String) -> AppResult<()> {
     tauri_plugin_opener::reveal_item_in_dir(&path)

@@ -1438,6 +1438,29 @@ mod tests {
     }
 
     #[test]
+    fn the_tree_note_is_saved_as_one_step_and_checked() {
+        let (_dir, mut tree) = new_tree();
+        assert_eq!(tree.tree_note().unwrap(), "");
+        tree.set_tree_note("  <p>Родът на Желеви</p>\n").unwrap();
+        assert_eq!(tree.tree_note().unwrap(), "<p>Родът на Желеви</p>");
+        assert_eq!(
+            tree.history_state().undo,
+            Some(ChangeLabel::new(Action::EditTreeNote, ""))
+        );
+        // The same text again is no change.
+        tree.set_tree_note("<p>Родът на Желеви</p>").unwrap();
+        tree.undo().unwrap();
+        assert_eq!(tree.tree_note().unwrap(), "");
+        assert_eq!(tree.history_state().undo, None);
+        tree.redo().unwrap();
+        assert_eq!(tree.tree_note().unwrap(), "<p>Родът на Желеви</p>");
+
+        let long = "я".repeat(crate::tree::sources::MAX_NOTE_CHARS + 1);
+        let error = tree.set_tree_note(&long).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
     fn a_partner_can_fill_the_empty_place_of_a_couple() {
         let (_dir, mut tree) = new_tree();
         let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();

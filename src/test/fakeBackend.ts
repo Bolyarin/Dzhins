@@ -178,6 +178,7 @@ function hasThumbnail(fileName: string): boolean {
 
 interface FakeState {
   mainPerson: number | null;
+  treeNote: string;
   media: Map<number, StoredMedia>;
   people: Map<number, Person>;
   places: Map<number, StoredPlace>;
@@ -266,6 +267,10 @@ export class FakeBackend {
   media = new Map<number, StoredMedia>();
   /** The person the family view starts from. */
   mainPerson: number | null = null;
+  /** The note for the whole tree (HTML). */
+  treeNote = "";
+  /** What `take_launch_file` gives once: the file the app was started with. */
+  launchFile: string | null = null;
   backupSettings: BackupSettings = { keep: 10, secondFolder: null };
   /** The backups of each tree, by tree path (newest first). */
   backups = new Map<string, BackupInfo[]>();
@@ -300,16 +305,20 @@ export class FakeBackend {
   }
 
   install(): this {
-    mockIPC((cmd, payload) => {
-      const args = (payload ?? {}) as Record<string, unknown>;
-      this.calls.push({ cmd, args });
-      const failure = this.failures.get(cmd);
-      if (failure) {
-        this.failures.delete(cmd);
-        throw failure;
-      }
-      return this.handle(cmd, args);
-    });
+    mockIPC(
+      (cmd, payload) => {
+        const args = (payload ?? {}) as Record<string, unknown>;
+        this.calls.push({ cmd, args });
+        const failure = this.failures.get(cmd);
+        if (failure) {
+          this.failures.delete(cmd);
+          throw failure;
+        }
+        return this.handle(cmd, args);
+      },
+      // `emit` from @tauri-apps/api/event reaches the listeners, as from the Rust side.
+      { shouldMockEvents: true },
+    );
     return this;
   }
 
@@ -855,6 +864,7 @@ export class FakeBackend {
   private snapshot(): FakeState {
     return structuredClone({
       mainPerson: this.mainPerson,
+      treeNote: this.treeNote,
       media: this.media,
       people: this.people,
       places: this.places,
@@ -909,6 +919,15 @@ export class FakeBackend {
       }
       case "main_person":
         return this.mainPerson;
+      case "tree_note":
+        return this.treeNote;
+      case "set_tree_note": {
+        const note = (args.note as string).trim();
+        if (note === this.treeNote) return this.historyState();
+        return this.edit("editTreeNote", "", () => {
+          this.treeNote = note;
+        });
+      }
       case "set_main_person": {
         const personId = args.personId as number | null;
         const subject = personId === null ? "" : short(this.getPerson(personId).name);
@@ -932,6 +951,7 @@ export class FakeBackend {
         if (change) {
           const state = structuredClone(cmd === "undo" ? change.before : change.after);
           this.mainPerson = state.mainPerson;
+          this.treeNote = state.treeNote;
           this.media = state.media;
           this.people = state.people;
           this.places = state.places;
@@ -1542,6 +1562,11 @@ export class FakeBackend {
         this.trees.unshift(tree);
         this.open = toOpenTree(tree);
         return { tree: this.open, report: this.importReport };
+      }
+      case "take_launch_file": {
+        const file = this.launchFile;
+        this.launchFile = null;
+        return file;
       }
       case "export_gedcom":
         if (!this.open) throw { code: "noTreeOpen", message: "no tree is open" };

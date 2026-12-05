@@ -33,14 +33,19 @@ import { QuickSearch } from "../features/search/QuickSearch";
 import { ExportDialog } from "../features/trees/ExportDialog";
 import { HistoryButtons } from "../features/trees/HistoryButtons";
 import { useOpenTree } from "../features/trees/treeContext";
+import { useTreeFileOpening } from "../features/trees/useTreeFileOpening";
 import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
 import { TREE_NAV_ITEMS } from "./navItems";
+import { useAppShortcuts } from "./useAppShortcuts";
 
 export function AppLayout() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const { tree } = useOpenTree();
   const treeOpen = tree !== null;
+  const [exporting, setExporting] = useState(false);
+  useAppShortcuts({ treeOpen, onExport: () => setExporting(true) });
+  useTreeFileOpening();
 
   return (
     <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 0 }} padding="lg">
@@ -98,7 +103,7 @@ export function AppLayout() {
                 {tree.name}
               </Text>
               <Group gap={2} wrap="nowrap">
-                <ExportButton />
+                <ExportButton onClick={() => setExporting(true)} />
                 <CloseTreeButton />
               </Group>
             </Group>
@@ -137,31 +142,25 @@ export function AppLayout() {
       <AppShell.Main>
         <Outlet />
       </AppShell.Main>
+      {exporting && tree && <ExportDialog tree={tree} onClose={() => setExporting(false)} />}
     </AppShell>
   );
 }
 
-function ExportButton() {
+function ExportButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
-  const { tree } = useOpenTree();
-  const [open, setOpen] = useState(false);
-  if (!tree) return null;
-
   return (
-    <>
-      <Tooltip label={t("export.title")}>
-        <ActionIcon
-          variant="subtle"
-          color="gray"
-          size="sm"
-          aria-label={t("export.title")}
-          onClick={() => setOpen(true)}
-        >
-          <IconFileExport size={14} />
-        </ActionIcon>
-      </Tooltip>
-      {open && <ExportDialog tree={tree} onClose={() => setOpen(false)} />}
-    </>
+    <Tooltip label={`${t("export.title")} (Ctrl+E)`}>
+      <ActionIcon
+        variant="subtle"
+        color="gray"
+        size="sm"
+        aria-label={t("export.title")}
+        onClick={onClick}
+      >
+        <IconFileExport size={14} />
+      </ActionIcon>
+    </Tooltip>
   );
 }
 

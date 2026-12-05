@@ -729,6 +729,7 @@ mod tests {
         engagement.date = Some(date(DateKind::Estimated, 1911, None, None));
 
         let data = TreeData {
+            note: "<p>Родът на Желеви от Баня.</p>".into(),
             people: vec![ivan, maria, georgi, elena, stoyan, nikola],
             families: vec![
                 XFamily {

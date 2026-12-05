@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AppError } from "./errors";
+import type { HistoryState } from "./history";
 
 /** A row of the start screen (see `TreeListItem` in `src-tauri/src/library.rs`). */
 export interface TreeListItem {
@@ -70,4 +71,12 @@ export const treesApi = {
   trash: (path: string) => invoke<void>("trash_tree", { path }),
   forget: (path: string) => invoke<void>("forget_tree", { path }),
   reveal: (path: string) => invoke<void>("reveal_tree", { path }),
+  /** The note for the whole open tree, which is also its description (HTML, spec 5.11). */
+  note: () => invoke<string>("tree_note"),
+  setNote: (note: string) => invoke<HistoryState>("set_tree_note", { note }),
+  /** The `.dzhins` the app was started with (a double click on the file), once. */
+  takeLaunchFile: () => invoke<string | null>("take_launch_file"),
 };
+
+/** The event the Rust side sends when a `.dzhins` is opened while the app runs. */
+export const OPEN_TREE_FILE_EVENT = "open-tree-file";

@@ -25,7 +25,7 @@ import {
   type ImportResult,
   type TextEncoding,
 } from "../../api/gedcom";
-import { treesApi } from "../../api/trees";
+import { defaultTreeFolder } from "../trees/treeFolder";
 
 interface ImportDialogProps {
   /** The `.ged`, `.gdz` or `.zip` to import. */
@@ -87,8 +87,7 @@ export function ImportDialog({ path, onClose, onImported }: ImportDialogProps) {
   }, [path, encoding, t]);
 
   useEffect(() => {
-    treesApi
-      .defaultFolder()
+    defaultTreeFolder()
       .then((value) => setFolder((current) => current || value))
       .catch((failure: unknown) => console.warn("No default folder", failure));
   }, []);
