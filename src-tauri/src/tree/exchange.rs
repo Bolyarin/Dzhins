@@ -10,6 +10,7 @@
 //! model has no place for (place records, unused places) stays behind.
 
 use super::TreeFile;
+use super::associations::AssociationRole;
 use super::dates::{
     DateKind, DateValue, MAX_DATE_TEXT_CHARS, date_from_column, date_values, lifespan_cutoff, today,
 };
@@ -52,6 +53,17 @@ pub struct XPerson {
     /// Indices into [`TreeData::media`].
     pub media: Vec<usize>,
     pub photo: Option<XPhoto>,
+    pub associations: Vec<XAssociation>,
+}
+
+/// Another relation (spec 5.7): the associate (an index into [`TreeData::people`]) is
+/// the person's `role`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XAssociation {
+    pub associate: usize,
+    pub role: AssociationRole,
+    /// For `Other`.
+    pub custom_role: String,
 }
 
 impl XPerson {
@@ -93,6 +105,7 @@ impl Default for XPerson {
             citations: Vec::new(),
             media: Vec::new(),
             photo: None,
+            associations: Vec::new(),
         }
     }
 }
@@ -616,6 +629,30 @@ impl<'conn> Reader<'conn> {
                 });
             people.push(person);
         }
+        let mut stmt = conn.prepare(
+            "SELECT person_id, associate_id, role, custom_role FROM association ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (person, associate, role, custom_role) = row?;
+            let index = |id: i64| self.indices.people.get(&id).copied();
+            if let (Some(person), Some(associate)) = (index(person), index(associate))
+                && let Some(person) = people.get_mut(person)
+            {
+                person.associations.push(XAssociation {
+                    associate,
+                    role: AssociationRole::parse(&role)?,
+                    custom_role,
+                });
+            }
+        }
         Ok(people)
     }
 
@@ -806,6 +843,28 @@ impl Writer {
         for person in &data.people {
             let id = self.person(edit, person)?;
             self.people.push(id);
+        }
+        for (index, person) in data.people.iter().enumerate() {
+            for association in &person.associations {
+                let Some(&associate) = self.people.get(association.associate) else {
+                    continue;
+                };
+                if association.associate == index {
+                    continue;
+                }
+                edit.insert(
+                    "association",
+                    &[
+                        ("person_id", self.people[index].into()),
+                        ("associate_id", associate.into()),
+                        ("role", association.role.into()),
+                        (
+                            "custom_role",
+                            text(&association.custom_role, MAX_FIELD_CHARS),
+                        ),
+                    ],
+                )?;
+            }
         }
         if !data.note.trim().is_empty() {
             edit.update(

@@ -3,10 +3,12 @@
 
 use super::dates::{self, Dialect};
 use super::html;
+use crate::tree::associations::AssociationRole;
 use crate::tree::dates::DateValue;
 use crate::tree::events::EventKind;
 use crate::tree::exchange::{
-    TreeData, XCitation, XEvent, XFamily, XMedia, XPerson, XPlace, XRepository, XSource,
+    TreeData, XAssociation, XCitation, XEvent, XFamily, XMedia, XPerson, XPlace, XRepository,
+    XSource,
 };
 use crate::tree::families::{ChildRelation, FamilyKind};
 use crate::tree::media::MediaKind;
@@ -98,6 +100,19 @@ struct Writer<'a> {
     version: Version,
     bulgarian: bool,
     media_paths: &'a [String],
+}
+
+/// The role of another relation in words (`RELA`, or `PHRASE` in 7.0).
+fn role_label(association: &XAssociation) -> String {
+    match association.role {
+        AssociationRole::Godparent => "Godparent".into(),
+        AssociationRole::Kum => "Kum".into(),
+        AssociationRole::Witness => "Witness".into(),
+        AssociationRole::Guardian => "Guardian".into(),
+        AssociationRole::Friend => "Friend".into(),
+        AssociationRole::Other if association.custom_role.trim().is_empty() => "Other".into(),
+        AssociationRole::Other => association.custom_role.clone(),
+    }
 }
 
 fn xref(letter: char, index: usize) -> String {
@@ -315,6 +330,29 @@ impl Writer<'_> {
         }
         for &family in links.partner_in.get(&index).into_iter().flatten() {
             self.pointer(1, "FAMS", &xref('F', family));
+        }
+        for association in &person.associations {
+            if association.associate >= data.people.len() {
+                continue;
+            }
+            self.pointer(1, "ASSO", &xref('I', association.associate));
+            let role = match self.version {
+                Version::V7 => match association.role {
+                    AssociationRole::Godparent => Some("GODP"),
+                    AssociationRole::Witness => Some("WITN"),
+                    AssociationRole::Friend => Some("FRIEND"),
+                    _ => None,
+                },
+                Version::V551 => None,
+            };
+            match (self.version, role) {
+                (Version::V551, _) => self.line(2, "RELA", &role_label(association)),
+                (Version::V7, Some(role)) => self.line(2, "ROLE", role),
+                (Version::V7, None) => {
+                    self.line(2, "ROLE", "OTHER");
+                    self.line(3, "PHRASE", &role_label(association));
+                }
+            }
         }
         self.note(1, &person.note);
         self.citations(1, &person.citations);

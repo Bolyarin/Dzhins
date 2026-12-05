@@ -7,11 +7,12 @@
 use super::dates;
 use super::lines::Node;
 use super::write::kind_label;
+use crate::tree::associations::AssociationRole;
 use crate::tree::dates::DateValue;
 use crate::tree::events::EventKind;
 use crate::tree::exchange::{
-    TreeData, XChild, XCitation, XEvent, XFamily, XMedia, XName, XPerson, XPhoto, XPlace,
-    XRepository, XSource,
+    TreeData, XAssociation, XChild, XCitation, XEvent, XFamily, XMedia, XName, XPerson, XPhoto,
+    XPlace, XRepository, XSource,
 };
 use crate::tree::families::{ChildRelation, FamilyKind};
 use crate::tree::media::{Crop, MediaKind};
@@ -546,6 +547,21 @@ impl<'a> Reader<'a> {
                     }
                 }
                 "FAMS" => {}
+                "ASSO" => {
+                    let associate = child
+                        .pointer()
+                        .and_then(|p| find(&self.people, &mut self.out, p, child));
+                    if let Some(associate) = associate
+                        && associate != index
+                    {
+                        let (role, custom_role) = association_role(child);
+                        person.associations.push(XAssociation {
+                            associate,
+                            role,
+                            custom_role,
+                        });
+                    }
+                }
                 "NOTE" | "SNOTE" => notes.push(self.note_text(child)),
                 "SOUR" => {
                     if let Some(citation) = self.citation(child) {
@@ -1069,6 +1085,73 @@ impl<'a> Reader<'a> {
 }
 
 /// The record a pointer names; a warning if it is not in the file.
+/// The role of an `ASSO`: `RELA` (5.5.1) or `ROLE` with its `PHRASE` (7.0), in
+/// English or Bulgarian; anything else is an own role (spec 8.2.2).
+fn association_role(node: &Node) -> (AssociationRole, String) {
+    let role = node.value_of("ROLE").trim().to_uppercase();
+    let phrase = node
+        .children
+        .iter()
+        .find(|child| child.tag == "ROLE")
+        .map(|child| child.value_of("PHRASE").trim().to_string())
+        .unwrap_or_default();
+    match role.as_str() {
+        "GODP" => return (AssociationRole::Godparent, String::new()),
+        "WITN" => return (AssociationRole::Witness, String::new()),
+        "FRIEND" => return (AssociationRole::Friend, String::new()),
+        _ => {}
+    }
+    let rela = node.value_of("RELA").trim();
+    let text = if !rela.is_empty() {
+        rela.to_string()
+    } else if !phrase.is_empty() {
+        phrase
+    } else {
+        match role.as_str() {
+            "CLERGY" => "Clergy".into(),
+            "OFFICIATOR" => "Officiator".into(),
+            "NGHBR" => "Neighbour".into(),
+            "OTHER" => String::new(),
+            other => other.to_string(),
+        }
+    };
+    let lower = text.to_lowercase();
+    let known = [
+        (
+            AssociationRole::Godparent,
+            &[
+                "godparent",
+                "godfather",
+                "godmother",
+                "кръстник",
+                "кръстница",
+            ][..],
+        ),
+        (
+            AssociationRole::Kum,
+            &["kum", "kuma", "кум", "кума", "best man", "wedding sponsor"][..],
+        ),
+        (
+            AssociationRole::Witness,
+            &["witness", "свидетел", "свидетелка"][..],
+        ),
+        (
+            AssociationRole::Guardian,
+            &["guardian", "настойник", "настойница"][..],
+        ),
+        (
+            AssociationRole::Friend,
+            &["friend", "приятел", "приятелка"][..],
+        ),
+    ];
+    for (role, words) in known {
+        if words.contains(&lower.as_str()) {
+            return (role, String::new());
+        }
+    }
+    (AssociationRole::Other, text)
+}
+
 fn find(
     index: &HashMap<&str, usize>,
     out: &mut Parsed,
@@ -1516,6 +1599,53 @@ mod tests {
                 bulgarian: true,
             },
         )
+    }
+
+    #[test]
+    fn associations_from_both_versions_and_other_programs() {
+        let parsed = read_text(
+            "0 @I1@ INDI
+1 NAME Иван /Петров/
+1 ASSO @I2@
+2 RELA Godfather
+1 ASSO @I3@
+2 RELA кума
+1 ASSO @I2@
+2 ROLE WITN
+1 ASSO @I3@
+2 ROLE OTHER
+3 PHRASE учител
+1 ASSO @I3@
+2 ROLE NGHBR
+1 ASSO @I1@
+2 RELA Friend
+1 ASSO @I9@
+2 RELA Friend
+0 @I2@ INDI
+1 NAME Петър /Петров/
+0 @I3@ INDI
+1 NAME Мария /Петрова/
+0 TRLR
+",
+            false,
+        );
+        let roles: Vec<(usize, AssociationRole, &str)> = parsed.data.people[0]
+            .associations
+            .iter()
+            .map(|a| (a.associate, a.role, a.custom_role.as_str()))
+            .collect();
+        assert_eq!(
+            roles,
+            vec![
+                (1, AssociationRole::Godparent, ""),
+                (2, AssociationRole::Kum, ""),
+                (1, AssociationRole::Witness, ""),
+                (2, AssociationRole::Other, "учител"),
+                (2, AssociationRole::Other, "Neighbour"),
+            ],
+            "not with themselves, not with a missing person"
+        );
+        assert_eq!(parsed.warnings.len(), 1, "the missing @I9@");
     }
 
     #[test]

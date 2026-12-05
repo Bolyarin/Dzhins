@@ -40,6 +40,9 @@ import { PhotoCropper, type CropSubject } from "../media/PhotoCropper";
 import { useOwnerMedia } from "../media/useMediaList";
 import { NoteView } from "../notes/NoteView";
 import { usePlaceIndex } from "../places/usePlaceIndex";
+import { AssociationsSection } from "../relations/AssociationsSection";
+import { LabelBadges, LabelsButton } from "../relations/Labels";
+import { useLabels } from "../relations/useLabels";
 import { useSourceIndex, type SourceIndex } from "../sources/useSourceIndex";
 import { useOpenTree } from "../trees/treeContext";
 import { formatName, useNameFormat } from "./names";
@@ -56,6 +59,7 @@ export function ProfilePage() {
   const formatDate = useFormatDate();
   const { index: places } = usePlaceIndex();
   const { index: sources } = useSourceIndex();
+  const labels = useLabels();
   const [person, setPerson] = useState<Person | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editor, setEditor] = useState<EditorTab | null>(null);
@@ -232,9 +236,11 @@ export function ProfilePage() {
           <Stack gap={2}>
             <Title order={2}>{name || t("people.unnamed")}</Title>
             {facts && <Text c="dimmed">{facts}</Text>}
+            <LabelBadges ids={person.labels} labels={labels} />
           </Stack>
         </Group>
         <Group gap="xs" wrap="nowrap">
+          <LabelsButton personId={person.id} current={person.labels} labels={labels} />
           <Button
             variant="default"
             leftSection={<IconSitemap size={16} />}
@@ -342,6 +348,10 @@ export function ProfilePage() {
           onAdd={() => setEditor("family")}
           onEditFamily={() => setEditor("family")}
         />
+      </Section>
+
+      <Section title={t("relations.title")}>
+        <AssociationsSection personId={person.id} />
       </Section>
 
       <Section title={t("media.title")}>

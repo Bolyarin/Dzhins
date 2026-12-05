@@ -5,6 +5,7 @@
 //! they are part of the owner's undo step. A new place typed into an event is created
 //! in the same step (see `places::resolve_place`).
 
+use super::associations::forget_event;
 use super::dates::{DateValue, date_from_column, date_values};
 use super::history::{Edit, removed};
 use super::media::{MediaOwner, unlink_all};
@@ -199,6 +200,7 @@ pub(super) fn save_events(
     for event in removed(&existing, events, |event| event.id) {
         save_citations(edit, CitationOwner::Event(event), &[])?;
         unlink_all(edit, MediaOwner::Event(event))?;
+        forget_event(edit, event)?;
     }
     let ids = edit.sync(
         "event",

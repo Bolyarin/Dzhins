@@ -187,6 +187,7 @@
     "addFirst": "Add the first person",
     "empty": "There is nobody in this tree yet.",
     "noResults": "Nobody matches “{{query}}”.",
+    "noOneLabelled": "Nobody has this label.",
     "unnamed": "(no name)",
     "chooseColumns": "Columns",
     "columns": {
@@ -204,6 +205,7 @@
       "birthPlace": "Birthplace",
       "deathDate": "Death",
       "deathPlace": "Place of death",
+      "labels": "Labels",
       "updatedAt": "Last changed"
     },
     "sampleData": "Sample data",
@@ -428,6 +430,99 @@
     "noSources": "No sources entered.",
     "aboutPerson": "About the person",
     "aboutName": "About the name {{name}}"
+  },
+  "relations": {
+    "title": "Other relations",
+    "add": "Add relation",
+    "addTitle": "New relation",
+    "editTitle": "Edit relation",
+    "none": "No other relations.",
+    "role": "Role",
+    "customRole": "What role",
+    "customRoleRequired": "Write the role.",
+    "person": "Person",
+    "personRequired": "Choose a person.",
+    "event": "Event",
+    "noEvent": "No event",
+    "eventHint": "An event of the person or of one of their couples, such as the wedding.",
+    "reverse": "{{role}} of",
+    "change": "Edit the relation with {{name}}",
+    "remove": "Remove the relation with {{name}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "roles": {
+      "godparent": "Godparent",
+      "kum": "Kum (wedding sponsor)",
+      "witness": "Witness",
+      "guardian": "Guardian",
+      "friend": "Friend",
+      "other": "Other"
+    },
+    "roleOf": {
+      "godparent": {
+        "male": "godfather",
+        "female": "godmother",
+        "unknown": "godparent"
+      },
+      "kum": {
+        "male": "kum",
+        "female": "kuma",
+        "unknown": "kum"
+      },
+      "witness": {
+        "male": "witness",
+        "female": "witness",
+        "unknown": "witness"
+      },
+      "guardian": {
+        "male": "guardian",
+        "female": "guardian",
+        "unknown": "guardian"
+      },
+      "friend": {
+        "male": "friend",
+        "female": "friend",
+        "unknown": "friend"
+      }
+    }
+  },
+  "labels": {
+    "title": "Labels",
+    "button": "Labels",
+    "none": "No labels yet.",
+    "new": "New label",
+    "name": "Name",
+    "create": "Create",
+    "color": "Colour",
+    "colorOf": "Colour of {{name}}",
+    "nameOf": "Name of the label {{name}}",
+    "colors": {
+      "red": "red",
+      "pink": "pink",
+      "grape": "grape",
+      "violet": "violet",
+      "indigo": "indigo",
+      "blue": "blue",
+      "cyan": "cyan",
+      "teal": "teal",
+      "green": "green",
+      "lime": "lime",
+      "yellow": "yellow",
+      "orange": "orange"
+    },
+    "duplicate": "There is already a label with this name.",
+    "filter": "Label",
+    "filterAll": "All labels",
+    "count_one": "{{count, number}} person",
+    "count_other": "{{count, number}} people",
+    "delete": "Delete the label {{name}}",
+    "deleteTitle": "Delete label",
+    "deleteConfirm_one": "The label “{{name}}” will be taken off {{count, number}} person and deleted.",
+    "deleteConfirm_other": "The label “{{name}}” will be taken off {{count, number}} people and deleted.",
+    "deleteConfirm_zero": "The label “{{name}}” will be deleted.",
+    "deleteButton": "Delete",
+    "cancel": "Cancel",
+    "hint": "Labels are given in a person's profile, with the “Labels” button."
   },
   "search": {
     "placeholder": "Search for a person by name…",
@@ -720,7 +815,14 @@
       "unlinkMedia": "removing media from {{subject}}",
       "editPhoto": "profile photo of {{subject}}",
       "setMainPerson": "main person {{subject}}",
-      "editTreeNote": "tree note"
+      "editTreeNote": "tree note",
+      "addAssociation": "adding a relation of {{subject}}",
+      "editAssociation": "editing a relation of {{subject}}",
+      "deleteAssociation": "removing a relation of {{subject}}",
+      "addLabel": "adding label {{subject}}",
+      "editLabel": "editing label {{subject}}",
+      "deleteLabel": "deleting label {{subject}}",
+      "editLabels": "labels of {{subject}}"
     }
   },
   "errors": {

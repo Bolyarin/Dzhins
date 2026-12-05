@@ -10,6 +10,7 @@ import {
   Menu,
   Paper,
   Popover,
+  Select,
   Stack,
   Text,
   TextInput,
@@ -26,6 +27,7 @@ import { matchesKeys, queryKeys } from "../../lib/search";
 import { useFormatDate } from "../dates/dateFormat";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
+import { useLabels } from "../relations/useLabels";
 import { useNameFormat } from "./names";
 import { PeopleTable } from "./PeopleTable";
 import { DEFAULT_SORTING, OPTIONAL_COLUMNS, peopleColumnsSetting, toRow } from "./peopleRows";
@@ -43,6 +45,9 @@ export function PeoplePage() {
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
+  const labels = useLabels();
+  // Only people with this label (spec 6.3).
+  const [labelFilter, setLabelFilter] = useState<number | null>(null);
   const navigate = useNavigate();
   const [editor, setEditor] = useState<{ personId: number | null; tab?: EditorTab } | null>(null);
   // A click on a row opens the profile (spec 6.3).
@@ -85,13 +90,20 @@ export function PeoplePage() {
   }, [path, revision]);
 
   const rows = useMemo(
-    () => (people ?? []).map((person) => toRow(person, nameFormat, formatDate)),
-    [people, nameFormat, formatDate],
+    () => (people ?? []).map((person) => toRow(person, nameFormat, formatDate, labels ?? [])),
+    [people, nameFormat, formatDate, labels],
   );
+  // A deleted label filters no more.
+  const activeLabel =
+    labelFilter !== null && labels?.some((label) => label.id === labelFilter) ? labelFilter : null;
   const shown = useMemo(() => {
     const keys = queryKeys(deferredQuery);
-    return keys.length ? rows.filter((row) => matchesKeys(row.searchKey, keys)) : rows;
-  }, [rows, deferredQuery]);
+    return rows.filter(
+      (row) =>
+        (activeLabel === null || row.person.labels.includes(activeLabel)) &&
+        (keys.length === 0 || matchesKeys(row.searchKey, keys)),
+    );
+  }, [rows, deferredQuery, activeLabel]);
 
   if (!ready) {
     return (
@@ -103,7 +115,7 @@ export function PeoplePage() {
   if (!tree) return <Navigate to="/" replace />;
 
   const total = rows.length;
-  const filtering = queryKeys(query).length > 0;
+  const filtering = queryKeys(query).length > 0 || activeLabel !== null;
 
   return (
     <Stack
@@ -133,17 +145,32 @@ export function PeoplePage() {
         </Group>
       </Group>
 
-      <TextInput
-        aria-label={t("people.search")}
-        placeholder={t("people.searchPlaceholder")}
-        leftSection={<IconSearch size={16} />}
-        value={query}
-        onChange={(event) => setQuery(event.currentTarget.value)}
-        rightSection={
-          query && <CloseButton aria-label={t("people.clearSearch")} onClick={() => setQuery("")} />
-        }
-        maw={480}
-      />
+      <Group gap="sm" wrap="nowrap">
+        <TextInput
+          aria-label={t("people.search")}
+          placeholder={t("people.searchPlaceholder")}
+          leftSection={<IconSearch size={16} />}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          rightSection={
+            query && (
+              <CloseButton aria-label={t("people.clearSearch")} onClick={() => setQuery("")} />
+            )
+          }
+          w={480}
+        />
+        {labels && labels.length > 0 && (
+          <Select
+            aria-label={t("labels.filter")}
+            placeholder={t("labels.filterAll")}
+            data={labels.map((label) => ({ value: String(label.id), label: label.name }))}
+            value={activeLabel === null ? null : String(activeLabel)}
+            onChange={(value) => setLabelFilter(value === null ? null : Number(value))}
+            clearable
+            w={240}
+          />
+        )}
+      </Group>
 
       {error !== null && (
         <Alert color="red" role="alert">
@@ -169,7 +196,9 @@ export function PeoplePage() {
       ) : shown.length === 0 ? (
         <Paper withBorder p="xl">
           <Text c="dimmed" ta="center">
-            {t("people.noResults", { query: query.trim() })}
+            {query.trim()
+              ? t("people.noResults", { query: query.trim() })
+              : t("people.noOneLabelled")}
           </Text>
         </Paper>
       ) : (

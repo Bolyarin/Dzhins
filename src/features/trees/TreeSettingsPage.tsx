@@ -9,6 +9,7 @@ import { peopleApi } from "../../api/people";
 import { treesApi } from "../../api/trees";
 import { NoteEditor } from "../notes/NoteEditor";
 import { formatName, useNameFormat } from "../people/names";
+import { LabelsSettings } from "../relations/LabelsSettings";
 import { useOpenTree } from "./treeContext";
 
 interface Loaded {
@@ -177,6 +178,8 @@ export function TreeSettingsPage() {
           </Group>
         </Stack>
       </Paper>
+
+      <LabelsSettings />
     </Stack>
   );
 }

@@ -30,6 +30,13 @@ export type HistoryAction =
   | "editPhoto"
   | "setMainPerson"
   | "editTreeNote"
+  | "addAssociation"
+  | "editAssociation"
+  | "deleteAssociation"
+  | "addLabel"
+  | "editLabel"
+  | "deleteLabel"
+  | "editLabels"
   | "addSamplePeople";
 
 export interface ChangeLabel {

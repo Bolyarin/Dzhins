@@ -79,3 +79,9 @@
   vertical-align: -3px;
   margin-right: 4px;
 }
+
+.labels {
+  display: inline-flex;
+  gap: 4px;
+  vertical-align: middle;
+}

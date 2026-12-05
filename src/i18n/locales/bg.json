@@ -187,6 +187,7 @@
     "addFirst": "Добави първия човек",
     "empty": "В дървото още няма хора.",
     "noResults": "Никой не отговаря на „{{query}}“.",
+    "noOneLabelled": "Никой няма този етикет.",
     "unnamed": "(без име)",
     "chooseColumns": "Колони",
     "columns": {
@@ -204,6 +205,7 @@
       "birthPlace": "Място на раждане",
       "deathDate": "Смърт",
       "deathPlace": "Място на смърт",
+      "labels": "Етикети",
       "updatedAt": "Последна промяна"
     },
     "sampleData": "Тестови данни",
@@ -428,6 +430,99 @@
     "noSources": "Няма въведени източници.",
     "aboutPerson": "За човека",
     "aboutName": "За името {{name}}"
+  },
+  "relations": {
+    "title": "Други връзки",
+    "add": "Добави връзка",
+    "addTitle": "Нова връзка",
+    "editTitle": "Промяна на връзка",
+    "none": "Няма други връзки.",
+    "role": "Роля",
+    "customRole": "Каква роля",
+    "customRoleRequired": "Напишете ролята.",
+    "person": "Човек",
+    "personRequired": "Изберете човек.",
+    "event": "Събитие",
+    "noEvent": "Без събитие",
+    "eventHint": "Събитие на човека или на негова двойка, например сватбата.",
+    "reverse": "{{role}} на",
+    "change": "Промени връзката с {{name}}",
+    "remove": "Махни връзката с {{name}}",
+    "save": "Запази",
+    "cancel": "Отказ",
+    "roles": {
+      "godparent": "Кръстник/кръстница",
+      "kum": "Кум/кума",
+      "witness": "Свидетел",
+      "guardian": "Настойник",
+      "friend": "Приятел",
+      "other": "Друго"
+    },
+    "roleOf": {
+      "godparent": {
+        "male": "кръстник",
+        "female": "кръстница",
+        "unknown": "кръстник/кръстница"
+      },
+      "kum": {
+        "male": "кум",
+        "female": "кума",
+        "unknown": "кум/кума"
+      },
+      "witness": {
+        "male": "свидетел",
+        "female": "свидетелка",
+        "unknown": "свидетел"
+      },
+      "guardian": {
+        "male": "настойник",
+        "female": "настойница",
+        "unknown": "настойник"
+      },
+      "friend": {
+        "male": "приятел",
+        "female": "приятелка",
+        "unknown": "приятел"
+      }
+    }
+  },
+  "labels": {
+    "title": "Етикети",
+    "button": "Етикети",
+    "none": "Още няма етикети.",
+    "new": "Нов етикет",
+    "name": "Име",
+    "create": "Създай",
+    "color": "Цвят",
+    "colorOf": "Цвят на {{name}}",
+    "nameOf": "Име на етикета {{name}}",
+    "colors": {
+      "red": "червен",
+      "pink": "розов",
+      "grape": "лилав",
+      "violet": "виолетов",
+      "indigo": "индиго",
+      "blue": "син",
+      "cyan": "светлосин",
+      "teal": "синьозелен",
+      "green": "зелен",
+      "lime": "светлозелен",
+      "yellow": "жълт",
+      "orange": "оранжев"
+    },
+    "duplicate": "Вече има етикет с това име.",
+    "filter": "Етикет",
+    "filterAll": "Всички етикети",
+    "count_one": "{{count, number}} човек",
+    "count_other": "{{count, number}} души",
+    "delete": "Изтрий етикета {{name}}",
+    "deleteTitle": "Изтриване на етикет",
+    "deleteConfirm_one": "Етикетът „{{name}}“ ще бъде махнат от {{count, number}} човек и изтрит.",
+    "deleteConfirm_other": "Етикетът „{{name}}“ ще бъде махнат от {{count, number}} души и изтрит.",
+    "deleteConfirm_zero": "Етикетът „{{name}}“ ще бъде изтрит.",
+    "deleteButton": "Изтрий",
+    "cancel": "Отказ",
+    "hint": "Етикетите се слагат в профила на човека, с бутона „Етикети“."
   },
   "search": {
     "placeholder": "Търси човек по име…",
@@ -720,7 +815,14 @@
       "unlinkMedia": "махане на медия от {{subject}}",
       "editPhoto": "профилна снимка на {{subject}}",
       "setMainPerson": "основен човек {{subject}}",
-      "editTreeNote": "бележка за дървото"
+      "editTreeNote": "бележка за дървото",
+      "addAssociation": "добавяне на връзка на {{subject}}",
+      "editAssociation": "редакция на връзка на {{subject}}",
+      "deleteAssociation": "махане на връзка на {{subject}}",
+      "addLabel": "добавяне на етикет {{subject}}",
+      "editLabel": "редакция на етикет {{subject}}",
+      "deleteLabel": "изтриване на етикет {{subject}}",
+      "editLabels": "етикети на {{subject}}"
     }
   },
   "errors": {

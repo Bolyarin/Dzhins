@@ -39,12 +39,14 @@ macro_rules! text_enum {
     };
 }
 
+pub mod associations;
 pub mod charts;
 pub mod dates;
 pub mod events;
 pub mod exchange;
 pub mod families;
 pub mod history;
+pub mod labels;
 pub mod media;
 pub mod people;
 pub mod places;

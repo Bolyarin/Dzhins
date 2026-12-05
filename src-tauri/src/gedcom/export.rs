@@ -476,10 +476,11 @@ fn retain_media(data: &mut TreeData, keep: &[bool]) {
 mod tests {
     use super::*;
     use crate::gedcom::{ImportOptions, import};
+    use crate::tree::associations::AssociationRole;
     use crate::tree::dates::{Calendar, DateKind, DatePart, DateValue};
     use crate::tree::events::EventKind;
     use crate::tree::exchange::{
-        XChild, XEvent, XFamily, XMedia, XName, XPhoto, XPlace, XRepository, XSource,
+        XAssociation, XChild, XEvent, XFamily, XMedia, XName, XPhoto, XPlace, XRepository, XSource,
     };
     use crate::tree::families::{ChildRelation, FamilyKind};
     use crate::tree::media::{Crop, MediaKind, inspect_file};
@@ -728,6 +729,25 @@ mod tests {
         let mut engagement = event(EventKind::Engagement);
         engagement.date = Some(date(DateKind::Estimated, 1911, None, None));
 
+        // Стоян was the kum at the wedding, Никола is a neighbour and Мария's godparent.
+        ivan.associations = vec![
+            XAssociation {
+                associate: 4,
+                role: AssociationRole::Kum,
+                custom_role: String::new(),
+            },
+            XAssociation {
+                associate: 5,
+                role: AssociationRole::Other,
+                custom_role: "съсед".into(),
+            },
+        ];
+        maria.associations = vec![XAssociation {
+            associate: 5,
+            role: AssociationRole::Godparent,
+            custom_role: String::new(),
+        }];
+
         let data = TreeData {
             note: "<p>Родът на Желеви от Баня.</p>".into(),
             people: vec![ivan, maria, georgi, elena, stoyan, nikola],
@@ -884,6 +904,11 @@ mod tests {
     #[test]
     fn gedzip_round_trip_gives_the_same_data() {
         let (before, after) = round_trip(ExportFormat::Gedzip, "gdz", true);
+        assert_eq!(
+            before.people[0].associations.len(),
+            2,
+            "ASSO is in the sample"
+        );
         assert_eq!(before.people, after.people);
         assert_eq!(before.families, after.families);
         assert_eq!(before.sources, after.sources);

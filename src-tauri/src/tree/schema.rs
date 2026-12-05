@@ -52,6 +52,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 9,
         sql: include_str!("migrations/0009_photo_tags.sql"),
     },
+    Migration {
+        version: 10,
+        sql: include_str!("migrations/0010_associations_labels.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -311,6 +315,37 @@ mod tests {
         assert!(
             conn.execute("UPDATE media_link SET tag = '0,0,10,10' WHERE id = 2", [])
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_version_9_file_gets_associations_and_labels() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..9]).unwrap();
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 9);
+        for table in ["association", "label", "person_label"] {
+            assert!(table_exists(&conn, table), "{table}");
+        }
+        conn.execute_batch(
+            "INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);
+             INSERT INTO label (id, name, color) VALUES (1, 'А', 'red');
+             INSERT INTO person_label (person_id, label_id) VALUES (1, 1);",
+        )
+        .unwrap();
+        // Nobody is their own godparent, and a label is given once.
+        assert!(
+            conn.execute(
+                "INSERT INTO association (person_id, associate_id, role) VALUES (1, 1, 'friend')",
+                [],
+            )
+            .is_err()
+        );
+        assert!(
+            conn.execute(
+                "INSERT INTO person_label (person_id, label_id) VALUES (1, 1)",
+                []
+            )
+            .is_err()
         );
     }
 

@@ -38,6 +38,7 @@ import {
   type PersonSummary,
 } from "../api/people";
 import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
+import type { Association, AssociationData, Label, LabelData } from "../api/relations";
 import type {
   CitationData,
   CitationUse,
@@ -191,7 +192,12 @@ interface FakeState {
   families: Map<number, StoredFamily>;
   sources: Map<number, StoredSource>;
   repositories: Map<number, StoredRepository>;
+  associations: Map<number, StoredAssociation>;
+  labels: Map<number, StoredLabel>;
 }
+
+type StoredAssociation = AssociationData & { id: number };
+type StoredLabel = LabelData & { id: number };
 
 /** A stored source: the repository is kept by id. */
 type StoredSource = Omit<SourceData, "repository"> & { id: number; repositoryId: number | null };
@@ -271,6 +277,9 @@ export class FakeBackend {
   repositories = new Map<number, StoredRepository>();
   /** The media items of the open tree, by id. */
   media = new Map<number, StoredMedia>();
+  /** Other relations (spec 5.7) and labels (spec 5.12), by id. */
+  associations = new Map<number, StoredAssociation>();
+  labels = new Map<number, StoredLabel>();
   /** The person the family view starts from. */
   mainPerson: number | null = null;
   /** The note for the whole tree (HTML). */
@@ -478,8 +487,9 @@ export class FakeBackend {
       nameCitations: this.citations(data.nameCitations),
       id,
       updatedAt: Date.UTC(2026, 10, 29, 12, 0) + id,
-      // The form does not change the profile photo.
+      // The form does not change the profile photo nor the labels.
       photo: this.people.get(id)?.photo ?? null,
+      labels: this.people.get(id)?.labels ?? [],
     });
     return id;
   }
@@ -1024,6 +1034,7 @@ export class FakeBackend {
       birth: summary("birth"),
       death: summary("death"),
       updatedAt: person.updatedAt,
+      labels: [...person.labels],
     };
   }
 
@@ -1043,6 +1054,8 @@ export class FakeBackend {
       families: this.families,
       sources: this.sources,
       repositories: this.repositories,
+      associations: this.associations,
+      labels: this.labels,
     });
   }
 
@@ -1086,6 +1099,11 @@ export class FakeBackend {
         return this.edit("deletePerson", short(person.name), () => {
           if (this.mainPerson === id) this.mainPerson = null;
           this.removeFromFamilies(id);
+          for (const [key, association] of this.associations) {
+            if (association.personId === id || association.associateId === id) {
+              this.associations.delete(key);
+            }
+          }
           this.people.delete(id);
         });
       }
@@ -1130,6 +1148,8 @@ export class FakeBackend {
           this.families = state.families;
           this.sources = state.sources;
           this.repositories = state.repositories;
+          this.associations = state.associations;
+          this.labels = state.labels;
           to.push(change);
         }
         return this.historyState();
@@ -1651,6 +1671,134 @@ export class FakeBackend {
         return null;
       case "export_media":
         return this.media.size;
+      default:
+        return this.handleRelations(cmd, args);
+    }
+  }
+
+  /** Puts labels into the open tree (without undo history). Returns their ids. */
+  addLabels(...labels: LabelData[]): number[] {
+    return labels.map((label) => {
+      const id = this.nextId++;
+      this.labels.set(id, { ...label, id });
+      return id;
+    });
+  }
+
+  /** Puts other relations into the open tree (without undo history). */
+  addAssociations(...associations: AssociationData[]): number[] {
+    return associations.map((association) => {
+      const id = this.nextId++;
+      this.associations.set(id, { ...association, id });
+      return id;
+    });
+  }
+
+  private checkLabel(data: LabelData, id: number | null): LabelData {
+    const name = data.name.trim();
+    if (!name) throw { code: "invalidInput", message: "the label has no name" };
+    const same = [...this.labels.values()].find(
+      (other) => other.id !== id && other.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (same) throw { code: "alreadyExists", message: `there is already a label ${same.name}` };
+    return { name, color: data.color };
+  }
+
+  private handleRelations(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "associations": {
+        const personId = args.personId as number;
+        this.getPerson(personId);
+        return [...this.associations.values()]
+          .filter((a) => a.personId === personId || a.associateId === personId)
+          .sort(
+            (a, b) =>
+              Number(a.personId !== personId) - Number(b.personId !== personId) || a.id - b.id,
+          )
+          .map((a): Association => {
+            const event = [...this.people.values(), ...this.families.values()]
+              .flatMap((owner) => owner.events)
+              .find((e) => e.id === a.eventId);
+            return {
+              ...structuredClone(a),
+              person: this.brief(a.personId),
+              associate: this.brief(a.associateId),
+              event: event
+                ? {
+                    id: event.id as number,
+                    kind: event.kind,
+                    customKind: event.customKind,
+                    date: event.date,
+                  }
+                : null,
+            };
+          });
+      }
+      case "add_association": {
+        const data = args.association as AssociationData;
+        if (data.personId === data.associateId) {
+          throw { code: "invalidInput", message: "the same person" };
+        }
+        let newId = 0;
+        const history = this.edit(
+          "addAssociation",
+          shortName(this.getPerson(data.personId).name),
+          () => {
+            newId = this.nextId++;
+            this.associations.set(newId, { ...structuredClone(data), id: newId });
+          },
+        );
+        return { value: newId, history };
+      }
+      case "update_association": {
+        const data = args.association as AssociationData;
+        return this.edit("editAssociation", shortName(this.getPerson(data.personId).name), () => {
+          this.associations.set(id, { ...structuredClone(data), id });
+        });
+      }
+      case "delete_association": {
+        const old = this.associations.get(id);
+        if (!old) throw { code: "recordNotFound", message: `relation ${id}` };
+        return this.edit("deleteAssociation", shortName(this.getPerson(old.personId).name), () => {
+          this.associations.delete(id);
+        });
+      }
+      case "list_labels":
+        return [...this.labels.values()].map((label): Label => ({
+          ...label,
+          count: [...this.people.values()].filter((p) => p.labels.includes(label.id)).length,
+        }));
+      case "create_label": {
+        const data = this.checkLabel(args.label as LabelData, null);
+        let newId = 0;
+        const history = this.edit("addLabel", data.name, () => {
+          newId = this.nextId++;
+          this.labels.set(newId, { ...data, id: newId });
+        });
+        return { value: newId, history };
+      }
+      case "update_label": {
+        const data = this.checkLabel(args.label as LabelData, id);
+        return this.edit("editLabel", data.name, () => this.labels.set(id, { ...data, id }));
+      }
+      case "delete_label": {
+        const old = this.labels.get(id);
+        if (!old) throw { code: "recordNotFound", message: `label ${id}` };
+        return this.edit("deleteLabel", old.name, () => {
+          this.labels.delete(id);
+          for (const person of this.people.values()) {
+            person.labels = person.labels.filter((label) => label !== id);
+          }
+        });
+      }
+      case "set_person_labels": {
+        const person = this.getPerson(args.personId as number);
+        const labels = args.labels as number[];
+        return this.edit("editLabels", shortName(person.name), () => {
+          person.labels = [...labels].sort((a, b) => a - b);
+        });
+      }
       default:
         throw new Error(`FakeBackend: unexpected command ${cmd}`);
     }
