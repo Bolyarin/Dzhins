@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { ProfilePhoto } from "./media";
 import type { DateValue } from "../lib/dates";
 import type { HistoryState } from "./history";
 import type { Edited, EventData, NameFields, PersonData, Sex } from "./people";
@@ -49,6 +50,11 @@ export interface PersonBrief {
   name: NameFields;
   birth: DateValue | null;
   death: DateValue | null;
+  /** Where the first birth took place, or "". */
+  birthPlace: string;
+  /** Whether the person counts as deceased (spec 5.1). */
+  deceased: boolean;
+  photo: ProfilePhoto | null;
 }
 
 export interface ChildBrief {
@@ -76,6 +82,8 @@ export interface SiblingBrief {
 
 /** The relatives of one person (spec 6.4). */
 export interface PersonFamily {
+  /** The person themself. */
+  person: PersonBrief;
   parents: FamilyBrief[];
   /** By date. */
   couples: FamilyBrief[];

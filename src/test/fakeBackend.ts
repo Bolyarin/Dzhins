@@ -174,6 +174,7 @@ function hasThumbnail(fileName: string): boolean {
 }
 
 interface FakeState {
+  mainPerson: number | null;
   media: Map<number, StoredMedia>;
   people: Map<number, Person>;
   places: Map<number, StoredPlace>;
@@ -260,6 +261,8 @@ export class FakeBackend {
   repositories = new Map<number, StoredRepository>();
   /** The media items of the open tree, by id. */
   media = new Map<number, StoredMedia>();
+  /** The person the family view starts from. */
+  mainPerson: number | null = null;
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | string[] | null = null;
@@ -540,12 +543,16 @@ export class FakeBackend {
     const person = this.getPerson(personId);
     const date = (kind: EventData["kind"]) =>
       person.events.find((e) => e.kind === kind && e.date)?.date ?? null;
+    const birth = person.events.find((e) => e.kind === "birth");
     return {
       id: person.id,
       sex: person.sex,
       name: { ...person.name },
       birth: date("birth"),
       death: date("death"),
+      birthPlace: birth?.place && "id" in birth.place ? this.placeTitle(birth.place.id) : "",
+      deceased: this.toSummary(person).deceased,
+      photo: person.photo ? structuredClone(person.photo) : null,
     };
   }
 
@@ -591,6 +598,7 @@ export class FakeBackend {
       }
     }
     return {
+      person: this.brief(personId),
       parents: parentFamilies.map((f) => this.familyBrief(f)),
       couples: this.couplesOf(personId).map((f) => this.familyBrief(f)),
       siblings: this.byBirth(siblings, (s) => s.id).map((s) => ({
@@ -634,9 +642,14 @@ export class FakeBackend {
         }
         break;
       }
-      case "partner":
-        this.insertFamily(familyData(personId, relativeId, [], { kind: "marriage" }));
+      case "partner": {
+        // A couple with an empty place is filled; otherwise a new couple.
+        const open = relative.familyId === null ? undefined : this.families.get(relative.familyId);
+        if (open && open.partner1 === null) open.partner1 = relativeId;
+        else if (open && open.partner2 === null) open.partner2 = relativeId;
+        else this.insertFamily(familyData(personId, relativeId, [], { kind: "marriage" }));
         break;
+      }
       case "child": {
         const couples = this.couplesOf(personId);
         let family = relative.familyId === null ? undefined : this.getFamily(relative.familyId);
@@ -776,6 +789,7 @@ export class FakeBackend {
 
   private snapshot(): FakeState {
     return structuredClone({
+      mainPerson: this.mainPerson,
       media: this.media,
       people: this.people,
       places: this.places,
@@ -823,8 +837,18 @@ export class FakeBackend {
       case "delete_person": {
         const person = this.getPerson(id);
         return this.edit("deletePerson", short(person.name), () => {
+          if (this.mainPerson === id) this.mainPerson = null;
           this.removeFromFamilies(id);
           this.people.delete(id);
+        });
+      }
+      case "main_person":
+        return this.mainPerson;
+      case "set_main_person": {
+        const personId = args.personId as number | null;
+        const subject = personId === null ? "" : short(this.getPerson(personId).name);
+        return this.edit("setMainPerson", subject, () => {
+          this.mainPerson = personId;
         });
       }
       case "add_sample_people": {
@@ -842,6 +866,7 @@ export class FakeBackend {
         const change = from.pop();
         if (change) {
           const state = structuredClone(cmd === "undo" ? change.before : change.after);
+          this.mainPerson = state.mainPerson;
           this.media = state.media;
           this.people = state.people;
           this.places = state.places;

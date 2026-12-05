@@ -1137,34 +1137,7 @@ impl TreeFile {
 
     /// The profile photo of a person, if they have one.
     pub fn profile_photo(&self, person: i64) -> AppResult<Option<ProfilePhoto>> {
-        let row = self
-            .conn
-            .query_row(
-                "SELECT media.id, media_file.sha256, person.photo_crop FROM person
-                 JOIN media ON media.id = person.photo_id
-                 JOIN media_file ON media_file.id = media.file_id
-                 WHERE person.id = ?1",
-                [person],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, Vec<u8>>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
-                },
-            )
-            .optional()?;
-        row.map(|(media_id, sha256, crop)| {
-            Ok(ProfilePhoto {
-                media_id,
-                key: file_key(&sha256),
-                crop: match crop {
-                    Some(text) => Crop::parse(&text)?,
-                    None => Crop::FULL,
-                },
-            })
-        })
-        .transpose()
+        profile_photo(&self.conn, person)
     }
 
     /// The stored file with this key.
@@ -1292,6 +1265,37 @@ impl TreeFile {
         }
         Ok(items.len())
     }
+}
+
+/// The profile photo of a person, if they have one.
+pub(super) fn profile_photo(conn: &Connection, person: i64) -> AppResult<Option<ProfilePhoto>> {
+    let row = conn
+        .query_row(
+            "SELECT media.id, media_file.sha256, person.photo_crop FROM person
+                 JOIN media ON media.id = person.photo_id
+                 JOIN media_file ON media_file.id = media.file_id
+                 WHERE person.id = ?1",
+            [person],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Vec<u8>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    row.map(|(media_id, sha256, crop)| {
+        Ok(ProfilePhoto {
+            media_id,
+            key: file_key(&sha256),
+            crop: match crop {
+                Some(text) => Crop::parse(&text)?,
+                None => Crop::FULL,
+            },
+        })
+    })
+    .transpose()
 }
 
 /// The links of a media item: (link id, record), in the order they were added.

@@ -40,6 +40,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 6,
         sql: include_str!("migrations/0006_media.sql"),
     },
+    Migration {
+        version: 7,
+        sql: include_str!("migrations/0007_tree_settings.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -253,6 +257,26 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_version_6_file_gets_tree_settings() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..6]).unwrap();
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 6);
+        let main: Option<i64> = conn
+            .query_row(
+                "SELECT main_person_id FROM tree_setting WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(main, None);
+        // There is only ever one row.
+        assert!(
+            conn.execute("INSERT INTO tree_setting (id) VALUES (2)", [])
+                .is_err()
+        );
     }
 
     #[test]

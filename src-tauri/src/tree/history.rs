@@ -61,6 +61,8 @@ pub enum Action {
     UnlinkMedia,
     /// The profile photo set, changed or removed.
     EditPhoto,
+    /// The person the family view starts from; the subject is their name.
+    SetMainPerson,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

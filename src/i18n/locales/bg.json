@@ -469,6 +469,24 @@
     "remove": "Махни профилната снимка",
     "hint": "Профилната снимка се избира от медията на човека по-долу."
   },
+  "familyView": {
+    "goTo": "Отиди на човек",
+    "empty": "В дървото още няма хора.",
+    "addFirst": "Добави първия човек",
+    "parentsSwitch": "Родители",
+    "couplesSwitch": "Двойки",
+    "couple": "Двойка",
+    "centre": "В центъра",
+    "edit": "Редактирай",
+    "profile": "Отвори профила",
+    "profileShort": "Профил",
+    "makeMain": "Направи основен човек",
+    "isMain": "Основен човек",
+    "addTitle": "Нов роднина",
+    "born": "Раждане",
+    "died": "Смърт",
+    "deceased": "Починал(а), без дата на смъртта"
+  },
   "dates": {
     "placeholder": "напр. 5.3.1890, около 1890, между 1880 и 1885",
     "understood": "Разбрано като: {{date}}",
@@ -563,7 +581,8 @@
       "deleteMedia": "изтриване на медия {{subject}}",
       "linkMedia": "добавяне на медия към {{subject}}",
       "unlinkMedia": "махане на медия от {{subject}}",
-      "editPhoto": "профилна снимка на {{subject}}"
+      "editPhoto": "профилна снимка на {{subject}}",
+      "setMainPerson": "основен човек {{subject}}"
     }
   },
   "errors": {
@@ -598,7 +617,14 @@
       "givenPatronymicSurname": "Иван Георгиев Петров",
       "surnameGiven": "Петров, Иван"
     },
-    "dateFormat": "Формат на датите"
+    "dateFormat": "Формат на датите",
+    "personBox": "Кутийка на човек",
+    "boxPhoto": "Профилна снимка",
+    "boxYears": "Години",
+    "boxBirthPlace": "Място на раждане",
+    "boxColors": "Цветове по пол",
+    "boxReset": "Цветове по подразбиране",
+    "boxPreview": "Пример"
   },
   "languages": {
     "bg": "Български",

@@ -456,6 +456,24 @@ fn place_missing(id: i64) -> AppError {
     )
 }
 
+/// The full name of one place: "Баня, Пловдив, България".
+pub(super) fn place_title(conn: &Connection, id: i64) -> AppResult<String> {
+    let mut parts = Vec::new();
+    let mut current = Some(id);
+    while let Some(place) = current
+        && parts.len() < MAX_TITLE_PARTS
+    {
+        let row: Option<(Option<i64>, String)> = conn
+            .prepare_cached("SELECT parent_id, name FROM place WHERE id = ?1")?
+            .query_row([place], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((parent, name)) = row else { break };
+        parts.push(name);
+        current = parent;
+    }
+    Ok(parts.join(", "))
+}
+
 /// The full name of every place: "Баня, Пловдив, България".
 pub(super) fn place_titles(conn: &Connection) -> AppResult<HashMap<i64, String>> {
     let mut stmt = conn.prepare("SELECT id, parent_id, name FROM place")?;

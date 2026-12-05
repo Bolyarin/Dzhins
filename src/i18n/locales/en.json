@@ -469,6 +469,24 @@
     "remove": "Remove the profile photo",
     "hint": "The profile photo is chosen from the person’s media below."
   },
+  "familyView": {
+    "goTo": "Go to person",
+    "empty": "There is nobody in the tree yet.",
+    "addFirst": "Add the first person",
+    "parentsSwitch": "Parents",
+    "couplesSwitch": "Couples",
+    "couple": "Couple",
+    "centre": "Centre",
+    "edit": "Edit",
+    "profile": "Open profile",
+    "profileShort": "Profile",
+    "makeMain": "Make main person",
+    "isMain": "Main person",
+    "addTitle": "New relative",
+    "born": "Birth",
+    "died": "Death",
+    "deceased": "Deceased, no date of death"
+  },
   "dates": {
     "placeholder": "e.g. 5.3.1890, abt 1890, between 1880 and 1885",
     "understood": "Read as: {{date}}",
@@ -563,7 +581,8 @@
       "deleteMedia": "deleting media {{subject}}",
       "linkMedia": "adding media to {{subject}}",
       "unlinkMedia": "removing media from {{subject}}",
-      "editPhoto": "profile photo of {{subject}}"
+      "editPhoto": "profile photo of {{subject}}",
+      "setMainPerson": "main person {{subject}}"
     }
   },
   "errors": {
@@ -598,7 +617,14 @@
       "givenPatronymicSurname": "Ivan Georgiev Petrov",
       "surnameGiven": "Petrov, Ivan"
     },
-    "dateFormat": "Date format"
+    "dateFormat": "Date format",
+    "personBox": "Person box",
+    "boxPhoto": "Profile photo",
+    "boxYears": "Years",
+    "boxBirthPlace": "Birth place",
+    "boxColors": "Colours by sex",
+    "boxReset": "Default colours",
+    "boxPreview": "Example"
   },
   "languages": {
     "bg": "Български",

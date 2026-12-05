@@ -14,7 +14,14 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { IconArrowLeft, IconCrop, IconPencil, IconTrash, IconUsers } from "@tabler/icons-react";
+import {
+  IconArrowLeft,
+  IconCrop,
+  IconPencil,
+  IconSitemap,
+  IconTrash,
+  IconUsers,
+} from "@tabler/icons-react";
 import { notifications } from "@mantine/notifications";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -227,6 +234,14 @@ export function ProfilePage() {
           </Stack>
         </Group>
         <Group gap="xs" wrap="nowrap">
+          <Button
+            variant="default"
+            leftSection={<IconSitemap size={16} />}
+            component={Link}
+            to={`/family/${person.id}`}
+          >
+            {t("nav.family")}
+          </Button>
           <Button
             variant="default"
             leftSection={<IconUsers size={16} />}
