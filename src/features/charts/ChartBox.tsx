@@ -10,9 +10,6 @@ import { BOX_WIDTH, fitText, type PlacedBox } from "./layout";
 
 interface ChartBoxProps {
   box: PlacedBox;
-  height: number;
-  /** Where the "more" mark goes: towards the next generation. */
-  moreAt: "right" | "bottom";
   selected: boolean;
   settings: BoxSettings;
   nameFormat: NameFormat;
@@ -27,8 +24,6 @@ const PADDING = 12;
 /** A person box drawn in SVG for the charts (spec 6.1, 6.11). */
 export const ChartBox = memo(function ChartBox({
   box,
-  height,
-  moreAt,
   selected,
   settings,
   nameFormat,
@@ -37,14 +32,16 @@ export const ChartBox = memo(function ChartBox({
   onMenu,
 }: ChartBoxProps) {
   const { t } = useTranslation();
-  const { person } = box;
+  const { person, height, moreAt } = box;
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
   const years = lifespan(person.birth, person.death, t);
   const color = settings.colors[person.sex];
   const textX = settings.photo ? PADDING + AVATAR + 10 : PADDING;
   const textWidth = BOX_WIDTH - textX - PADDING - (box.hasMore && moreAt === "right" ? 10 : 0);
   const more =
-    moreAt === "right" ? { x: BOX_WIDTH, y: height / 2 } : { x: BOX_WIDTH / 2, y: height };
+    moreAt === "right"
+      ? { x: BOX_WIDTH, y: height / 2 }
+      : { x: BOX_WIDTH / 2, y: moreAt === "top" ? 0 : height };
   const partners = box.partners
     .map((partner) => partner.name.given || formatName(partner.name, nameFormat))
     .filter(Boolean)

@@ -3,6 +3,8 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconBook,
+  IconChartArcs,
+  IconHourglassHigh,
   IconMapPin,
   IconPhoto,
   IconSitemap,
@@ -14,6 +16,8 @@ export type TreeNavKey =
   | "family"
   | "ancestors"
   | "descendants"
+  | "hourglass"
+  | "fan"
   | "people"
   | "places"
   | "sources"
@@ -33,6 +37,8 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "family", path: "/family", icon: IconSitemap, step: "1.7" },
   { key: "ancestors", path: "/ancestors", icon: IconArrowUp, step: "1.8" },
   { key: "descendants", path: "/descendants", icon: IconArrowDown, step: "1.8" },
+  { key: "hourglass", path: "/hourglass", icon: IconHourglassHigh, step: "2.1" },
+  { key: "fan", path: "/fan", icon: IconChartArcs, step: "2.1" },
   { key: "people", path: "/people", icon: IconUsers, step: "1.2" },
   { key: "places", path: "/places", icon: IconMapPin, step: "1.3" },
   { key: "sources", path: "/sources", icon: IconBook, step: "1.5" },
@@ -40,5 +46,5 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "treeSettings", path: "/tree-settings", icon: IconAdjustments, step: "1.12" },
 ];
 
-/** The views of the tree, which Ctrl+1 … Ctrl+7 open in this order (spec 10). */
+/** The views of the tree, which Ctrl+1 … Ctrl+9 open in this order (spec 10). */
 export const TREE_VIEW_ITEMS = TREE_NAV_ITEMS.filter((item) => item.key !== "treeSettings");

@@ -1,0 +1,116 @@
+import { memo, type KeyboardEvent, type MouseEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { PersonBrief } from "../../api/families";
+import { lifespan } from "../families/relatives";
+import { formatName, type NameFormat } from "../people/names";
+import type { BoxSettings } from "../family/boxSettings";
+import classes from "./Chart.module.css";
+import { FAN_CENTRE_RADIUS, type FanPlace as Place } from "./fan";
+import { fitText } from "./layout";
+
+interface FanPlaceProps {
+  place: Place;
+  selected: boolean;
+  settings: BoxSettings;
+  nameFormat: NameFormat;
+  onSelect: (person: PersonBrief) => void;
+  onOpen: (person: PersonBrief) => void;
+  onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
+}
+
+/** The room along a text: the width of the place for texts along the arc. */
+function textWidth(place: Place): number {
+  if (place.text.kind === "centre") return FAN_CENTRE_RADIUS * 1.6;
+  if (place.text.kind === "radial") return place.text.width;
+  const radius = Math.hypot(place.x, place.y);
+  return radius * (Math.PI / 2 ** place.ring) - 12;
+}
+
+/** A person (or an empty place) on the fan chart (spec 6.12). */
+export const FanPlace = memo(function FanPlace({
+  place,
+  selected,
+  settings,
+  nameFormat,
+  onSelect,
+  onOpen,
+  onMenu,
+}: FanPlaceProps) {
+  const { t } = useTranslation();
+  const { person } = place;
+  if (!person) return <path d={place.path} className={classes.fanEmpty} aria-hidden />;
+
+  const name = formatName(person.name, nameFormat) || t("people.unnamed");
+  const years = lifespan(person.birth, person.death, t);
+  const width = textWidth(place);
+  const nameSize = place.ring === 0 ? 14 : 12;
+  const texts =
+    place.lines >= 2 && years
+      ? [
+          { text: fitText(name, width, nameSize), className: classes.name, dy: -4 },
+          { text: fitText(years, width, 11), className: classes.detail, dy: 11 },
+        ]
+      : place.lines >= 1
+        ? [{ text: fitText(name, width, nameSize), className: classes.name, dy: 4 }]
+        : [];
+  const rotate = place.text.kind === "centre" ? 0 : place.text.rotate;
+
+  const menuAt = (event: MouseEvent<SVGGElement>) => {
+    event.preventDefault();
+    onSelect(person);
+    onMenu(person, { x: event.clientX, y: event.clientY });
+  };
+  const keys = (event: KeyboardEvent<SVGGElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      onOpen(person);
+    } else if (event.key === " ") {
+      event.preventDefault();
+      onSelect(person);
+    } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      onSelect(person);
+      onMenu(person, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    }
+  };
+
+  return (
+    <g
+      className={classes.fanPlace}
+      data-selected={selected || undefined}
+      role="button"
+      tabIndex={0}
+      aria-label={[name, years].filter(Boolean).join(", ")}
+      aria-pressed={selected}
+      onClick={() => onSelect(person)}
+      onDoubleClick={() => onOpen(person)}
+      onContextMenu={menuAt}
+      onKeyDown={keys}
+    >
+      <title>{[name, years, person.birthPlace].filter(Boolean).join("\n")}</title>
+      <path d={place.path} className={classes.fanBack} />
+      <path
+        d={place.path}
+        className={classes.fanBody}
+        fill={settings.colors[person.sex]}
+        fillOpacity={person.deceased ? 0.16 : 0.32}
+      />
+      <g transform={`translate(${place.x},${place.y}) rotate(${rotate})`}>
+        {texts.map((line) => (
+          <text key={line.dy} y={line.dy} textAnchor="middle" className={line.className}>
+            {line.text}
+          </text>
+        ))}
+      </g>
+      {place.hasMore && (
+        <g className={classes.more} aria-label={t("charts.more")}>
+          <circle cx={place.more.x} cy={place.more.y} r={7} />
+          <text x={place.more.x} y={place.more.y + 4} textAnchor="middle">
+            +
+          </text>
+        </g>
+      )}
+    </g>
+  );
+});

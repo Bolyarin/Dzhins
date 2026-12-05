@@ -1,19 +1,33 @@
-import { Button, Group, Kbd, Paper, Select, Stack, Table, Text } from "@mantine/core";
+import { Button, Group, Kbd, Paper, Select, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconFolder } from "@tabler/icons-react";
 import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { pickFolder } from "../../api/dialogs";
 import { treesApi } from "../../api/trees";
-import { GENERATION_CHOICES, generationSettings } from "../charts/generations";
+import { CHART_KINDS, GENERATION_CHOICES, generationSettings } from "../charts/generations";
+import type { ChartKind } from "../charts/layout";
 import { treeFolderSetting } from "../trees/treeFolder";
 import { useStoredValue } from "./preferences";
 
-/** How many generations the ancestor and descendant charts show (spec 9). */
+/** The number of generations of one chart. */
+function GenerationSelect({ kind }: { kind: ChartKind }) {
+  const { t } = useTranslation();
+  const setting = generationSettings[kind];
+  const generations = useStoredValue(setting);
+  return (
+    <Select
+      label={t(`nav.${kind}`)}
+      data={GENERATION_CHOICES}
+      value={String(generations)}
+      onChange={(value) => value && setting.set(Number(value))}
+      allowDeselect={false}
+    />
+  );
+}
+
+/** How many generations each chart shows (spec 9). */
 export function ChartSettingsSection() {
   const { t } = useTranslation();
-  const ancestors = useStoredValue(generationSettings.ancestors);
-  const descendants = useStoredValue(generationSettings.descendants);
-
   return (
     <Paper withBorder p="lg">
       <Stack gap="xs">
@@ -21,22 +35,11 @@ export function ChartSettingsSection() {
         <Text size="sm" c="dimmed">
           {t("settings.generationsHint")}
         </Text>
-        <Group grow>
-          <Select
-            label={t("settings.ancestorGenerations")}
-            data={GENERATION_CHOICES}
-            value={String(ancestors)}
-            onChange={(value) => value && generationSettings.ancestors.set(Number(value))}
-            allowDeselect={false}
-          />
-          <Select
-            label={t("settings.descendantGenerations")}
-            data={GENERATION_CHOICES}
-            value={String(descendants)}
-            onChange={(value) => value && generationSettings.descendants.set(Number(value))}
-            allowDeselect={false}
-          />
-        </Group>
+        <SimpleGrid cols={2}>
+          {CHART_KINDS.map((kind) => (
+            <GenerationSelect key={kind} kind={kind} />
+          ))}
+        </SimpleGrid>
       </Stack>
     </Paper>
   );
@@ -110,7 +113,7 @@ const SHORTCUTS: readonly {
     ],
   },
   { action: "newPerson", keys: [["Ctrl", "N"]] },
-  { action: "views", keys: [["Ctrl", "1 … 7"]] },
+  { action: "views", keys: [["Ctrl", "1 … 9"]] },
   { action: "export", keys: [["Ctrl", "E"]] },
   { action: "settings", keys: [["Ctrl", ","]] },
 ];

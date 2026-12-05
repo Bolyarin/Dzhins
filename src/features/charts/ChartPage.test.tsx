@@ -181,3 +181,79 @@ describe("adding a child from a chart", () => {
     );
   });
 });
+
+describe("the hourglass", () => {
+  it("shows the ancestors and the descendants of the person together", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/hourglass/${ids.ivan}`);
+
+    await waitFor(async () =>
+      expect(await boxes("Пясъчен часовник")).toEqual([
+        "Иван Петров, р. 1890",
+        "Анна Петрова, р. 1920",
+        "Петър Петров, р. 1925",
+        "Борис Петров, р. 1935",
+        "Георги Петров, р. 1860",
+        "Мария Петрова, р. 1865",
+        "Стоян Петров, р. 1830",
+      ]),
+    );
+    expect(backend.callsTo("ancestors").at(-1)).toEqual({ personId: ids.ivan, generations: 3 });
+    expect(backend.callsTo("descendants").at(-1)).toEqual({ personId: ids.ivan, generations: 3 });
+    const region = await chart("Пясъчен часовник");
+    const ivan = within(region).getByRole("button", { name: /Иван Петров/ });
+    expect(within(ivan).getByText("⚭ Елена, Вера")).toBeInTheDocument();
+
+    // Two generations: Стоян is beyond, so Георги has the "more" mark.
+    await user.click(screen.getByLabelText("Поколения", { selector: "input" }));
+    await user.click(await screen.findByRole("option", { name: "2" }));
+    await waitFor(async () => expect(await boxes("Пясъчен часовник")).toHaveLength(6));
+    const georgi = within(await chart("Пясъчен часовник")).getByRole("button", { name: /Георги/ });
+    expect(within(georgi).getByLabelText("Има още поколения")).toBeInTheDocument();
+    expect(localStorage.getItem("dzhins.chart.hourglass.generations")).toBe("2");
+  });
+});
+
+describe("the fan chart", () => {
+  it("shows the ancestors in rings and centres a person with a double click", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/fan/${ids.ivan}`);
+
+    await waitFor(async () =>
+      expect(await boxes("Ветрило")).toEqual([
+        "Иван Петров, р. 1890",
+        "Георги Петров, р. 1860",
+        "Стоян Петров, р. 1830",
+        "Мария Петрова, р. 1865",
+      ]),
+    );
+    expect(backend.callsTo("ancestors").at(-1)).toEqual({ personId: ids.ivan, generations: 5 });
+
+    const region = await chart("Ветрило");
+    await user.click(within(region).getByRole("button", { name: /Мария Петрова/ }));
+    expect(await screen.findByRole("complementary", { name: "Мария Петрова" })).toBeInTheDocument();
+    await user.dblClick(within(region).getByRole("button", { name: /Георги Петров/ }));
+    await waitFor(async () =>
+      expect(await boxes("Ветрило")).toEqual(["Георги Петров, р. 1860", "Стоян Петров, р. 1830"]),
+    );
+
+    fireEvent.contextMenu(
+      within(await chart("Ветрило")).getByRole("button", { name: /Стоян Петров/ }),
+    );
+    expect(await screen.findByRole("menuitem", { name: "Добави баща" })).toBeInTheDocument();
+  });
+
+  it("is in the menu after the descendants", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/descendants/${ids.maria}`);
+    await waitFor(async () => expect(await boxes("Потомци")).not.toHaveLength(0));
+    await user.click(screen.getByRole("link", { name: "Ветрило" }));
+    await waitFor(async () => expect((await boxes("Ветрило"))[0]).toBe("Мария Петрова, р. 1865"));
+    const links = screen.getAllByRole("link").map((link) => link.textContent);
+    expect(links.indexOf("Пясъчен часовник")).toBe(links.indexOf("Потомци") + 1);
+    expect(links.indexOf("Ветрило")).toBe(links.indexOf("Потомци") + 2);
+  });
+});
