@@ -41,10 +41,12 @@ function fileStem(path: string): string {
 }
 
 function Count({ label, value }: { label: string; value: number }) {
+  // By the language of the app, not of the system.
+  const { i18n } = useTranslation();
   return (
     <Stack gap={0}>
       <Text fw={600} size="lg">
-        {value.toLocaleString()}
+        {value.toLocaleString(i18n.language)}
       </Text>
       <Text size="sm" c="dimmed">
         {label}
