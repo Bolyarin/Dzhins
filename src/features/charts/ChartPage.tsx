@@ -35,13 +35,18 @@ import { GENERATION_CHOICES, generationSettings } from "./generations";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
 import { ChartBox } from "./ChartBox";
+import { layoutFan } from "./fan";
+import { FanPlace } from "./FanPlace";
 import {
   BOX_WIDTH,
   fitTransform,
   layoutChart,
+  layoutHourglass,
   overlaps,
   type Area,
   type ChartKind,
+  type ChartLayout,
+  type TreeChartKind,
 } from "./layout";
 
 /** Smallest zoom: enough to fit 10 full generations. */
@@ -49,7 +54,30 @@ const MIN_SCALE = 0.01;
 /** Around this zoom only the boxes are drawn, without texts and photos. */
 const DETAIL_SCALE = 0.4;
 
-/** The ancestor or descendant chart of a person (spec 6.11). */
+/** What a chart shows, as the Rust side gives it. */
+type ChartData =
+  | { kind: TreeChartKind; root: AncestorNode | DescendantNode }
+  | { kind: "hourglass"; ancestors: AncestorNode; descendants: DescendantNode }
+  | { kind: "fan"; root: AncestorNode };
+
+async function loadChart(kind: ChartKind, focus: number, generations: number): Promise<ChartData> {
+  switch (kind) {
+    case "ancestors":
+    case "fan":
+      return { kind, root: await familiesApi.ancestors(focus, generations) };
+    case "descendants":
+      return { kind, root: await familiesApi.descendants(focus, generations) };
+    case "hourglass": {
+      const [ancestors, descendants] = await Promise.all([
+        familiesApi.ancestors(focus, generations),
+        familiesApi.descendants(focus, generations),
+      ]);
+      return { kind, ancestors, descendants };
+    }
+  }
+}
+
+/** The ancestor, descendant, hourglass or fan chart of a person (spec 6.11, 6.12). */
 export function ChartPage({ kind }: { kind: ChartKind }) {
   const { t } = useTranslation();
   const { id } = useParams();
@@ -144,10 +172,7 @@ function Chart({
   const { revision } = useOpenTree();
   const settings = useBoxSettings();
   const nameFormat = useNameFormat();
-  const [data, setData] = useState<{
-    generations: number;
-    root: AncestorNode | DescendantNode;
-  } | null>(null);
+  const [data, setData] = useState<{ generations: number; chart: ChartData } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState(focus);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -165,11 +190,10 @@ function Chart({
 
   useEffect(() => {
     let cancelled = false;
-    const load = kind === "ancestors" ? familiesApi.ancestors : familiesApi.descendants;
-    load(focus, generations)
-      .then((root) => {
+    loadChart(kind, focus, generations)
+      .then((chart) => {
         if (cancelled) return;
-        setData({ generations, root });
+        setData({ generations, chart });
         setError(null);
       })
       .catch((err: unknown) => {
@@ -184,7 +208,19 @@ function Chart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, focus, generations, revision]);
 
-  const layout = useMemo(() => (data ? layoutChart(kind, data.root) : null), [kind, data]);
+  const layout = useMemo((): ChartLayout | null => {
+    const chart = data?.chart;
+    if (!chart || chart.kind === "fan") return null;
+    if (chart.kind === "hourglass") return layoutHourglass(chart.ancestors, chart.descendants);
+    return layoutChart(chart.kind, chart.root);
+  }, [data]);
+  const fan = useMemo(
+    () => (data?.chart.kind === "fan" ? layoutFan(data.chart.root, data.generations) : null),
+    [data],
+  );
+  const bounds = layout?.bounds ?? fan?.bounds ?? null;
+  // The outline of the selected place is drawn again on top of its neighbours.
+  const selectedPlace = fan?.places.find((place) => place.person?.id === selected);
 
   // Only the boxes near the visible part are in the page (null: all of them), so
   // zooming stays smooth with a thousand boxes. Far out all are drawn, without texts.
@@ -192,11 +228,10 @@ function Chart({
   const drawnRef = useRef<Area | null>(null);
   const shown = useMemo(() => {
     if (!layout || !drawn) return layout;
-    const height = layout.boxHeight;
     return {
       ...layout,
       boxes: layout.boxes.filter((box) =>
-        overlaps(drawn, { x0: box.x, y0: box.y, x1: box.x + BOX_WIDTH, y1: box.y + height }),
+        overlaps(drawn, { x0: box.x, y0: box.y, x1: box.x + BOX_WIDTH, y1: box.y + box.height }),
       ),
       links: layout.links.filter((link) => overlaps(drawn, link.area)),
     };
@@ -272,18 +307,18 @@ function Chart({
     return () => {
       selection.on(".zoom", null);
     };
-  }, [layout !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bounds !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
-    if (!svg || !behavior || !layout) return;
-    const { x, y, k } = fitTransform(layout.bounds, {
+    if (!svg || !behavior || !bounds) return;
+    const { x, y, k } = fitTransform(bounds, {
       width: svg.clientWidth,
       height: svg.clientHeight,
     });
     select(svg).call(behavior.transform, zoomIdentity.translate(x, y).scale(k));
-  }, [layout]);
+  }, [bounds]);
 
   // A new chart is fitted to the screen: another person (the chart is mounted again)
   // or another number of generations. After an edit the view keeps its place.
@@ -309,7 +344,7 @@ function Chart({
       </Alert>
     );
   }
-  if (!layout) {
+  if (!bounds) {
     return (
       <Center h={200}>
         <Loader />
@@ -322,6 +357,19 @@ function Chart({
       <div className={classes.canvas}>
         <svg ref={svgRef} className={classes.svg} role="region" aria-label={t(`nav.${kind}`)}>
           <g ref={viewportRef}>
+            {fan?.places.map((place) => (
+              <FanPlace
+                key={place.key}
+                place={place}
+                selected={place.person?.id === selected}
+                settings={settings}
+                nameFormat={nameFormat}
+                onSelect={onSelect}
+                onOpen={onOpen}
+                onMenu={actions.openMenu}
+              />
+            ))}
+            {selectedPlace && <path d={selectedPlace.path} className={classes.fanSelection} />}
             {shown?.links.map((link) => (
               <path key={link.key} d={link.path} className={classes.link} />
             ))}
@@ -329,8 +377,6 @@ function Chart({
               <ChartBox
                 key={box.key}
                 box={box}
-                height={layout.boxHeight}
-                moreAt={kind === "ancestors" ? "right" : "bottom"}
                 selected={box.person.id === selected}
                 settings={settings}
                 nameFormat={nameFormat}

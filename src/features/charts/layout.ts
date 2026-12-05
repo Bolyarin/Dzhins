@@ -11,7 +11,13 @@ const ANCESTOR_GAP_Y = 16;
 const DESCENDANT_GAP_X = 24;
 const DESCENDANT_GAP_Y = 64;
 
-export type ChartKind = "ancestors" | "descendants";
+/** The charts of the tree (spec 6.11, 6.12). */
+export type ChartKind = "ancestors" | "descendants" | "hourglass" | "fan";
+/** The charts made of boxes in a tidy tree. */
+export type TreeChartKind = "ancestors" | "descendants";
+
+/** Where the "more" mark of a box goes: towards the next generation. */
+export type MoreAt = "right" | "bottom" | "top";
 
 /** A rectangle in chart coordinates. */
 export interface Area {
@@ -35,6 +41,9 @@ export interface PlacedBox {
   hasMore: boolean;
   x: number;
   y: number;
+  /** Descendant boxes are taller: they have a line for the partners. */
+  height: number;
+  moreAt: MoreAt;
   depth: number;
 }
 
@@ -78,7 +87,7 @@ function fromDescendants(node: DescendantNode): ChartDatum {
  * Lays out a chart with d3-hierarchy's tidy tree (spec 6.11). Ancestors grow to the
  * right (father above mother), descendants grow downwards.
  */
-export function layoutChart(kind: ChartKind, root: AncestorNode | DescendantNode): ChartLayout {
+export function layoutChart(kind: TreeChartKind, root: AncestorNode | DescendantNode): ChartLayout {
   const data =
     kind === "ancestors"
       ? fromAncestors(root as AncestorNode)
@@ -113,6 +122,8 @@ export function layoutChart(kind: ChartKind, root: AncestorNode | DescendantNode
       hasMore: node.data.hasMore,
       x,
       y,
+      height: boxHeight,
+      moreAt: kind === "ancestors" ? "right" : "bottom",
       depth: node.depth,
     });
   });
@@ -145,10 +156,18 @@ export function layoutChart(kind: ChartKind, root: AncestorNode | DescendantNode
     return { key: `${keys.get(link.source)}>${keys.get(link.target)}`, path, area };
   });
 
+  return withBounds(boxes, links, boxHeight);
+}
+
+function withBounds(
+  boxes: PlacedBox[],
+  links: ChartLayout["links"],
+  boxHeight: number,
+): ChartLayout {
   const minX = Math.min(...boxes.map((b) => b.x));
   const minY = Math.min(...boxes.map((b) => b.y));
   const maxX = Math.max(...boxes.map((b) => b.x + BOX_WIDTH));
-  const maxY = Math.max(...boxes.map((b) => b.y + boxHeight));
+  const maxY = Math.max(...boxes.map((b) => b.y + b.height));
   return {
     boxes,
     links,
@@ -157,6 +176,69 @@ export function layoutChart(kind: ChartKind, root: AncestorNode | DescendantNode
     boxHeight,
     bounds: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
   };
+}
+
+/**
+ * The hourglass (spec 6.12): the descendant chart below the person and the ancestors
+ * above, growing upwards with the father on the left.
+ */
+export function layoutHourglass(ancestors: AncestorNode, descendants: DescendantNode): ChartLayout {
+  const below = layoutChart("descendants", descendants);
+  const nodes = hierarchy(ancestors, (d) => d.parents);
+  const layout = tree<AncestorNode>()
+    .nodeSize([BOX_WIDTH + DESCENDANT_GAP_X, BOX_HEIGHT + DESCENDANT_GAP_Y])
+    .separation((a, b) => (a.parent === b.parent ? 1 : 1.2))(nodes);
+  // The person's box is the top box of the descendant chart; its x is d3's root (0).
+  const root = below.boxes[0];
+  const rootX = root ? root.x : -BOX_WIDTH / 2;
+  const place = (node: { x: number; depth: number }) => ({
+    x: rootX + node.x,
+    y: -node.depth * (BOX_HEIGHT + DESCENDANT_GAP_Y),
+  });
+
+  const keys = new Map<unknown, string>();
+  const boxes = [...below.boxes];
+  layout.each((node) => {
+    const parentKey = node.parent ? keys.get(node.parent) : "";
+    const key = `${parentKey}^${node.data.person.id}:${node.parent?.children?.indexOf(node) ?? 0}`;
+    keys.set(node, key);
+    if (!node.parent) return;
+    const { x, y } = place(node);
+    boxes.push({
+      key,
+      person: node.data.person,
+      partners: [],
+      hasMore: node.data.hasMore,
+      x,
+      y,
+      height: BOX_HEIGHT,
+      moreAt: "top",
+      depth: -node.depth,
+    });
+  });
+  const links = [
+    ...below.links,
+    ...layout.links().map((link) => {
+      const child = place(link.source);
+      const parent = place(link.target);
+      const x1 = child.x + BOX_WIDTH / 2;
+      const y1 = child.y;
+      const x2 = parent.x + BOX_WIDTH / 2;
+      const y2 = parent.y + BOX_HEIGHT;
+      const middle = y2 + (y1 - y2) / 2;
+      return {
+        key: `${keys.get(link.source)}<${keys.get(link.target)}`,
+        path: `M${x1},${y1}V${middle}H${x2}V${y2}`,
+        area: {
+          x0: Math.min(child.x, parent.x),
+          y0: parent.y,
+          x1: Math.max(child.x, parent.x) + BOX_WIDTH,
+          y1: child.y + BOX_HEIGHT,
+        },
+      };
+    }),
+  ];
+  return withBounds(boxes, links, DESCENDANT_BOX_HEIGHT);
 }
 
 /** The scale and offset that fit the bounds into a viewport, never above 1. */

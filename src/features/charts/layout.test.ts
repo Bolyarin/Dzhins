@@ -8,6 +8,7 @@ import {
   fitText,
   fitTransform,
   layoutChart,
+  layoutHourglass,
 } from "./layout";
 
 function person(id: number, given: string, sex: PersonBrief["sex"] = "unknown"): PersonBrief {
@@ -99,5 +100,50 @@ describe("chart layout", () => {
     const long = fitText("Христофор Константинов Хаджипетров-Стоянов", 160, 13);
     expect(long.endsWith("…")).toBe(true);
     expect(long.length).toBeLessThan(25);
+  });
+});
+
+describe("hourglass layout", () => {
+  it("puts the ancestors above the person and the descendants below", () => {
+    const ancestors = ancestor(1, "Иван", [
+      ancestor(2, "Георги", [ancestor(4, "Стоян")]),
+      ancestor(3, "Мария"),
+    ]);
+    const descendants: DescendantNode = {
+      person: person(1, "Иван"),
+      partners: [person(5, "Елена")],
+      children: [
+        { person: person(6, "Анна"), partners: [], children: [], hasMore: true },
+        { person: person(7, "Петър"), partners: [], children: [], hasMore: false },
+      ],
+      hasMore: false,
+    };
+    const layout = layoutHourglass(ancestors, descendants);
+    const at = (id: number) => {
+      const found = layout.boxes.filter((box) => box.person.id === id);
+      expect(found).toHaveLength(1);
+      return found[0] as (typeof layout.boxes)[number];
+    };
+    expect(layout.boxes).toHaveLength(6);
+
+    const ivan = at(1);
+    expect(ivan.y).toBe(0);
+    expect(ivan.height).toBe(DESCENDANT_BOX_HEIGHT);
+    expect(ivan.partners.map((p) => p.name.given)).toEqual(["Елена"]);
+    // Parents above, the father on the left, centred over the person.
+    expect(at(2).y + BOX_HEIGHT).toBeLessThan(0);
+    expect(at(2).x).toBeLessThan(at(3).x);
+    expect((at(2).x + at(3).x) / 2).toBeCloseTo(ivan.x);
+    expect(at(4).y).toBeLessThan(at(2).y);
+    expect(at(2).moreAt).toBe("top");
+    expect(at(2).height).toBe(BOX_HEIGHT);
+    // Children below.
+    expect(at(6).y).toBeGreaterThan(DESCENDANT_BOX_HEIGHT);
+    expect(at(6).moreAt).toBe("bottom");
+    // A line for each parent and each child; the bounds hold all the boxes.
+    expect(layout.links).toHaveLength(5);
+    expect(layout.bounds.y).toBe(at(4).y);
+    expect(layout.bounds.y + layout.bounds.height).toBe(at(6).y + DESCENDANT_BOX_HEIGHT);
+    expect(new Set(layout.boxes.map((box) => box.key)).size).toBe(6);
   });
 });
