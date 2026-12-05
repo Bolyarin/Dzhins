@@ -50,6 +50,17 @@ pub enum Action {
     AddPlace,
     EditPlace,
     DeletePlace,
+    /// One file added; the subject is its name.
+    AddMedia,
+    /// Several files added at once; the subject is their number.
+    AddMediaFiles,
+    EditMedia,
+    DeleteMedia,
+    /// Media connected with a record; the subject names the record.
+    LinkMedia,
+    UnlinkMedia,
+    /// The profile photo set, changed or removed.
+    EditPhoto,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

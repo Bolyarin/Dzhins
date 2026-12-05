@@ -10,6 +10,18 @@ import type {
 } from "../api/families";
 import type { ChangeLabel, HistoryAction, HistoryState } from "../api/history";
 import {
+  ownerKey,
+  sameOwner,
+  type LinkInfo,
+  type Media,
+  type MediaData,
+  type MediaKind,
+  type MediaOwner,
+  type MediaSummary,
+  type PhotoChoice,
+  type StoredFile,
+} from "../api/media";
+import {
   emptyName,
   type EventData,
   type EventSummary,
@@ -112,7 +124,57 @@ type StoredPlace = PlaceData & { id: number };
 /** A stored family (couple) with its children. */
 export type StoredFamily = FamilyData & { id: number };
 
+/** A media item as the fake keeps it. */
+export interface StoredMedia {
+  id: number;
+  fileId: number;
+  kind: MediaKind;
+  fileName: string;
+  title: string;
+  date: DateValue | null;
+  placeId: number | null;
+  description: string;
+  note: string;
+  addedAt: number;
+  links: MediaOwner[];
+}
+
+/** A media item for tests (`addMedia`). */
+export function mediaData(fileName: string, overrides: Partial<StoredMedia> = {}): StoredMedia {
+  return {
+    id: 0,
+    fileId: 0,
+    kind: kindOf(fileName),
+    fileName,
+    title: "",
+    date: null,
+    placeId: null,
+    description: "",
+    note: "",
+    addedAt: Date.UTC(2026, 10, 30, 12, 0),
+    links: [],
+    ...overrides,
+  };
+}
+
+/** The kind of media a file name suggests, roughly like the Rust side. */
+function kindOf(fileName: string): MediaKind {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic"].includes(extension))
+    return "photo";
+  if (["pdf", "doc", "docx", "txt", "odt", "rtf"].includes(extension)) return "document";
+  if (["mp3", "wav", "m4a", "ogg", "flac"].includes(extension)) return "audio";
+  if (["mp4", "mov", "avi", "mkv", "wmv", "webm"].includes(extension)) return "video";
+  return "other";
+}
+
+/** Pictures the fake "can read" (they get thumbnails). */
+function hasThumbnail(fileName: string): boolean {
+  return kindOf(fileName) === "photo" && !fileName.toLowerCase().endsWith(".heic");
+}
+
 interface FakeState {
+  media: Map<number, StoredMedia>;
   people: Map<number, Person>;
   places: Map<number, StoredPlace>;
   families: Map<number, StoredFamily>;
@@ -196,9 +258,11 @@ export class FakeBackend {
   /** The sources and repositories of the open tree, by id. */
   sources = new Map<number, StoredSource>();
   repositories = new Map<number, StoredRepository>();
+  /** The media items of the open tree, by id. */
+  media = new Map<number, StoredMedia>();
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
-  dialogResult: string | null = null;
+  dialogResult: string | string[] | null = null;
   private failures = new Map<string, AppError>();
   private nextId = 1;
   private undoStack: FakeChange[] = [];
@@ -283,6 +347,15 @@ export class FakeBackend {
     return parts.join(", ");
   }
 
+  /** Puts media items into the open tree (without undo history). Returns their ids. */
+  addMedia(...items: StoredMedia[]): number[] {
+    return items.map((item) => {
+      const id = this.nextId++;
+      this.media.set(id, { ...structuredClone(item), id, fileId: item.fileId || id });
+      return id;
+    });
+  }
+
   /** Puts sources into the open tree (without undo history). Returns their ids. */
   addSources(...sources: SourceData[]): number[] {
     return sources.map((data) => this.insertSource(data));
@@ -365,6 +438,8 @@ export class FakeBackend {
       nameCitations: this.citations(data.nameCitations),
       id,
       updatedAt: Date.UTC(2026, 10, 29, 12, 0) + id,
+      // The form does not change the profile photo.
+      photo: this.people.get(id)?.photo ?? null,
     });
     return id;
   }
@@ -701,6 +776,7 @@ export class FakeBackend {
 
   private snapshot(): FakeState {
     return structuredClone({
+      media: this.media,
       people: this.people,
       places: this.places,
       families: this.families,
@@ -766,6 +842,7 @@ export class FakeBackend {
         const change = from.pop();
         if (change) {
           const state = structuredClone(cmd === "undo" ? change.before : change.after);
+          this.media = state.media;
           this.people = state.people;
           this.places = state.places;
           this.families = state.families;
@@ -973,6 +1050,291 @@ export class FakeBackend {
             ),
           ),
         ].sort();
+      default:
+        return this.handleMedia(cmd, args);
+    }
+  }
+
+  private mediaKey(media: StoredMedia): string {
+    return `file${media.fileId}`;
+  }
+
+  private getMedia(id: number): StoredMedia {
+    const media = this.media.get(id);
+    if (!media) throw { code: "recordNotFound", message: `media ${id} does not exist` };
+    return media;
+  }
+
+  /** The event with this id, with its owner. */
+  private findEvent(
+    id: number,
+  ): { event: EventData; personId: number | null; familyId: number | null } | null {
+    for (const person of this.people.values()) {
+      const event = person.events.find((e) => e.id === id);
+      if (event) return { event, personId: person.id, familyId: null };
+    }
+    for (const family of this.families.values()) {
+      const event = family.events.find((e) => e.id === id);
+      if (event) return { event, personId: null, familyId: family.id };
+    }
+    return null;
+  }
+
+  private ownerExists(owner: MediaOwner): boolean {
+    if ("person" in owner) return this.people.has(owner.person);
+    if ("family" in owner) return this.families.has(owner.family);
+    if ("event" in owner) return this.findEvent(owner.event) !== null;
+    if ("source" in owner) return this.sources.has(owner.source);
+    return this.places.has(owner.place);
+  }
+
+  /** The links whose records still exist (deleting a record takes its media off). */
+  private liveLinks(media: StoredMedia): MediaOwner[] {
+    return media.links.filter((owner) => this.ownerExists(owner));
+  }
+
+  private mediaSummary(media: StoredMedia): MediaSummary {
+    const start = media.date?.start;
+    return {
+      id: media.id,
+      kind: media.kind,
+      title: media.title,
+      fileName: media.fileName,
+      date: media.date,
+      dateSort: start
+        ? dayNumber(
+            media.date?.calendar ?? "gregorian",
+            start.year,
+            start.month ?? 1,
+            start.day ?? 1,
+          )
+        : null,
+      description: media.description,
+      addedAt: media.addedAt,
+      key: this.mediaKey(media),
+      thumbnail: hasThumbnail(media.fileName),
+      size: 1000 * media.fileId,
+      linkCount: this.liveLinks(media).length,
+      width: hasThumbnail(media.fileName) ? 800 : null,
+      height: hasThumbnail(media.fileName) ? 600 : null,
+    };
+  }
+
+  private describeOwner(owner: MediaOwner): LinkInfo {
+    const info: LinkInfo = {
+      owner,
+      personId: null,
+      names: [],
+      eventKind: null,
+      eventCustomKind: "",
+      eventDate: null,
+      title: "",
+    };
+    const couple = (familyId: number) => {
+      const family = this.families.get(familyId);
+      const partners = [family?.partner1 ?? null, family?.partner2 ?? null].filter(
+        (id): id is number => id !== null && this.people.has(id),
+      );
+      info.personId = partners[0] ?? null;
+      info.names = partners.map((id) => ({ ...this.getPerson(id).name }));
+    };
+    if ("person" in owner) {
+      info.personId = owner.person;
+      info.names = [{ ...this.getPerson(owner.person).name }];
+    } else if ("family" in owner) {
+      couple(owner.family);
+    } else if ("event" in owner) {
+      const found = this.findEvent(owner.event);
+      if (found) {
+        info.eventKind = found.event.kind;
+        info.eventCustomKind = found.event.customKind;
+        info.eventDate = found.event.date;
+        if (found.personId !== null) {
+          info.personId = found.personId;
+          info.names = [{ ...this.getPerson(found.personId).name }];
+        } else if (found.familyId !== null) {
+          couple(found.familyId);
+        }
+      }
+    } else if ("source" in owner) {
+      info.title = this.sources.get(owner.source)?.title ?? "";
+    } else {
+      info.title = this.placeTitle(owner.place);
+    }
+    return info;
+  }
+
+  private ownerSubject(owner: MediaOwner): string {
+    const info = this.describeOwner(owner);
+    return info.title || info.names.map((name) => shortName(name)).join(" и ");
+  }
+
+  private clearPhotos(mediaId: number, personId?: number): void {
+    for (const person of this.people.values()) {
+      if (person.photo?.mediaId === mediaId && (personId === undefined || person.id === personId)) {
+        person.photo = null;
+      }
+    }
+  }
+
+  private handleMedia(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    const owner = args.owner as MediaOwner;
+    switch (cmd) {
+      case "list_media":
+        return [...this.media.values()]
+          .sort((a, b) => b.id - a.id)
+          .map((media) => this.mediaSummary(media));
+      case "get_media": {
+        const media = this.getMedia(id);
+        const links = this.liveLinks(media);
+        const summary = this.mediaSummary(media);
+        const result: Media = {
+          id,
+          kind: media.kind,
+          title: media.title,
+          date: media.date,
+          place: media.placeId === null ? null : { id: media.placeId },
+          description: media.description,
+          note: media.note,
+          links,
+          fileName: media.fileName,
+          addedAt: media.addedAt,
+          file: {
+            key: summary.key,
+            size: summary.size,
+            mime: summary.thumbnail ? "image/jpeg" : "application/octet-stream",
+            width: summary.width,
+            height: summary.height,
+            thumbnail: summary.thumbnail,
+            viewable: summary.thumbnail,
+          },
+          linkInfo: links.map((link) => this.describeOwner(link)),
+        };
+        return structuredClone(result);
+      }
+      case "owner_media":
+        return (args.owners as MediaOwner[]).map((wanted) =>
+          [...this.media.values()]
+            .filter((media) => this.liveLinks(media).some((link) => sameOwner(link, wanted)))
+            .map((media) => this.mediaSummary(media))
+            .sort(
+              (a, b) =>
+                (a.dateSort === null ? 1 : 0) - (b.dateSort === null ? 1 : 0) ||
+                (a.dateSort ?? 0) - (b.dateSort ?? 0) ||
+                a.id - b.id,
+            ),
+        );
+      case "store_media_file": {
+        const path = args.path as string;
+        if (path.includes("broken")) throw { code: "io", message: `cannot read ${path}` };
+        const fileName = path.split(/[\\/]/).pop() ?? path;
+        const stored: StoredFile = { fileId: this.nextId++, fileName, kind: kindOf(fileName) };
+        return stored;
+      }
+      case "create_media": {
+        const files = args.files as StoredFile[];
+        const target = args.owner as MediaOwner | null;
+        const ids: number[] = [];
+        const [action, subject]: [HistoryAction, string] =
+          files.length === 1
+            ? ["addMedia", files[0]?.fileName ?? ""]
+            : ["addMediaFiles", String(files.length)];
+        const history = this.edit(action, subject, () => {
+          for (const file of files) {
+            const [newId] = this.addMedia(
+              mediaData(file.fileName, {
+                fileId: file.fileId,
+                kind: file.kind,
+                links: target ? [target] : [],
+              }),
+            );
+            if (newId !== undefined) ids.push(newId);
+          }
+        });
+        return { value: ids, history };
+      }
+      case "update_media": {
+        const media = this.getMedia(id);
+        const data = args.media as MediaData;
+        const placeId =
+          data.place === null
+            ? null
+            : "id" in data.place
+              ? data.place.id
+              : (this.addPlaces(placeData(data.place.new.split(",")[0]?.trim() ?? ""))[0] ?? null);
+        return this.edit("editMedia", data.title.trim() || media.fileName, () => {
+          const removed = media.links.filter(
+            (link) => !data.links.some((other) => sameOwner(link, other)),
+          );
+          for (const link of removed) if ("person" in link) this.clearPhotos(id, link.person);
+          this.media.set(id, {
+            ...media,
+            kind: data.kind,
+            title: data.title.trim(),
+            date: data.date,
+            placeId,
+            description: data.description.trim(),
+            note: data.note,
+            links: data.links.filter(
+              (link, index) => data.links.findIndex((other) => sameOwner(link, other)) === index,
+            ),
+          });
+        });
+      }
+      case "delete_media": {
+        const media = this.getMedia(id);
+        return this.edit("deleteMedia", media.title || media.fileName, () => {
+          this.clearPhotos(id);
+          this.media.delete(id);
+        });
+      }
+      case "link_media":
+        return this.edit("linkMedia", this.ownerSubject(owner), () => {
+          for (const mediaId of args.ids as number[]) {
+            const media = this.getMedia(mediaId);
+            if (!media.links.some((link) => sameOwner(link, owner))) media.links.push(owner);
+          }
+        });
+      case "unlink_media": {
+        const media = this.getMedia(id);
+        return this.edit("unlinkMedia", this.ownerSubject(owner), () => {
+          media.links = media.links.filter((link) => ownerKey(link) !== ownerKey(owner));
+          if ("person" in owner) this.clearPhotos(id, owner.person);
+        });
+      }
+      case "set_profile_photo": {
+        const person = this.getPerson(args.personId as number);
+        const photo = args.photo as PhotoChoice | null;
+        return this.edit("editPhoto", shortName(person.name), () => {
+          if (photo === null) {
+            person.photo = null;
+            return;
+          }
+          const media = this.getMedia(photo.mediaId);
+          const self: MediaOwner = { person: person.id };
+          if (!media.links.some((link) => sameOwner(link, self))) media.links.push(self);
+          person.photo = { mediaId: media.id, key: this.mediaKey(media), crop: photo.crop };
+        });
+      }
+      case "media_link_targets": {
+        const personId = args.personId as number;
+        const person = this.getPerson(personId);
+        const owners: MediaOwner[] = [
+          { person: personId },
+          ...person.events.flatMap((e) => (e.id === null ? [] : [{ event: e.id }])),
+        ];
+        for (const family of this.couplesOf(personId)) {
+          owners.push({ family: family.id });
+          owners.push(...family.events.flatMap((e) => (e.id === null ? [] : [{ event: e.id }])));
+        }
+        return owners.map((target) => this.describeOwner(target));
+      }
+      case "open_media":
+        this.getMedia(id);
+        return null;
+      case "export_media":
+        return this.media.size;
       default:
         throw new Error(`FakeBackend: unexpected command ${cmd}`);
     }

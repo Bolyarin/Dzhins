@@ -10,6 +10,12 @@ export async function pickTreeFile(filterName: string): Promise<string | null> {
   return path ?? null;
 }
 
+/** Asks for any number of files. Returns their paths (none if cancelled). */
+export async function pickFiles(): Promise<string[]> {
+  const paths = await open({ multiple: true, directory: false });
+  return paths ?? [];
+}
+
 /** Asks for a folder. Returns its path, or null if cancelled. */
 export async function pickFolder(defaultPath?: string): Promise<string | null> {
   const path = await open({ multiple: false, directory: true, defaultPath });

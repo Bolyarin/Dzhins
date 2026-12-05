@@ -7,6 +7,7 @@ use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
 use super::families::remove_person_from_families;
 use super::history::{Action, ChangeLabel, Edit, removed};
+use super::media::{MediaOwner, ProfilePhoto, unlink_all};
 use super::places::place_titles;
 use super::sources::{
     CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
@@ -227,6 +228,8 @@ pub struct Person {
     #[serde(flatten)]
     pub data: PersonData,
     pub updated_at: i64,
+    /// Changed through `set_profile_photo`, not through the form.
+    pub photo: Option<ProfilePhoto>,
 }
 
 /// The date and place of a birth or a death, for the people list.
@@ -444,6 +447,7 @@ impl TreeFile {
                 name_citations,
             },
             updated_at,
+            photo: self.profile_photo(id)?,
         })
     }
 
@@ -519,6 +523,7 @@ impl TreeFile {
             remove_person_from_families(edit, id)?;
             save_events(edit, EventOwner::Person(id), &[])?;
             save_citations(edit, CitationOwner::Person(id), &[])?;
+            unlink_all(edit, MediaOwner::Person(id))?;
             for (name_id, _) in name_ids(edit.conn(), id)? {
                 save_citations(edit, CitationOwner::Name(name_id), &[])?;
                 edit.delete("person_name", name_id)?;

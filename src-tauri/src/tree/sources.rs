@@ -8,6 +8,7 @@
 use super::dates::{DateValue, date_from_column, date_values};
 use super::events::EventKind;
 use super::history::{Action, ChangeLabel, Edit};
+use super::media::{MediaOwner, unlink_all};
 use super::people::{NameFields, main_name};
 use super::{TreeFile, trimmed_text};
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -511,6 +512,7 @@ impl TreeFile {
                     format!("source {id} is cited {used} times"),
                 ));
             }
+            unlink_all(edit, MediaOwner::Source(id))?;
             edit.delete("source", id)
         })
     }

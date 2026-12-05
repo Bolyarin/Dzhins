@@ -30,6 +30,7 @@ import { placesApi } from "../../api/places";
 import { useFormatDate } from "../dates/dateFormat";
 import { eventFromRow, eventToRow, type EventRow } from "../people/eventRows";
 import { EventsEditor } from "../people/EventsEditor";
+import { MediaStrip } from "../media/MediaStrip";
 import { NoteEditor } from "../notes/NoteEditor";
 import { CitationsEditor } from "../sources/CitationsEditor";
 import { citationsFromRows, citationToRow, type CitationRow } from "../sources/citationRows";
@@ -323,6 +324,17 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
           value={form.note}
           onChange={(note) => update({ note })}
         />
+        <Stack gap="xs">
+          <Title order={5}>{t("media.title")}</Title>
+          <MediaStrip
+            owner={{ family: familyId }}
+            label={
+              [nameOf(form.partner1), nameOf(form.partner2)]
+                .filter(Boolean)
+                .join(t("relatives.and")) || t("people.unnamed")
+            }
+          />
+        </Stack>
         <Stack gap="xs">
           <Title order={5}>{t("citations.ofFamily")}</Title>
           <CitationsEditor

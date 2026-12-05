@@ -27,6 +27,7 @@ import {
 } from "../../api/sources";
 import { searchKey } from "../../lib/search";
 import { useFormatDate } from "../dates/dateFormat";
+import { MediaStrip } from "../media/MediaStrip";
 import { NoteEditor } from "../notes/NoteEditor";
 import { formatName, useNameFormat } from "../people/names";
 import { useOpenTree } from "../trees/treeContext";
@@ -279,6 +280,12 @@ function EditorBody({
           value={form.note}
           onChange={(note) => update({ note })}
         />
+        {sourceId !== null && (
+          <Stack gap="xs">
+            <Title order={5}>{t("media.title")}</Title>
+            <MediaStrip owner={{ source: sourceId }} label={form.title} />
+          </Stack>
+        )}
 
         {sourceId !== null && (
           <Stack gap="xs">

@@ -36,6 +36,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 5,
         sql: include_str!("migrations/0005_sources_notes.sql"),
     },
+    Migration {
+        version: 6,
+        sql: include_str!("migrations/0006_media.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -207,6 +211,45 @@ mod tests {
         );
         conn.execute(
             "INSERT INTO citation (source_id, person_id) VALUES (1, 1)",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_version_5_file_gets_media() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..5]).unwrap();
+        conn.execute_batch("INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);")
+            .unwrap();
+
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 5);
+        for table in [
+            "media_file",
+            "media_chunk",
+            "media_avatar",
+            "media",
+            "media_link",
+        ] {
+            assert!(table_exists(&conn, table), "{table}");
+        }
+        let photo: Option<i64> = conn
+            .query_row("SELECT photo_id FROM person WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(photo, None);
+        // A link belongs to exactly one record.
+        conn.execute_batch(
+            "INSERT INTO media_file (id, sha256, size, mime) VALUES (1, x'00', 0, 'text/plain');
+             INSERT INTO media (id, file_id, kind, file_name, added_at)
+             VALUES (1, 1, 'other', 'a.txt', 0);",
+        )
+        .unwrap();
+        assert!(
+            conn.execute("INSERT INTO media_link (media_id) VALUES (1)", [])
+                .is_err()
+        );
+        conn.execute(
+            "INSERT INTO media_link (media_id, person_id) VALUES (1, 1)",
             [],
         )
         .unwrap();

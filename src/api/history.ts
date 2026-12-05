@@ -21,6 +21,13 @@ export type HistoryAction =
   | "addPlace"
   | "editPlace"
   | "deletePlace"
+  | "addMedia"
+  | "addMediaFiles"
+  | "editMedia"
+  | "deleteMedia"
+  | "linkMedia"
+  | "unlinkMedia"
+  | "editPhoto"
   | "addSamplePeople";
 
 export interface ChangeLabel {

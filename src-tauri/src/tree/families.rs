@@ -10,6 +10,7 @@ use super::TreeFile;
 use super::dates::{DateValue, date_from_column};
 use super::events::{EventData, EventOwner, owner_events, save_events};
 use super::history::{Action, ChangeLabel, Edit};
+use super::media::{MediaOwner, unlink_all};
 use super::people::{
     NameFields, PersonData, Sex, insert_person, main_name, now, person_exists, person_missing,
 };
@@ -490,6 +491,7 @@ pub(super) fn remove_person_from_families(edit: &mut Edit<'_>, person: i64) -> A
 fn delete_family_rows(edit: &mut Edit<'_>, family: i64) -> AppResult<()> {
     save_events(edit, EventOwner::Family(family), &[])?;
     save_citations(edit, CitationOwner::Family(family), &[])?;
+    unlink_all(edit, MediaOwner::Family(family))?;
     for child in child_rows(edit.conn(), family)? {
         edit.delete("family_child", child.link)?;
     }
@@ -841,7 +843,7 @@ fn family_brief(conn: &Connection, id: i64) -> AppResult<FamilyBrief> {
 }
 
 /// "Иван Петров и Мария Петрова", for the undo labels.
-fn family_subject(conn: &Connection, partners: [Option<i64>; 2]) -> AppResult<String> {
+pub(super) fn family_subject(conn: &Connection, partners: [Option<i64>; 2]) -> AppResult<String> {
     let names = partners
         .into_iter()
         .flatten()

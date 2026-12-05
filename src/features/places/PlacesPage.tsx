@@ -17,7 +17,7 @@ import {
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { errorMessage } from "../../api/errors";
 import { queryKeys } from "../../lib/search";
 import { useOpenTree } from "../trees/treeContext";
@@ -36,6 +36,9 @@ export function PlacesPage() {
   // Top-level places start open, the rest closed; a click flips one.
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
   const [editor, setEditor] = useState<{ placeId: number | null } | null>(null);
+  // `?place=5` opens that place (links from the media form lead here).
+  const [params, setParams] = useSearchParams();
+  const linked = params.get("place");
 
   const found = useMemo(
     () => (index && queryKeys(deferredQuery).length ? findPlaces(index, deferredQuery) : null),
@@ -149,10 +152,13 @@ export function PlacesPage() {
 
       {index && (
         <PlaceEditor
-          opened={editor !== null}
-          placeId={editor?.placeId ?? null}
+          opened={editor !== null || linked !== null}
+          placeId={linked !== null ? Number(linked) : (editor?.placeId ?? null)}
           index={index}
-          onClose={() => setEditor(null)}
+          onClose={() => {
+            setEditor(null);
+            if (linked !== null) setParams({});
+          }}
         />
       )}
     </Stack>

@@ -43,6 +43,7 @@ pub mod dates;
 pub mod events;
 pub mod families;
 pub mod history;
+pub mod media;
 pub mod people;
 pub mod places;
 pub mod sample;
@@ -67,6 +68,8 @@ pub struct TreeFile {
     path: PathBuf,
     /// Undo/redo for this session; dropped when the tree closes.
     history: History,
+    /// Copies of media opened in other programs; deleted when the tree closes.
+    temp_folder: Option<PathBuf>,
 }
 
 impl TreeFile {
@@ -119,6 +122,13 @@ impl TreeFile {
 
         check_integrity(&conn)?;
         schema::migrate(&mut conn, schema::MIGRATIONS)?;
+        let auto_vacuum: i64 = conn.pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
+        if auto_vacuum == 0 {
+            // A tree made before step 1.6 (it has no media, so this is quick).
+            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+            conn.execute_batch("VACUUM")?;
+        }
+        media::collect_garbage(&conn)?;
 
         Ok(Self::new(conn, path))
     }
@@ -128,6 +138,7 @@ impl TreeFile {
             conn,
             path: path.to_path_buf(),
             history: History::default(),
+            temp_folder: None,
         }
     }
 
@@ -180,8 +191,16 @@ impl TreeFile {
         self.history.state()
     }
 
-    /// Closes the file and releases the lock.
+    /// Closes the file and releases the lock. Deleted media files are removed from the
+    /// file now, and the temporary copies of media too.
     pub fn close(self) -> AppResult<()> {
+        if let Err(error) = media::collect_garbage(&self.conn) {
+            eprintln!("Could not remove unused media files: {error}");
+        }
+        if let Some(folder) = &self.temp_folder {
+            // A copy that another program still has open stays; the next start removes it.
+            let _ = fs::remove_dir_all(folder);
+        }
         self.conn.close().map_err(|(_, error)| error.into())
     }
 }
@@ -196,6 +215,10 @@ fn connect(path: &Path) -> AppResult<Connection> {
     conn.busy_timeout(Duration::ZERO)?;
     conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
     conn.pragma_update(None, "foreign_keys", true)?;
+    // Lets the file shrink when media are deleted (see `media::collect_garbage`). Takes
+    // effect at once in a new, empty file, which the lock below would already fix, so
+    // it is set here; an older tree gets it in `TreeFile::open`.
+    conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
     // In exclusive locking mode the lock taken here is kept until the connection closes.
     conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
         .map_err(|error| match AppError::from(error) {
@@ -207,12 +230,31 @@ fn connect(path: &Path) -> AppResult<Connection> {
     Ok(conn)
 }
 
+/// Checks the structure of every table except `media_chunk`. The contents of media
+/// files are most of the file: reading them all would make opening slow, and a damaged
+/// photo must not keep the whole tree from opening. Damage there shows when that one
+/// file is read.
 fn check_integrity(conn: &Connection) -> AppResult<()> {
-    let mut stmt = conn.prepare("PRAGMA quick_check")?;
-    let problems: Vec<String> = stmt
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<_, _>>()?;
-    if problems.len() == 1 && problems[0] == "ok" {
+    let tables: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'media_chunk'
+             ORDER BY name",
+        )?;
+        stmt.query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?
+    };
+    let mut problems = Vec::new();
+    for table in std::iter::once("sqlite_schema").chain(tables.iter().map(String::as_str)) {
+        let mut stmt = conn.prepare(&format!("PRAGMA quick_check(\"{table}\")"))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            let row = row?;
+            if row != "ok" {
+                problems.push(row);
+            }
+        }
+    }
+    if problems.is_empty() {
         Ok(())
     } else {
         Err(AppError::new(ErrorCode::Corrupt, problems.join("; ")))
