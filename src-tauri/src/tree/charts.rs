@@ -6,10 +6,11 @@ use super::families::{
     ChildRelation, PersonBrief, child_rows, couples_by_date, families_as_child, partners_of,
     person_brief, sort_by_birth,
 };
-use super::people::{Sex, person_exists, person_missing};
+use super::people::{Sex, all_briefs, person_exists, person_missing};
 use crate::error::AppResult;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Most generations a chart shows (the person counts as the first).
 pub const MAX_GENERATIONS: u32 = 10;
@@ -38,7 +39,138 @@ pub struct DescendantNode {
     pub has_more: bool,
 }
 
+/// Up to this many people the whole tree reads them one by one, beyond it all at once.
+const BRIEFS_ONE_BY_ONE: usize = 200;
+
+/// Everyone connected to a person through parents, children and partners (spec 6.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WholeTree {
+    /// The person first, then the others in the order they were reached.
+    pub people: Vec<PersonBrief>,
+    pub families: Vec<WholeFamily>,
+}
+
+/// A couple of the whole tree, with the ids of its people.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WholeFamily {
+    pub id: i64,
+    /// One or two partners (none for a couple of only children).
+    pub partners: Vec<i64>,
+    /// By birth.
+    pub children: Vec<i64>,
+}
+
 impl TreeFile {
+    /// Everyone connected to the person, and the couples between them (spec 6.13).
+    /// The families are read at once and walked in memory: a big file has thousands.
+    pub fn whole_tree(&self, person: i64) -> AppResult<WholeTree> {
+        if !person_exists(&self.conn, person)? {
+            return Err(person_missing(person));
+        }
+        let conn = &self.conn;
+        let mut partners: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut as_partner: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut stmt =
+            conn.prepare("SELECT id, partner1_id, partner2_id FROM family ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (family, first, second) = row?;
+            let members: Vec<i64> = [first, second].into_iter().flatten().collect();
+            for &member in &members {
+                as_partner.entry(member).or_default().push(family);
+            }
+            partners.insert(family, members);
+        }
+        // Children by birth, then in the order they were added (like `sort_by_birth`).
+        let mut children: HashMap<i64, Vec<(Option<i64>, i64, i64)>> = HashMap::new();
+        let mut as_child: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut stmt = conn.prepare(
+            "SELECT c.family_id, c.id, c.person_id,
+                    (SELECT min(date_sort) FROM event e
+                      WHERE e.person_id = c.person_id AND e.kind = 'birth')
+             FROM family_child c ORDER BY c.family_id, c.id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (family, link, child, born) = row?;
+            children
+                .entry(family)
+                .or_default()
+                .push((born, link, child));
+            let families = as_child.entry(child).or_default();
+            if !families.contains(&family) {
+                families.push(family);
+            }
+        }
+        for list in children.values_mut() {
+            list.sort_by_key(|&(born, link, _)| (born.is_none(), born, link));
+        }
+
+        let mut seen_people = HashSet::from([person]);
+        let mut order = vec![person];
+        let mut queue = VecDeque::from([person]);
+        let mut seen_families = HashSet::new();
+        let mut families = Vec::new();
+        let none = Vec::new();
+        while let Some(current) = queue.pop_front() {
+            let own = as_child.get(&current).unwrap_or(&none);
+            let couples = as_partner.get(&current).unwrap_or(&none);
+            for &family in own.iter().chain(couples) {
+                if !seen_families.insert(family) {
+                    continue;
+                }
+                let family_partners = partners.get(&family).cloned().unwrap_or_default();
+                let mut family_children: Vec<i64> = Vec::new();
+                for &(_, _, child) in children.get(&family).map_or(&[][..], Vec::as_slice) {
+                    if !family_children.contains(&child) {
+                        family_children.push(child);
+                    }
+                }
+                for &member in family_partners.iter().chain(&family_children) {
+                    if seen_people.insert(member) {
+                        order.push(member);
+                        queue.push_back(member);
+                    }
+                }
+                families.push(WholeFamily {
+                    id: family,
+                    partners: family_partners,
+                    children: family_children,
+                });
+            }
+        }
+
+        // A few people one at a time; many at once (reading everybody is faster then).
+        let people = if order.len() > BRIEFS_ONE_BY_ONE {
+            let mut briefs = all_briefs(conn)?;
+            order
+                .into_iter()
+                .map(|id| briefs.remove(&id).ok_or_else(|| person_missing(id)))
+                .collect::<AppResult<_>>()?
+        } else {
+            order
+                .into_iter()
+                .map(|id| person_brief(conn, id))
+                .collect::<AppResult<_>>()?
+        };
+        Ok(WholeTree { people, families })
+    }
+
     /// The ancestors of a person, `generations` deep (1 = only the person).
     pub fn ancestors(&self, person: i64, generations: u32) -> AppResult<AncestorNode> {
         if !person_exists(&self.conn, person)? {
@@ -312,6 +444,132 @@ mod tests {
         assert!(short.children[1].children.is_empty());
         assert!(short.children[1].has_more);
         assert!(!short.children[0].has_more);
+    }
+
+    #[test]
+    fn the_whole_tree_holds_everyone_connected_and_their_couples() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();
+        let elena = add(
+            &mut tree,
+            ivan,
+            RelativeKind::Partner,
+            born("Елена", Sex::Female, 1895),
+        );
+        let stoyan = add(
+            &mut tree,
+            ivan,
+            RelativeKind::Child,
+            born("Стоян", Sex::Male, 1922),
+        );
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Child,
+            born("Анна", Sex::Female, 1920),
+        );
+        // Elena's father, and her brother with his wife: relatives by marriage.
+        let father = add(
+            &mut tree,
+            elena,
+            RelativeKind::Father,
+            born("Петко", Sex::Male, 1860),
+        );
+        let brother = add(
+            &mut tree,
+            father,
+            RelativeKind::Child,
+            born("Никола", Sex::Male, 1898),
+        );
+        add(
+            &mut tree,
+            brother,
+            RelativeKind::Partner,
+            born("Вера", Sex::Female, 1900),
+        );
+        // Someone not connected at all.
+        let stranger = tree.create_person(born("Друг", Sex::Male, 1900)).unwrap();
+
+        let whole = tree.whole_tree(stoyan).unwrap();
+        let mut names: Vec<&str> = whole.people.iter().map(|p| p.name.given.as_str()).collect();
+        assert_eq!(names[0], "Стоян", "the person first");
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec!["Анна", "Вера", "Елена", "Иван", "Никола", "Петко", "Стоян"]
+        );
+        assert!(whole.people.iter().all(|p| p.id != stranger));
+        assert_eq!(whole.families.len(), 3);
+        let couple = whole
+            .families
+            .iter()
+            .find(|f| f.partners.contains(&ivan))
+            .unwrap();
+        assert_eq!(couple.partners, vec![ivan, elena]);
+        let kids: Vec<i64> = couple.children.clone();
+        assert_eq!(kids.len(), 2);
+        assert_eq!(kids[1], stoyan, "by birth");
+
+        let alone = tree.whole_tree(stranger).unwrap();
+        assert_eq!(alone.people.len(), 1);
+        assert!(alone.families.is_empty());
+        assert_eq!(
+            tree.whole_tree(9999).unwrap_err().code,
+            crate::error::ErrorCode::RecordNotFound
+        );
+    }
+
+    #[test]
+    fn a_big_whole_tree_reads_the_same_people_at_once() {
+        let (_dir, mut tree) = new_tree();
+        let root = tree.create_person(born("Аз", Sex::Male, 2000)).unwrap();
+        let mut layer = vec![root];
+        let mut count = 1;
+        while count <= BRIEFS_ONE_BY_ONE {
+            let mut next = Vec::new();
+            for &parent in &layer {
+                add(
+                    &mut tree,
+                    parent,
+                    RelativeKind::Partner,
+                    born("Жена", Sex::Female, 1990),
+                );
+                for year in [2020, 2018] {
+                    next.push(add(
+                        &mut tree,
+                        parent,
+                        RelativeKind::Child,
+                        born("Дете", Sex::Male, year),
+                    ));
+                }
+                count += 3;
+            }
+            layer = next;
+        }
+        tree.update_person(root, born("Аз", Sex::Male, 1900))
+            .unwrap();
+
+        let whole = tree.whole_tree(root).unwrap();
+        assert_eq!(whole.people.len(), count);
+        assert_eq!(whole.people[0].id, root);
+        for brief in &whole.people {
+            assert_eq!(brief, &person_brief(&tree.conn, brief.id).unwrap());
+        }
+        assert!(whole.people[0].deceased, "born more than 110 years ago");
+        let first = whole
+            .families
+            .iter()
+            .find(|f| f.partners[0] == root)
+            .unwrap();
+        let years: Vec<i32> = first
+            .children
+            .iter()
+            .map(|id| {
+                let brief = whole.people.iter().find(|p| p.id == *id).unwrap();
+                brief.birth.as_ref().unwrap().start.as_ref().unwrap().year
+            })
+            .collect();
+        assert_eq!(years, vec![2018, 2020], "by birth");
     }
 
     #[test]

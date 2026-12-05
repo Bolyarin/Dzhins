@@ -257,3 +257,34 @@ describe("the fan chart", () => {
     expect(links.indexOf("Ветрило")).toBe(links.indexOf("Потомци") + 2);
   });
 });
+
+describe("the whole tree", () => {
+  it("shows everyone connected to the person and nobody else", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    backend.addPeople(personData("Друг", "Човек", { sex: "male" }));
+    renderApp(`/whole/${ids.petar}`);
+
+    await waitFor(async () => expect(await boxes("Цялото дърво")).toHaveLength(9));
+    const shown = await boxes("Цялото дърво");
+    expect(shown).toContain("Стоян Петров, р. 1830");
+    expect(shown).toContain("Вера Иванова");
+    expect(shown).toContain("Борис Петров, р. 1935");
+    expect(shown.some((label) => label?.includes("Друг"))).toBe(false);
+    expect(backend.callsTo("whole_tree").at(-1)).toEqual({ personId: ids.petar });
+    expect(screen.getByText("9 от 10 души в дървото")).toBeInTheDocument();
+    // No number of generations: everyone is shown.
+    expect(screen.queryByLabelText("Поколения", { selector: "input" })).toBeNull();
+
+    // Partners are separate boxes, not a line in the box.
+    const region = await chart("Цялото дърво");
+    const ivan = within(region).getByRole("button", { name: /Иван Петров/ });
+    expect(within(ivan).queryByText(/⚭/)).toBeNull();
+    await user.click(within(region).getByRole("button", { name: /Мария Петрова/ }));
+    expect(await screen.findByRole("complementary", { name: "Мария Петрова" })).toBeInTheDocument();
+
+    // In the menu after the fan chart.
+    const links = screen.getAllByRole("link").map((link) => link.textContent);
+    expect(links.indexOf("Цялото дърво")).toBe(links.indexOf("Ветрило") + 1);
+  });
+});

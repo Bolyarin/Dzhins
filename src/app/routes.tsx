@@ -39,6 +39,8 @@ export const routes: RouteObject[] = [
       { path: "hourglass/:id", element: <ChartPage kind="hourglass" /> },
       { path: "fan", element: <ChartPage kind="fan" /> },
       { path: "fan/:id", element: <ChartPage kind="fan" /> },
+      { path: "whole", element: <ChartPage kind="whole" /> },
+      { path: "whole/:id", element: <ChartPage kind="whole" /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

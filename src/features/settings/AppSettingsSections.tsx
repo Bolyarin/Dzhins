@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next";
 import { pickFolder } from "../../api/dialogs";
 import { treesApi } from "../../api/trees";
 import { CHART_KINDS, GENERATION_CHOICES, generationSettings } from "../charts/generations";
-import type { ChartKind } from "../charts/layout";
+import type { GenerationChart } from "../charts/layout";
 import { treeFolderSetting } from "../trees/treeFolder";
 import { useStoredValue } from "./preferences";
 
 /** The number of generations of one chart. */
-function GenerationSelect({ kind }: { kind: ChartKind }) {
+function GenerationSelect({ kind }: { kind: GenerationChart }) {
   const { t } = useTranslation();
   const setting = generationSettings[kind];
   const generations = useStoredValue(setting);
@@ -113,7 +113,13 @@ const SHORTCUTS: readonly {
     ],
   },
   { action: "newPerson", keys: [["Ctrl", "N"]] },
-  { action: "views", keys: [["Ctrl", "1 … 9"]] },
+  {
+    action: "views",
+    keys: [
+      ["Ctrl", "1 … 9"],
+      ["Ctrl", "0"],
+    ],
+  },
   { action: "export", keys: [["Ctrl", "E"]] },
   { action: "settings", keys: [["Ctrl", ","]] },
 ];

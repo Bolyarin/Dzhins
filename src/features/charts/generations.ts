@@ -1,6 +1,6 @@
 import { MAX_GENERATIONS } from "../../api/families";
 import { storedValue, type StoredValue } from "../settings/preferences";
-import type { ChartKind } from "./layout";
+import type { GenerationChart } from "./layout";
 
 export { MAX_GENERATIONS };
 export const MIN_GENERATIONS = 2;
@@ -21,7 +21,7 @@ const parseGenerations = (value: unknown) =>
     : undefined;
 
 /** How many generations each chart shows at first (spec 6.11, 6.12). */
-const DEFAULTS: Record<ChartKind, number> = {
+const DEFAULTS: Record<GenerationChart, number> = {
   ancestors: DEFAULT_GENERATIONS,
   descendants: DEFAULT_GENERATIONS,
   hourglass: 3,
@@ -29,7 +29,12 @@ const DEFAULTS: Record<ChartKind, number> = {
 };
 
 /** The charts in the order of the menu (and of the settings). */
-export const CHART_KINDS: readonly ChartKind[] = ["ancestors", "descendants", "hourglass", "fan"];
+export const CHART_KINDS: readonly GenerationChart[] = [
+  "ancestors",
+  "descendants",
+  "hourglass",
+  "fan",
+];
 
 /**
  * The number of generations, remembered for each chart (spec 6.11, 6.12) and set in
@@ -40,4 +45,4 @@ export const generationSettings = Object.fromEntries(
     kind,
     storedValue(`dzhins.chart.${kind}.generations`, DEFAULTS[kind], parseGenerations),
   ]),
-) as Record<ChartKind, StoredValue<number>>;
+) as Record<GenerationChart, StoredValue<number>>;

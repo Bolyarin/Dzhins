@@ -5,9 +5,9 @@
 
 use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
-use super::families::remove_person_from_families;
+use super::families::{PersonBrief, remove_person_from_families};
 use super::history::{Action, ChangeLabel, Edit, removed};
-use super::media::{MediaOwner, ProfilePhoto, unlink_all};
+use super::media::{MediaOwner, ProfilePhoto, profile_photos, unlink_all};
 use super::places::{place_title, place_titles};
 use super::sources::{
     CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
@@ -302,13 +302,22 @@ fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64,
             Some(_) => place_title(conn, id),
         }
     };
-    let mut stmt = conn.prepare_cached(
-        "SELECT person_id, kind, date, date_sort, place_id FROM event
-         WHERE person_id IS NOT NULL AND (?1 IS NULL OR person_id = ?1)
-           AND kind IN ('birth', 'baptism', 'death', 'burial')
-         ORDER BY person_id, date_sort IS NULL, date_sort, id",
-    )?;
-    let rows = stmt.query_map([person], |row| {
+    // Two statements: with `?1 IS NULL OR person_id = ?1` the index on person_id is not
+    // used, and every brief of one person would read all the events (whole tree, 6.13).
+    let mut stmt = match person {
+        None => conn.prepare_cached(
+            "SELECT person_id, kind, date, date_sort, place_id FROM event
+             WHERE person_id IS NOT NULL AND kind IN ('birth', 'baptism', 'death', 'burial')
+             ORDER BY person_id, date_sort IS NULL, date_sort, id",
+        )?,
+        Some(_) => conn.prepare_cached(
+            "SELECT person_id, kind, date, date_sort, place_id FROM event
+             WHERE person_id = ?1 AND kind IN ('birth', 'baptism', 'death', 'burial')
+             ORDER BY date_sort IS NULL, date_sort, id",
+        )?,
+    };
+    let params: Vec<i64> = person.into_iter().collect();
+    let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
@@ -347,6 +356,87 @@ fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64,
         }
     }
     Ok(people)
+}
+
+/// A person as `for_everybody` reads them.
+struct EverybodyRow {
+    id: i64,
+    sex: Sex,
+    living: LivingStatus,
+    updated_at: i64,
+    name: NameFields,
+}
+
+/// Calls `visit` for everybody in the file, by id, with their main name.
+fn for_everybody(
+    conn: &Connection,
+    mut visit: impl FnMut(EverybodyRow) -> AppResult<()>,
+) -> AppResult<()> {
+    // LEFT JOIN, so a person whose main name is missing (which should not happen)
+    // still shows up instead of hiding in the file.
+    let name_columns: Vec<String> = NAME_COLUMNS
+        .iter()
+        .map(|column| format!("coalesce(n.{column}, '')"))
+        .collect();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT p.id, p.sex, p.living, p.updated_at, {}
+         FROM person p LEFT JOIN person_name n ON n.person_id = p.id AND n.kind = '{MAIN_KIND}'
+         ORDER BY p.id",
+        name_columns.join(", ")
+    ))?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            NameFields::from_row(row, 4)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, sex, living, updated_at, name) = row?;
+        visit(EverybodyRow {
+            id,
+            sex: Sex::parse(&sex)?,
+            living: LivingStatus::parse(&living)?,
+            updated_at,
+            name,
+        })?;
+    }
+    Ok(())
+}
+
+/// The brief of everybody in the file, read at once: for the whole tree of a big file
+/// (spec 6.13), where one person at a time would be slow.
+pub(super) fn all_briefs(conn: &Connection) -> AppResult<HashMap<i64, PersonBrief>> {
+    let mut life_events = life_events(conn, None)?;
+    let mut photos = profile_photos(conn)?;
+    let cutoff = dates::lifespan_cutoff(dates::today());
+    let mut briefs = HashMap::new();
+    for_everybody(conn, |row| {
+        let id = row.id;
+        let life = life_events.remove(&id).unwrap_or_default();
+        let deceased = is_deceased(row.living, &life, cutoff);
+        briefs.insert(
+            id,
+            PersonBrief {
+                id,
+                sex: row.sex,
+                name: row.name,
+                birth_place: life
+                    .birth
+                    .as_ref()
+                    .map(|b| b.place.clone())
+                    .unwrap_or_default(),
+                birth: life.birth.and_then(|b| b.date),
+                death: life.death.and_then(|d| d.date),
+                deceased,
+                photo: photos.remove(&id),
+            },
+        );
+        Ok(())
+    })?;
+    Ok(briefs)
 }
 
 /// The note for the whole tree (spec 5.11).
@@ -422,43 +512,21 @@ impl TreeFile {
             other_names.entry(person_id).or_default().push(name);
         }
 
-        // LEFT JOIN, so a person whose main name is missing (which should not happen)
-        // still shows up instead of hiding in the file.
-        let name_columns: Vec<String> = NAME_COLUMNS
-            .iter()
-            .map(|column| format!("coalesce(n.{column}, '')"))
-            .collect();
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT p.id, p.sex, p.living, p.updated_at, {}
-             FROM person p LEFT JOIN person_name n ON n.person_id = p.id AND n.kind = '{MAIN_KIND}'
-             ORDER BY p.id",
-            name_columns.join(", ")
-        ))?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)?,
-                NameFields::from_row(row, 4)?,
-            ))
-        })?;
-
         let mut people = Vec::new();
-        for row in rows {
-            let (id, sex, living, updated_at, name) = row?;
-            let life = life_events.remove(&id).unwrap_or_default();
+        for_everybody(&self.conn, |row| {
+            let life = life_events.remove(&row.id).unwrap_or_default();
             people.push(PersonSummary {
-                id,
-                sex: Sex::parse(&sex)?,
-                deceased: is_deceased(LivingStatus::parse(&living)?, &life, cutoff),
-                name,
-                other_names: other_names.remove(&id).unwrap_or_default(),
+                id: row.id,
+                sex: row.sex,
+                deceased: is_deceased(row.living, &life, cutoff),
+                name: row.name,
+                other_names: other_names.remove(&row.id).unwrap_or_default(),
                 birth: life.birth,
                 death: life.death,
-                updated_at,
+                updated_at: row.updated_at,
             });
-        }
+            Ok(())
+        })?;
         Ok(people)
     }
 
