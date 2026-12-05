@@ -1190,6 +1190,15 @@ impl TreeFile {
         Ok(())
     }
 
+    /// The size of a stored file in bytes.
+    pub fn file_size(&self, file_id: i64) -> AppResult<i64> {
+        Ok(self.conn.query_row(
+            "SELECT size FROM media_file WHERE id = ?1",
+            [file_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// The whole contents of a stored file, for showing a picture.
     pub fn read_file(&self, file_id: i64) -> AppResult<Vec<u8>> {
         let mut bytes = Vec::new();

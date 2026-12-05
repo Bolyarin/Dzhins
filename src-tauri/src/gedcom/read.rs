@@ -6,6 +6,7 @@
 
 use super::dates;
 use super::lines::Node;
+use super::write::kind_label;
 use crate::tree::dates::DateValue;
 use crate::tree::events::EventKind;
 use crate::tree::exchange::{
@@ -13,7 +14,7 @@ use crate::tree::exchange::{
     XRepository, XSource,
 };
 use crate::tree::families::{ChildRelation, FamilyKind};
-use crate::tree::media::MediaKind;
+use crate::tree::media::{Crop, MediaKind};
 use crate::tree::people::{NameFields, OtherNameKind, Sex};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -146,6 +147,8 @@ struct Reader<'a> {
     sources: HashMap<&'a str, usize>,
     repositories: HashMap<&'a str, usize>,
     notes: HashMap<&'a str, &'a Node>,
+    /// Records nobody can point to (no xref, or one used before), by line: still read.
+    unnamed: HashMap<usize, usize>,
     /// Media items of each `OBJE` record (one per `FILE`).
     media_records: HashMap<&'a str, Vec<usize>>,
     /// Media items by file, so a file met in many records is one item.
@@ -167,11 +170,20 @@ impl<'a> Reader<'a> {
             sources: HashMap::new(),
             repositories: HashMap::new(),
             notes: HashMap::new(),
+            unnamed: HashMap::new(),
             media_records: HashMap::new(),
             media_by_file: HashMap::new(),
             sources_by_title: HashMap::new(),
             pedigrees: HashMap::new(),
             out: Parsed::default(),
+        }
+    }
+
+    /// The index of a record read in the first pass.
+    fn index_of(&self, map: &HashMap<&'a str, usize>, record: &Node) -> Option<usize> {
+        match self.unnamed.get(&record.line) {
+            Some(&index) => Some(index),
+            None => record.xref.as_deref().and_then(|x| map.get(x)).copied(),
         }
     }
 
@@ -183,21 +195,26 @@ impl<'a> Reader<'a> {
         let records = self.records;
         // Indices first, so records can point forward.
         let mut other: Vec<(String, usize)> = Vec::new();
+        let [mut people, mut families, mut sources, mut repositories] = [0usize; 4];
+        let unnamed = &mut self.unnamed;
+        let mut index = |map: &mut HashMap<&'a str, usize>, count: &mut usize, record: &'a Node| {
+            match record.xref.as_deref() {
+                Some(xref) if !xref.is_empty() && !map.contains_key(xref) => {
+                    map.insert(xref, *count);
+                }
+                _ => {
+                    unnamed.insert(record.line, *count);
+                }
+            }
+            *count += 1;
+        };
         for record in records {
             let xref = record.xref.as_deref().unwrap_or("");
             match record.tag.as_str() {
-                "INDI" => {
-                    self.people.insert(xref, self.people.len());
-                }
-                "FAM" => {
-                    self.families.insert(xref, self.families.len());
-                }
-                "SOUR" => {
-                    self.sources.insert(xref, self.sources.len());
-                }
-                "REPO" => {
-                    self.repositories.insert(xref, self.repositories.len());
-                }
+                "INDI" => index(&mut self.people, &mut people, record),
+                "FAM" => index(&mut self.families, &mut families, record),
+                "SOUR" => index(&mut self.sources, &mut sources, record),
+                "REPO" => index(&mut self.repositories, &mut repositories, record),
                 "NOTE" | "SNOTE" => {
                     self.notes.insert(xref, record);
                 }
@@ -212,10 +229,10 @@ impl<'a> Reader<'a> {
             self.out
                 .warn(WarningKind::Record, None, format!("{tag} ({count})"));
         }
-        self.out.data.people = vec![XPerson::default(); self.people.len()];
-        self.out.data.families = vec![XFamily::default(); self.families.len()];
-        self.out.data.sources = vec![XSource::default(); self.sources.len()];
-        self.out.data.repositories = vec![XRepository::default(); self.repositories.len()];
+        self.out.data.people = vec![XPerson::default(); people];
+        self.out.data.families = vec![XFamily::default(); families];
+        self.out.data.sources = vec![XSource::default(); sources];
+        self.out.data.repositories = vec![XRepository::default(); repositories];
 
         for record in records {
             match record.tag.as_str() {
@@ -286,11 +303,7 @@ impl<'a> Reader<'a> {
     // Repositories and sources
 
     fn repository(&mut self, record: &'a Node) {
-        let Some(&index) = record
-            .xref
-            .as_deref()
-            .and_then(|x| self.repositories.get(x))
-        else {
+        let Some(index) = self.index_of(&self.repositories, record) else {
             return;
         };
         let mut notes = Vec::new();
@@ -326,7 +339,7 @@ impl<'a> Reader<'a> {
     }
 
     fn source(&mut self, record: &'a Node) {
-        let Some(&index) = record.xref.as_deref().and_then(|x| self.sources.get(x)) else {
+        let Some(index) = self.index_of(&self.sources, record) else {
             return;
         };
         let mut notes = Vec::new();
@@ -472,7 +485,7 @@ impl<'a> Reader<'a> {
     // People
 
     fn person(&mut self, record: &'a Node) {
-        let Some(&index) = record.xref.as_deref().and_then(|x| self.people.get(x)) else {
+        let Some(index) = self.index_of(&self.people, record) else {
             return;
         };
         let mut person = XPerson::default();
@@ -484,11 +497,19 @@ impl<'a> Reader<'a> {
             match child.tag.as_str() {
                 "NAME" => {
                     let names = self.names(child, &mut unknown);
-                    for (position, (kind, name, citations)) in names.into_iter().enumerate() {
+                    for (position, (kind, name, date, citations)) in names.into_iter().enumerate() {
                         if first_name && position == 0 {
                             person.name = name;
                             person.name_citations = citations;
                             first_name = false;
+                        } else if kind == OtherNameKind::Birth
+                            && date.is_none()
+                            && citations.is_empty()
+                            && is_birth_surname_of(&name, &person.name)
+                        {
+                            // The main name with another surname: the surname by birth
+                            // (this is how the export writes it, spec 8.2.2).
+                            person.name.birth_surname = name.surname;
                         } else {
                             if kind == OtherNameKind::Birth && !name.surname.is_empty() {
                                 birth_names.push(name.surname.clone());
@@ -496,7 +517,7 @@ impl<'a> Reader<'a> {
                             person.other_names.push(XName {
                                 kind,
                                 name,
-                                date: None,
+                                date,
                                 citations,
                             });
                         }
@@ -535,7 +556,8 @@ impl<'a> Reader<'a> {
                 "OBJE" => {
                     let items = self.media_of(child);
                     if person.photo.is_none() && is_primary(child) {
-                        person.photo = items.first().map(|&media| XPhoto { media, crop: None });
+                        let crop = Crop::parse(child.value_of("_CROP")).ok();
+                        person.photo = items.first().map(|&media| XPhoto { media, crop });
                     }
                     person.media.extend(items);
                 }
@@ -574,14 +596,18 @@ impl<'a> Reader<'a> {
         &mut self,
         node: &'a Node,
         unknown: &mut Vec<String>,
-    ) -> Vec<(OtherNameKind, NameFields, Vec<XCitation>)> {
-        let kind = name_kind(node.value_of("TYPE"));
+    ) -> Vec<(OtherNameKind, NameFields, Option<DateValue>, Vec<XCitation>)> {
+        let kind = node.child("TYPE").map_or(OtherNameKind::Other, |typed| {
+            name_kind(&typed.value, typed.value_of("PHRASE"))
+        });
         let mut name = name_fields(node);
+        let mut date = None;
         let mut citations = Vec::new();
         let mut more = Vec::new();
         for child in &node.children {
             match child.tag.as_str() {
                 "GIVN" | "SURN" | "NPFX" | "NSFX" | "NICK" | "SPFX" | "TYPE" | "_PATR" => {}
+                "_DATE" | "DATE" => date = self.date(child),
                 "_MARNM" | "_MARRIED" => {
                     let married = NameFields {
                         given: name.given.clone(),
@@ -589,7 +615,7 @@ impl<'a> Reader<'a> {
                         surname: child.value.trim().replace('/', ""),
                         ..NameFields::default()
                     };
-                    more.push((OtherNameKind::Married, married, Vec::new()));
+                    more.push((OtherNameKind::Married, married, None, Vec::new()));
                 }
                 "ROMN" | "FONE" | "TRAN" => {
                     let kind = if child.tag == "FONE" {
@@ -597,10 +623,10 @@ impl<'a> Reader<'a> {
                     } else {
                         OtherNameKind::Latin
                     };
-                    more.push((kind, name_fields(child), Vec::new()));
+                    more.push((kind, name_fields(child), None, Vec::new()));
                 }
                 "_AKA" | "_ALIA" => {
-                    more.push((OtherNameKind::Alias, name_fields(child), Vec::new()))
+                    more.push((OtherNameKind::Alias, name_fields(child), None, Vec::new()))
                 }
                 "SOUR" => {
                     if let Some(citation) = self.citation(child) {
@@ -618,7 +644,7 @@ impl<'a> Reader<'a> {
         if name.given.is_empty() && name.surname.is_empty() && node.value.trim().is_empty() {
             name = NameFields::default();
         }
-        let mut names = vec![(kind, name, citations)];
+        let mut names = vec![(kind, name, date, citations)];
         names.extend(more);
         names
     }
@@ -627,18 +653,34 @@ impl<'a> Reader<'a> {
     // Families
 
     fn family(&mut self, record: &'a Node) {
-        let Some((&xref, &index)) = record
+        let Some(index) = self.index_of(&self.families, record) else {
+            return;
+        };
+        // The key the children's FAMC use ("" for a couple nobody can point to).
+        let xref: &'a str = record
             .xref
             .as_deref()
             .and_then(|x| self.families.get_key_value(x))
-        else {
-            return;
-        };
+            .filter(|&(_, &at)| at == index)
+            .map_or("", |(&key, _)| key);
         let mut family = XFamily::default();
         let mut notes = Vec::new();
         let mut unknown = Vec::new();
+        let mut kind = None;
         for child in &record.children {
             match child.tag.as_str() {
+                "_TYPE" => {
+                    kind = match child.value.trim().to_uppercase().as_str() {
+                        "MARRIAGE" => Some(FamilyKind::Marriage),
+                        "CIVIL_UNION" => Some(FamilyKind::CivilUnion),
+                        "COHABITATION" => Some(FamilyKind::Cohabitation),
+                        "UNKNOWN" => Some(FamilyKind::Unknown),
+                        _ => {
+                            unknown_lines(child, "", &mut unknown);
+                            None
+                        }
+                    }
+                }
                 "HUSB" | "WIFE" => {
                     let partner = child
                         .pointer()
@@ -703,6 +745,9 @@ impl<'a> Reader<'a> {
         }) {
             family.kind = FamilyKind::Marriage;
         }
+        if let Some(kind) = kind {
+            family.kind = kind;
+        }
         if family.partner1.is_none() && family.partner2.is_none() && family.children.len() < 2 {
             self.out
                 .warn(WarningKind::Family, Some(record.line), xref.to_string());
@@ -740,34 +785,50 @@ impl<'a> Reader<'a> {
     // Events
 
     fn event(&mut self, node: &'a Node, kind: Kind, couple: bool) -> XEvent {
-        let (kind, custom_kind) = match kind {
-            Kind::Known(kind) => (kind, String::new()),
-            Kind::Named(bg, en) => (EventKind::Other, self.label(bg, en).to_string()),
-            Kind::Typed => {
-                let typed = node.value_of("TYPE").trim();
-                let name = if typed.is_empty() {
-                    node.tag.trim_start_matches('_').to_string()
-                } else {
-                    typed.to_string()
-                };
-                (EventKind::Other, name)
-            }
-        };
-        let mut event = XEvent::new(kind);
-        event.custom_kind = custom_kind;
+        let typed = node.value_of("TYPE").trim();
         let value = node.value.trim();
         let mut description: Vec<String> = Vec::new();
         if !value.is_empty() && !value.eq_ignore_ascii_case("Y") {
             description.push(value.to_string());
         }
-        let typed_kind = matches!(kind, EventKind::Other)
-            || (couple && matches!(kind, EventKind::CivilMarriage | EventKind::ChurchMarriage));
+        // Whether TYPE says what the event is rather than describing it.
+        let mut type_is_kind = true;
+        let (kind, custom_kind) = match kind {
+            Kind::Known(kind @ (EventKind::CivilMarriage | EventKind::ChurchMarriage)) => {
+                // "Civil" or "Religious", then the description after ";" (spec 8.2.2).
+                let (head, tail) = typed
+                    .split_once(';')
+                    .map_or((typed, ""), |(head, tail)| (head.trim(), tail.trim()));
+                if is_marriage_marker(head) {
+                    description.push(tail.to_string());
+                } else {
+                    description.push(typed.to_string());
+                }
+                (kind, String::new())
+            }
+            Kind::Known(kind) => {
+                type_is_kind = false;
+                (kind, String::new())
+            }
+            Kind::Named(bg, en) => (EventKind::Other, self.label(bg, en).to_string()),
+            // An EVEN named like one of the app's kinds is that kind.
+            Kind::Typed => match kind_by_name(typed, couple) {
+                Some(kind) => (kind, String::new()),
+                None if typed.is_empty() => (
+                    EventKind::Other,
+                    node.tag.trim_start_matches('_').to_string(),
+                ),
+                None => (EventKind::Other, typed.to_string()),
+            },
+        };
+        let mut event = XEvent::new(kind);
+        event.custom_kind = custom_kind;
         let mut notes = Vec::new();
         let mut unknown = Vec::new();
         for child in &node.children {
             match child.tag.as_str() {
                 "TYPE" => {
-                    if !typed_kind && !child.value.trim().is_empty() {
+                    if !type_is_kind && !child.value.trim().is_empty() {
                         description.push(child.value.trim().to_string());
                     }
                 }
@@ -877,11 +938,20 @@ impl<'a> Reader<'a> {
                 notes.push(self.note_text(child));
             }
         }
-        let date = node
-            .child("DATE")
-            .or_else(|| node.child("_DATE"))
-            .map(|d| d.value.trim().to_string())
-            .and_then(|value| dates::parse(&value).or_else(|| Some(text_date(&value))));
+        let date = match node.child("DATE").or_else(|| node.child("_DATE")) {
+            Some(date) => self.date(date),
+            None => None,
+        };
+        let mut ignored = Vec::new();
+        let place = node
+            .child("_PLACE")
+            .or_else(|| node.child("_PLAC"))
+            .and_then(|place| self.place(place, &mut ignored));
+        let description = one_line(
+            node.child("_DESC")
+                .or_else(|| node.child("_DESCRIPTION"))
+                .map_or("", |d| d.value.as_str()),
+        );
         for file in node.children_with("FILE") {
             let path = file.value.trim();
             if path.is_empty() {
@@ -900,11 +970,12 @@ impl<'a> Reader<'a> {
             self.out.data.media.push(XMedia {
                 file_id: 0,
                 kind: kind.unwrap_or(MediaKind::Other),
-                file_name: file_name_of(path),
+                // GEDCOM 7 paths are URIs ("media/%D0%91…").
+                file_name: percent_decode(&file_name_of(path)),
                 title,
                 date: date.clone(),
-                place: None,
-                description: String::new(),
+                place: place.clone(),
+                description: description.clone(),
                 note: self.note_html(&notes, &[]),
             });
             self.out.media_refs.push(MediaRef {
@@ -1078,8 +1149,8 @@ fn family_event(tag: &str, typed: &str) -> Option<Kind> {
     Some(match tag {
         "ENGA" => Kind::Known(E::Engagement),
         "MARR" => {
-            let typed = typed.trim().to_lowercase();
-            if typed.contains("civil") || typed.contains("граждан") {
+            let head = typed.split(';').next().unwrap_or("").trim().to_lowercase();
+            if head.contains("civil") || head.contains("граждан") {
                 Kind::Known(E::CivilMarriage)
             } else {
                 Kind::Known(E::ChurchMarriage)
@@ -1112,14 +1183,30 @@ fn name_fields(node: &Node) -> NameFields {
     };
     let sub = |tag: &str| node.value_of(tag).trim().to_string();
     let prefix = sub("NPFX");
+    let patronymic = sub("_PATR");
     let mut given = match sub("GIVN") {
         found if !found.is_empty() => found,
-        _ => given.to_string(),
+        _ => {
+            // The value of NAME has the prefix in front of the given name.
+            let mut given = given.to_string();
+            if !prefix.is_empty()
+                && let Some(rest) = given.strip_prefix(prefix.as_str())
+            {
+                given = rest.trim().to_string();
+            }
+            given
+        }
     };
-    if !prefix.is_empty()
-        && let Some(rest) = given.strip_prefix(prefix.as_str())
-    {
-        given = rest.trim().to_string();
+    // "Иван Петров" with _PATR "Петров": the patronymic is not part of the given name
+    // (the export writes both, spec 8.2.2).
+    if !patronymic.is_empty() {
+        if given == patronymic {
+            given.clear();
+        } else if let Some(rest) = given.strip_suffix(patronymic.as_str())
+            && rest.ends_with(char::is_whitespace)
+        {
+            given = rest.trim_end().to_string();
+        }
     }
     let surname_prefix = sub("SPFX");
     let surname = match sub("SURN") {
@@ -1137,7 +1224,7 @@ fn name_fields(node: &Node) -> NameFields {
     NameFields {
         prefix,
         given,
-        patronymic: sub("_PATR"),
+        patronymic,
         surname,
         birth_surname: String::new(),
         nickname: sub("NICK"),
@@ -1145,15 +1232,101 @@ fn name_fields(node: &Node) -> NameFields {
     }
 }
 
-fn name_kind(typed: &str) -> OtherNameKind {
-    match typed.trim().to_lowercase().as_str() {
-        "birth" | "maiden" => OtherNameKind::Birth,
-        "married" => OtherNameKind::Married,
-        "aka" | "_aka" | "nickname" => OtherNameKind::Alias,
-        "adopted" => OtherNameKind::Adopted,
-        "religious" => OtherNameKind::Religious,
-        _ => OtherNameKind::Other,
+/// The kind of a name from its `TYPE` (and in 7.0 the `PHRASE` under it).
+fn name_kind(typed: &str, phrase: &str) -> OtherNameKind {
+    let typed = typed.trim().to_lowercase();
+    let text = if typed == "other" && !phrase.trim().is_empty() {
+        phrase.trim().to_lowercase()
+    } else {
+        typed
+    };
+    let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
+    if has(&["birth", "maiden", "рожд", "момин"]) {
+        OtherNameKind::Birth
+    } else if has(&["married", "брак"]) {
+        OtherNameKind::Married
+    } else if has(&["aka", "alias", "nickname", "псевдоним", "прякор"]) {
+        OtherNameKind::Alias
+    } else if has(&["adopt", "осинов"]) {
+        OtherNameKind::Adopted
+    } else if has(&["latin", "латин", "romanized"]) {
+        OtherNameKind::Latin
+    } else if has(&["relig", "монаш", "духовн"]) {
+        OtherNameKind::Religious
+    } else {
+        OtherNameKind::Other
     }
+}
+
+/// Whether `name` is `main` with another surname and nothing else: how the export
+/// writes the surname by birth.
+fn is_birth_surname_of(name: &NameFields, main: &NameFields) -> bool {
+    main.birth_surname.is_empty()
+        && !name.surname.is_empty()
+        && name.surname != main.surname
+        && name.birth_surname.is_empty()
+        && name.prefix == main.prefix
+        && name.given == main.given
+        && name.patronymic == main.patronymic
+        && name.nickname == main.nickname
+        && name.suffix == main.suffix
+}
+
+/// A `TYPE` of a marriage that only says which marriage it is.
+fn is_marriage_marker(head: &str) -> bool {
+    matches!(
+        head.trim().to_lowercase().as_str(),
+        "civil"
+            | "civil marriage"
+            | "religious"
+            | "religious marriage"
+            | "church"
+            | "church marriage"
+            | "church wedding"
+            | "граждански"
+            | "граждански брак"
+            | "църковен"
+            | "църковен брак"
+    )
+}
+
+/// An app kind by its name in Bulgarian or English ("Военна служба", "Military service"),
+/// if it fits a person (`couple` false) or a couple.
+fn kind_by_name(name: &str, couple: bool) -> Option<EventKind> {
+    use EventKind as E;
+    let name = name.trim().to_lowercase();
+    if name.is_empty() {
+        return None;
+    }
+    let kinds: &[EventKind] = if couple {
+        &[
+            E::Engagement,
+            E::CivilMarriage,
+            E::ChurchMarriage,
+            E::Separation,
+            E::Divorce,
+            E::Other,
+        ]
+    } else {
+        &[
+            E::Birth,
+            E::Baptism,
+            E::Death,
+            E::Burial,
+            E::Education,
+            E::Occupation,
+            E::Residence,
+            E::Migration,
+            E::Military,
+            E::Religion,
+            E::Award,
+            E::Other,
+        ]
+    };
+    kinds.iter().copied().find(|&kind| {
+        let (bg, en) = kind_label(kind);
+        name == bg.to_lowercase() || name == en.to_lowercase()
+    })
 }
 
 fn relation(value: &str) -> ChildRelation {
@@ -1188,9 +1361,9 @@ fn media_kind(form: Option<&Node>) -> Option<MediaKind> {
         "photo" | "tombstone" => MediaKind::Photo,
         "audio" => MediaKind::Audio,
         "video" | "film" => MediaKind::Video,
-        "book" | "card" | "manuscript" | "map" | "newspaper" | "magazine" | "fiche" => {
-            MediaKind::Document
-        }
+        "book" | "card" | "manuscript" | "map" | "newspaper" | "magazine" | "fiche"
+        | "document" => MediaKind::Document,
+        "electronic" => MediaKind::Other,
         _ => return None,
     })
 }

@@ -10,7 +10,7 @@ import type {
   PersonBrief,
   PersonFamily,
 } from "../api/families";
-import type { ImportPreview, ImportReport, TextEncoding } from "../api/gedcom";
+import type { ExportReport, ImportPreview, ImportReport, TextEncoding } from "../api/gedcom";
 import type { ChangeLabel, HistoryAction, HistoryState } from "../api/history";
 import {
   ownerKey,
@@ -275,6 +275,16 @@ export class FakeBackend {
   gedcomPreview: ImportPreview = gedcomPreview();
   /** What `import_gedcom` reports. */
   importReport: ImportReport = importReport();
+  /** What `export_gedcom` reports. */
+  exportReport: ExportReport = {
+    people: 120,
+    families: 40,
+    sources: 3,
+    repositories: 1,
+    media: 15,
+    files: 0,
+    livingLimited: 0,
+  };
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | string[] | null = null;
@@ -1533,12 +1543,16 @@ export class FakeBackend {
         this.open = toOpenTree(tree);
         return { tree: this.open, report: this.importReport };
       }
+      case "export_gedcom":
+        if (!this.open) throw { code: "noTreeOpen", message: "no tree is open" };
+        return this.exportReport;
       case "take_backup_warning": {
         const warning = this.backupWarning;
         this.backupWarning = null;
         return warning;
       }
       case "plugin:dialog|open":
+      case "plugin:dialog|save":
         return this.dialogResult;
       case "plugin:opener|open_url":
         return null;

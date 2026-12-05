@@ -70,6 +70,7 @@ pub fn run() {
             commands::trees::take_backup_warning,
             commands::gedcom::gedcom_preview,
             commands::gedcom::import_gedcom,
+            commands::gedcom::export_gedcom,
             commands::people::list_people,
             commands::people::get_person,
             commands::people::create_person,

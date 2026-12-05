@@ -43,6 +43,8 @@ impl Node {
 /// syntax are taken as a continuation of the line before (some programs write raw line
 /// breaks into notes); their numbers come back as warnings.
 pub fn parse(text: &str) -> (Vec<Node>, Vec<usize>) {
+    let v7 = is_version_7(text);
+    let unescape = |value: &str| unescape(value, v7);
     let mut records: Vec<Node> = Vec::new();
     // The chain of open nodes, from the record down to the last line.
     let mut stack: Vec<Node> = Vec::new();
@@ -123,9 +125,32 @@ fn split(line: &str) -> Option<(usize, Option<&str>, &str, &str)> {
     valid.then_some((level, xref, tag, value))
 }
 
-/// "@@" stands for "@" in values.
-fn unescape(value: &str) -> String {
-    value.replace("@@", "@")
+/// "@@" stands for "@" in values: anywhere in 5.5.1, only at the start in 7.0.
+fn unescape(value: &str, v7: bool) -> String {
+    if v7 {
+        match value.strip_prefix("@@") {
+            Some(rest) => format!("@{rest}"),
+            None => value.to_string(),
+        }
+    } else {
+        value.replace("@@", "@")
+    }
+}
+
+/// Whether the header says GEDCOM 7 ("2 VERS 7.0" under "1 GEDC").
+fn is_version_7(text: &str) -> bool {
+    let mut in_gedc = false;
+    for line in text.lines().take(40) {
+        let line = line.trim_start_matches('\u{FEFF}').trim();
+        if line.starts_with("1 ") {
+            in_gedc = line == "1 GEDC";
+        } else if in_gedc && let Some(version) = line.strip_prefix("2 VERS ") {
+            return version.trim().starts_with('7');
+        } else if line.starts_with("0 ") && !line.starts_with("0 HEAD") {
+            break;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -166,6 +191,15 @@ mod tests {
         assert_eq!(family.child("HUSB").unwrap().pointer(), Some("@I1@"));
         assert_eq!(family.child("WIFE").unwrap().pointer(), None);
         assert_eq!(family.child("WIFE").unwrap().children[0].tag, "NOTE");
+    }
+
+    #[test]
+    fn at_signs_by_version() {
+        let (records, _) =
+            parse("0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @N1@ SNOTE @@me a@@b\n1 CONT @@x\n");
+        assert_eq!(records[1].value, "@me a@@b\n@x");
+        let (records, _) = parse("0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @N1@ NOTE @@me a@@b\n");
+        assert_eq!(records[1].value, "@me a@b");
     }
 
     #[test]

@@ -7,10 +7,12 @@
 
 pub mod dates;
 pub mod encoding;
+pub mod export;
 pub mod html;
 pub mod lines;
 pub mod package;
 pub mod read;
+pub mod write;
 
 use crate::error::AppResult;
 use crate::tree::TreeFile;
@@ -516,6 +518,89 @@ mod tests {
                 if !full.data.note.is_empty() {
                     println!("      note: {}", full.data.note);
                 }
+            }
+            // Export and import again: the same data (file ids and the formatting of
+            // notes aside, spec 8.2.2).
+            let comparable = |mut data: crate::tree::exchange::TreeData| {
+                let plain = |note: &mut String| *note = html::to_text(note);
+                for media in &mut data.media {
+                    media.file_id = 0;
+                    plain(&mut media.note);
+                }
+                for person in &mut data.people {
+                    plain(&mut person.note);
+                    person.events.iter_mut().for_each(|e| plain(&mut e.note));
+                }
+                for family in &mut data.families {
+                    plain(&mut family.note);
+                    family.events.iter_mut().for_each(|e| plain(&mut e.note));
+                }
+                data.sources.iter_mut().for_each(|s| plain(&mut s.note));
+                data.repositories
+                    .iter_mut()
+                    .for_each(|r| plain(&mut r.note));
+                data
+            };
+            let before = comparable(tree.read_data().unwrap());
+            for (format, extension) in [
+                (export::ExportFormat::Gedzip, "gdz"),
+                (export::ExportFormat::Gedcom551Zip, "zip"),
+            ] {
+                let exported = out.path().join(format!("{name}.{extension}"));
+                export::export(
+                    &tree,
+                    &exported,
+                    &export::ExportOptions {
+                        format,
+                        living: export::LivingPeople::All,
+                        notes: true,
+                        sources: true,
+                        media: true,
+                        language: "en".into(),
+                    },
+                )
+                .unwrap();
+                let again_path = out.path().join(format!("{name}.{extension}.dzhins"));
+                let (again, report) = import(&exported, &again_path, &options).unwrap();
+                let mut after = comparable(again.read_data().unwrap());
+                assert_eq!(report.warnings, Vec::new(), "{name} {extension}");
+                if format == export::ExportFormat::Gedcom551Zip {
+                    for (one, two) in before.people.iter().zip(after.people.iter_mut()) {
+                        if one.sex == Sex::Other {
+                            two.sex = Sex::Other;
+                        }
+                    }
+                }
+                let (one, two) = (format!("{before:?}"), format!("{after:?}"));
+                if one != two {
+                    let at = one
+                        .chars()
+                        .zip(two.chars())
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    let near = |text: &str| {
+                        text.chars()
+                            .skip(at.saturating_sub(150))
+                            .take(300)
+                            .collect::<String>()
+                    };
+                    println!(
+                        "DIFF before: {}
+DIFF after:  {}",
+                        near(&one),
+                        near(&two)
+                    );
+                }
+                assert_eq!(before.people, after.people, "{name} {extension}");
+                assert_eq!(before.families, after.families, "{name} {extension}");
+                assert_eq!(before.sources, after.sources, "{name} {extension}");
+                assert_eq!(
+                    before.repositories, after.repositories,
+                    "{name} {extension}"
+                );
+                assert_eq!(before.media, after.media, "{name} {extension}");
+                again.close().unwrap();
+                println!("    {extension}: the same after export and import");
             }
             tree.close().unwrap();
         }
