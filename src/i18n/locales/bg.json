@@ -13,6 +13,7 @@
     "hourglass": "Пясъчен часовник",
     "fan": "Ветрило",
     "whole": "Цялото дърво",
+    "timeline": "Времева линия",
     "people": "Хора",
     "places": "Места",
     "sources": "Източници",
@@ -798,5 +799,47 @@
   "languages": {
     "bg": "Български",
     "en": "English"
+  },
+  "timeline": {
+    "of": "Линия на",
+    "couple": "{{subject}} и {{name}}",
+    "coupleAlone": "{{subject}} без партньор",
+    "relatives": "Събития на роднините",
+    "undated": "Без дата",
+    "empty": "Няма събития.",
+    "age": "{{years}} г.",
+    "ageAbout": "ок. {{years}} г.",
+    "ageOf": "{{name}}: {{age}}",
+    "gap_one": "{{count}} година",
+    "gap_other": "{{count}} години",
+    "with": "с",
+    "withLong": "със",
+    "relation": {
+      "parent": {
+        "male": "баща",
+        "female": "майка",
+        "unknown": "родител"
+      },
+      "sibling": {
+        "male": "брат",
+        "female": "сестра",
+        "unknown": "брат или сестра"
+      },
+      "partner": {
+        "male": "партньор",
+        "female": "партньорка",
+        "unknown": "партньор"
+      },
+      "child": {
+        "male": "син",
+        "female": "дъщеря",
+        "unknown": "дете"
+      },
+      "grandchild": {
+        "male": "внук",
+        "female": "внучка",
+        "unknown": "внуче"
+      }
+    }
   }
 }

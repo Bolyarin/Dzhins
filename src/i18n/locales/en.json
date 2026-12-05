@@ -13,6 +13,7 @@
     "hourglass": "Hourglass",
     "fan": "Fan chart",
     "whole": "Whole tree",
+    "timeline": "Timeline",
     "people": "People",
     "places": "Places",
     "sources": "Sources",
@@ -798,5 +799,47 @@
   "languages": {
     "bg": "Български",
     "en": "English"
+  },
+  "timeline": {
+    "of": "Timeline of",
+    "couple": "{{subject}} and {{name}}",
+    "coupleAlone": "{{subject}} without a partner",
+    "relatives": "Relatives' events",
+    "undated": "No date",
+    "empty": "No events.",
+    "age": "age {{years}}",
+    "ageAbout": "age about {{years}}",
+    "ageOf": "{{name}}: {{age}}",
+    "gap_one": "{{count}} year",
+    "gap_other": "{{count}} years",
+    "with": "with",
+    "withLong": "with",
+    "relation": {
+      "parent": {
+        "male": "father",
+        "female": "mother",
+        "unknown": "parent"
+      },
+      "sibling": {
+        "male": "brother",
+        "female": "sister",
+        "unknown": "sibling"
+      },
+      "partner": {
+        "male": "partner",
+        "female": "partner",
+        "unknown": "partner"
+      },
+      "child": {
+        "male": "son",
+        "female": "daughter",
+        "unknown": "child"
+      },
+      "grandchild": {
+        "male": "grandson",
+        "female": "granddaughter",
+        "unknown": "grandchild"
+      }
+    }
   }
 }

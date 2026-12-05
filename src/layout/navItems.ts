@@ -5,6 +5,7 @@ import {
   IconBook,
   IconChartArcs,
   IconHourglassHigh,
+  IconTimeline,
   IconTopologyStar3,
   IconMapPin,
   IconPhoto,
@@ -20,6 +21,7 @@ export type TreeNavKey =
   | "hourglass"
   | "fan"
   | "whole"
+  | "timeline"
   | "people"
   | "places"
   | "sources"
@@ -42,6 +44,7 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "hourglass", path: "/hourglass", icon: IconHourglassHigh, step: "2.1" },
   { key: "fan", path: "/fan", icon: IconChartArcs, step: "2.1" },
   { key: "whole", path: "/whole", icon: IconTopologyStar3, step: "2.2" },
+  { key: "timeline", path: "/timeline", icon: IconTimeline, step: "2.3" },
   { key: "people", path: "/people", icon: IconUsers, step: "1.2" },
   { key: "places", path: "/places", icon: IconMapPin, step: "1.3" },
   { key: "sources", path: "/sources", icon: IconBook, step: "1.5" },

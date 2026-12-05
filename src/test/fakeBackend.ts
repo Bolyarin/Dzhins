@@ -4,6 +4,8 @@ import type {
   AncestorNode,
   ChildData,
   DescendantNode,
+  Timeline,
+  TimelineEvent,
   WholeTree,
   FamilyBrief,
   FamilyData,
@@ -595,6 +597,150 @@ export class FakeBackend {
     };
   }
 
+  /** The events of a person or a couple for a timeline (like `read_events`). */
+  private timelineEvents(
+    events: EventData[],
+    relation: TimelineEvent["relation"],
+    person: PersonBrief | null,
+    onlyLife = false,
+  ): TimelineEvent[] {
+    return events
+      .filter((event) => !onlyLife || event.kind === "birth" || event.kind === "death")
+      .map((event) => {
+        const start = event.date?.start;
+        return {
+          id: event.id as number,
+          kind: event.kind,
+          customKind: event.customKind,
+          date: event.date,
+          sortDay: start
+            ? dayNumber(
+                event.date?.calendar ?? "gregorian",
+                start.year,
+                start.month ?? 1,
+                start.day ?? 1,
+              )
+            : null,
+          place: event.place && "id" in event.place ? this.placeTitle(event.place.id) : "",
+          description: event.description,
+          relation,
+          person,
+        };
+      });
+  }
+
+  private timelineSubject(personId: number): Timeline["subjects"][number] {
+    const day = (kinds: string[]) => {
+      const days = this.timelineEvents(this.getPerson(personId).events, "own", null)
+        .filter((event) => kinds.includes(event.kind) && event.sortDay !== null)
+        .map((event) => event.sortDay as number);
+      return days.length > 0 ? Math.min(...days) : null;
+    };
+    return {
+      person: this.brief(personId),
+      bornOn: day(["birth"]),
+      diedOn: day(["death", "burial"]),
+    };
+  }
+
+  private sortedTimeline(events: TimelineEvent[]): TimelineEvent[] {
+    // The order of `EventKind` on the Rust side: births first, deaths last.
+    const order = [
+      "birth",
+      "baptism",
+      "education",
+      "occupation",
+      "residence",
+      "migration",
+      "military",
+      "religion",
+      "award",
+      "engagement",
+      "civil_marriage",
+      "church_marriage",
+      "separation",
+      "divorce",
+      "other",
+      "death",
+      "burial",
+    ];
+    return events.sort(
+      (a, b) =>
+        Number(a.sortDay === null) - Number(b.sortDay === null) ||
+        (a.sortDay ?? 0) - (b.sortDay ?? 0) ||
+        order.indexOf(a.kind) - order.indexOf(b.kind) ||
+        a.id - b.id,
+    );
+  }
+
+  /** Like `TreeFile::timeline`. */
+  private timeline(personId: number): Timeline {
+    const person = this.getPerson(personId);
+    const events = this.timelineEvents(person.events, "own", this.brief(personId));
+    const relatives: [number, TimelineEvent["relation"]][] = [];
+    for (const family of this.parentFamiliesOf(personId)) {
+      for (const parent of [family.partner1, family.partner2]) {
+        if (parent !== null) relatives.push([parent, "parent"]);
+      }
+      for (const child of family.children) relatives.push([child.personId, "sibling"]);
+    }
+    const couples: Timeline["couples"] = [];
+    for (const family of this.couplesOf(personId)) {
+      const partner = family.partner1 === personId ? family.partner2 : family.partner1;
+      const brief = partner === null ? null : this.brief(partner);
+      events.push(...this.timelineEvents(family.events, "couple", brief));
+      if (partner !== null) relatives.push([partner, "partner"]);
+      couples.push({ id: family.id, partner: brief });
+      for (const child of family.children) {
+        relatives.push([child.personId, "child"]);
+        for (const grandFamily of this.couplesOf(child.personId)) {
+          for (const grand of grandFamily.children) relatives.push([grand.personId, "grandchild"]);
+        }
+      }
+    }
+    const seen = new Set([personId]);
+    for (const [id, relation] of relatives) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      events.push(
+        ...this.timelineEvents(this.getPerson(id).events, relation, this.brief(id), true),
+      );
+    }
+    return {
+      subjects: [this.timelineSubject(personId)],
+      couples,
+      events: this.sortedTimeline(events),
+    };
+  }
+
+  /** Like `TreeFile::family_timeline`. */
+  private familyTimeline(familyId: number): Timeline {
+    const family = this.getFamily(familyId);
+    const partners = [family.partner1, family.partner2].filter((id): id is number => id !== null);
+    const events = partners.flatMap((id) =>
+      this.timelineEvents(this.getPerson(id).events, "own", this.brief(id)),
+    );
+    events.push(...this.timelineEvents(family.events, "couple", null));
+    const seen = new Set(partners);
+    for (const child of family.children) {
+      if (seen.has(child.personId)) continue;
+      seen.add(child.personId);
+      events.push(
+        ...this.timelineEvents(
+          this.getPerson(child.personId).events,
+          "child",
+          this.brief(child.personId),
+          true,
+        ),
+      );
+    }
+    return {
+      subjects: partners.map((id) => this.timelineSubject(id)),
+      couples: [],
+      events: this.sortedTimeline(events),
+    };
+  }
+
   /** Like `TreeFile::whole_tree`: everyone connected, breadth first. */
   private wholeTree(personId: number): WholeTree {
     this.getPerson(personId);
@@ -1001,6 +1147,10 @@ export class FakeBackend {
         return this.descendants(args.personId as number, args.generations as number);
       case "whole_tree":
         return this.wholeTree(args.personId as number);
+      case "timeline":
+        return this.timeline(args.personId as number);
+      case "family_timeline":
+        return this.familyTimeline(args.familyId as number);
       case "get_family":
         return structuredClone(this.getFamily(id));
       case "update_family": {

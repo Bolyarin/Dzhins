@@ -17,7 +17,7 @@ describe("keyboard shortcuts", () => {
     await user.keyboard("{Control>}2{/Control}");
     await waitFor(() => expect(active("Предци")).toHaveAttribute("data-active", "true"));
     await user.keyboard("{Control>}0{/Control}");
-    await waitFor(() => expect(active("Медия")).toHaveAttribute("data-active", "true"));
+    await waitFor(() => expect(active("Източници")).toHaveAttribute("data-active", "true"));
 
     await user.keyboard("{Control>}n{/Control}");
     expect(await screen.findByRole("dialog", { name: "Нов човек" })).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 import { AppLayout } from "../layout/AppLayout";
 import { ChartPage } from "../features/charts/ChartPage";
+import { TimelinePage } from "../features/timeline/TimelinePage";
 import { FamilyViewPage } from "../features/family/FamilyViewPage";
 import { HomePage } from "../features/home/HomePage";
 import { MediaPage } from "../features/media/MediaPage";
@@ -41,6 +42,8 @@ export const routes: RouteObject[] = [
       { path: "fan/:id", element: <ChartPage kind="fan" /> },
       { path: "whole", element: <ChartPage kind="whole" /> },
       { path: "whole/:id", element: <ChartPage kind="whole" /> },
+      { path: "timeline", element: <TimelinePage /> },
+      { path: "timeline/:id", element: <TimelinePage /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

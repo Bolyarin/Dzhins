@@ -1,0 +1,70 @@
+/* The timeline (spec 6.14): years on the left, a line with a dot per event, the
+   events on the right. */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 56px 20px 1fr;
+  column-gap: 12px;
+}
+
+.year {
+  text-align: right;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.axis {
+  position: relative;
+}
+
+/* The line through the dots; it starts at the first dot and ends at the last. */
+.axis::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--mantine-color-gray-4);
+}
+
+.row:first-child .axis::before {
+  top: 8px;
+}
+
+.row:last-child .axis::before {
+  bottom: auto;
+  height: 8px;
+}
+
+.gap .axis::before {
+  border-left-style: dashed;
+}
+
+.dot {
+  position: absolute;
+  left: 4px;
+  top: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--mantine-color-blue-6);
+  box-shadow: 0 0 0 2px var(--mantine-color-body);
+}
+
+.relative .dot {
+  background: var(--mantine-color-gray-5);
+}
+
+.content {
+  padding-bottom: 14px;
+  min-width: 0;
+}
+
+.gap .content {
+  padding: 2px 0 16px;
+}
