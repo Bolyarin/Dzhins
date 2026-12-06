@@ -118,6 +118,7 @@ pub fn run() {
             commands::duplicates::merge_people,
             commands::duplicates::merge_places,
             commands::duplicates::merge_sources,
+            commands::relationship::relationship,
             commands::relations::associations,
             commands::relations::add_association,
             commands::relations::update_association,

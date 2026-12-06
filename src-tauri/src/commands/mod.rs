@@ -11,6 +11,7 @@ pub mod media;
 pub mod people;
 pub mod places;
 pub mod relations;
+pub mod relationship;
 pub mod sources;
 pub mod trees;
 

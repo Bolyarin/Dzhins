@@ -41,6 +41,7 @@ import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
 import type { Association, AssociationData, Label, LabelData } from "../api/relations";
 import type { Issue, IssueEvent, IssueKind } from "../api/checks";
 import type { DuplicateKind, PersonMerge, PlaceMerge, SourceMerge } from "../api/duplicates";
+import type { RelationPath, Relationship, StepKind } from "../api/relationship";
 import type {
   CitationData,
   CitationUse,
@@ -290,6 +291,8 @@ export class FakeBackend {
   /** What `duplicates` offers (see `addDuplicates`), and the pairs marked "not duplicates". */
   duplicatePairs: { kind: DuplicateKind; first: number; second: number }[] = [];
   notDuplicates = new Set<string>();
+  /** What `relationship` answers for a pair of people (see `setRelationship`). */
+  relationships = new Map<string, Relationship>();
   /** Every merge asked for, with the choices. */
   merges: { kind: DuplicateKind; keep: number; other: number; choice: unknown }[] = [];
   /** The person the family view starts from. */
@@ -1717,6 +1720,46 @@ export class FakeBackend {
     return key;
   }
 
+  /**
+   * What `relationship` answers for `a` and `b`: paths given as the steps from `a`, each
+   * with the person it reaches. Siblings get their common parents from the tree.
+   */
+  setRelationship(
+    a: number,
+    b: number,
+    blood: [StepKind, number][] | null,
+    marriage: [StepKind, number][] | null = null,
+  ): void {
+    const parents = (person: number) =>
+      [...this.families.values()]
+        .filter((family) => family.children.some((child) => child.personId === person))
+        .flatMap((family) => [family.partner1, family.partner2])
+        .filter((parent): parent is number => parent !== null);
+    const path = (steps: [StepKind, number][]): RelationPath => {
+      let previous = a;
+      return {
+        people: [this.brief(a), ...steps.map(([, id]) => this.brief(id))],
+        steps: steps.map(([kind, id]) => {
+          const common =
+            kind === "sibling"
+              ? parents(previous).filter((parent) => parents(id).includes(parent))
+              : [];
+          previous = id;
+          return {
+            kind,
+            half: false,
+            via: common.map((parent) => this.brief(parent)),
+            couple: kind === "partner" ? "marriage" : null,
+          };
+        }),
+      };
+    };
+    this.relationships.set(`${a}:${b}`, {
+      blood: blood && path(blood),
+      marriage: marriage && path(marriage),
+    });
+  }
+
   /** Pairs that `duplicates` offers while both records exist. */
   addDuplicates(kind: DuplicateKind, ...pairs: [number, number][]): void {
     for (const [a, b] of pairs) {
@@ -1748,6 +1791,15 @@ export class FakeBackend {
     const note = (side: "keep" | "other" | "both", a: string, b: string) =>
       side === "both" ? [a, b].filter(Boolean).join("\n") : pick(side, a, b);
     switch (cmd) {
+      case "relationship": {
+        const a = args.a as number;
+        const b = args.b as number;
+        this.getPerson(a);
+        this.getPerson(b);
+        return structuredClone(
+          this.relationships.get(`${a}:${b}`) ?? { blood: null, marriage: null },
+        );
+      }
       case "duplicates":
         return this.duplicatePairs
           .filter(

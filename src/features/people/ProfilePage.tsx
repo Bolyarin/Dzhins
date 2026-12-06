@@ -15,6 +15,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import {
+  IconAffiliate,
   IconArrowLeft,
   IconCrop,
   IconPencil,
@@ -248,6 +249,14 @@ export function ProfilePage() {
             to={`/family/${person.id}`}
           >
             {t("nav.family")}
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconAffiliate size={16} />}
+            component={Link}
+            to={`/relationship?a=${person.id}`}
+          >
+            {t("nav.relationship")}
           </Button>
           <Button
             variant="default"

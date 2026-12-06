@@ -20,6 +20,7 @@
     "media": "Media",
     "checks": "Data checks",
     "duplicates": "Duplicates",
+    "relationship": "Relationship",
     "settings": "Settings",
     "openTreeFirst": "Open a tree first",
     "treeSettings": "Tree settings"
@@ -645,6 +646,23 @@
       "publication": "Publication",
       "repository": "Repository"
     }
+  },
+  "relationship": {
+    "title": "Relationship",
+    "first": "First person",
+    "second": "Second person",
+    "swap": "Swap",
+    "choose": "Choose two people to see how they are related.",
+    "same": "This is the same person.",
+    "none": "No connection was found between {{a}} and {{b}}.",
+    "blood": "Blood relation",
+    "marriage": "By marriage",
+    "other": "Other connection",
+    "sentence": "{{b}} is {{a}}'s {{term}}.",
+    "inOther": "In Bulgarian: {{term}} / {{back}}",
+    "path": "Path",
+    "commonParent": "common parent: {{names}}",
+    "commonParents": "common parents: {{names}}"
   },
   "search": {
     "placeholder": "Search for a person by name…",

@@ -53,6 +53,7 @@ pub mod media;
 pub mod merge;
 pub mod people;
 pub mod places;
+pub mod relationship;
 pub mod sample;
 pub mod schema;
 pub mod sources;

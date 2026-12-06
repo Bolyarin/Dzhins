@@ -2,6 +2,7 @@ import {
   IconAdjustments,
   IconArrowDown,
   IconArrowUp,
+  IconAffiliate,
   IconBook,
   IconCopy,
   IconListCheck,
@@ -30,6 +31,7 @@ export type TreeNavKey =
   | "media"
   | "checks"
   | "duplicates"
+  | "relationship"
   | "treeSettings";
 
 export interface TreeNavItem {
@@ -57,6 +59,7 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "media", path: "/media", icon: IconPhoto, step: "1.6" },
   { key: "checks", path: "/checks", icon: IconListCheck, step: "2.6", tool: true },
   { key: "duplicates", path: "/duplicates", icon: IconCopy, step: "2.7", tool: true },
+  { key: "relationship", path: "/relationship", icon: IconAffiliate, step: "2.8", tool: true },
   { key: "treeSettings", path: "/tree-settings", icon: IconAdjustments, step: "1.12" },
 ];
 
