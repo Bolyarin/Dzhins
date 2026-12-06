@@ -118,6 +118,33 @@ export interface WholeTree {
   families: { id: number; partners: number[]; children: number[] }[];
 }
 
+/** How the owner of an event is related to the timeline's person (spec 6.14). */
+export type TimelineRelation =
+  "own" | "couple" | "parent" | "sibling" | "partner" | "child" | "grandchild";
+
+export interface TimelineEvent {
+  id: number;
+  kind: EventData["kind"];
+  customKind: string;
+  date: DateValue | null;
+  sortDay: number | null;
+  place: string;
+  description: string;
+  relation: TimelineRelation;
+  /** Whose event; for a couple's event the other partner (nobody on the couple's timeline). */
+  person: PersonBrief | null;
+}
+
+/** The timeline of a person or a couple (`Timeline` on the Rust side). */
+export interface Timeline {
+  /** Whose ages are shown: the person, or the partners of the couple. */
+  subjects: { person: PersonBrief; bornOn: number | null; diedOn: number | null }[];
+  /** The person's couples (none on a couple's timeline). */
+  couples: { id: number; partner: PersonBrief | null }[];
+  /** By date, the undated ones last. */
+  events: TimelineEvent[];
+}
+
 /** Most generations a chart shows (`MAX_GENERATIONS` on the Rust side). */
 export const MAX_GENERATIONS = 10;
 
@@ -144,6 +171,8 @@ export const familiesApi = {
   descendants: (personId: number, generations: number) =>
     invoke<DescendantNode>("descendants", { personId, generations }),
   wholeTree: (personId: number) => invoke<WholeTree>("whole_tree", { personId }),
+  timeline: (personId: number) => invoke<Timeline>("timeline", { personId }),
+  familyTimeline: (familyId: number) => invoke<Timeline>("family_timeline", { familyId }),
   addRelative: (personId: number, relative: NewRelative) =>
     invoke<Edited<number>>("add_relative", { personId, relative }),
 };

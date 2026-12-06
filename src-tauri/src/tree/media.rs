@@ -603,6 +603,18 @@ pub struct MediaData {
     /// The records the media item is connected with, in the order they were added.
     #[serde(default)]
     pub links: Vec<MediaOwner>,
+    /// The people marked on the photo (each also in `links`).
+    #[serde(default)]
+    pub tags: Vec<PhotoTag>,
+}
+
+/// A person marked on a photo (spec 5.8): a rectangle in ten-thousandths of the
+/// picture, like a crop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoTag {
+    pub person_id: i64,
+    pub area: Crop,
 }
 
 impl MediaData {
@@ -613,11 +625,25 @@ impl MediaData {
             other => other,
         };
         let mut seen = HashSet::new();
-        let links = self
+        let mut links: Vec<MediaOwner> = self
             .links
             .into_iter()
             .filter(|owner| seen.insert(*owner))
             .collect();
+        // One tag per person (the last one), and a tagged person is linked.
+        let mut tags: Vec<PhotoTag> = Vec::new();
+        for tag in self.tags.into_iter().rev() {
+            tag.area.validate()?;
+            if tags.iter().any(|other| other.person_id == tag.person_id) {
+                continue;
+            }
+            let owner = MediaOwner::Person(tag.person_id);
+            if seen.insert(owner) {
+                links.push(owner);
+            }
+            tags.push(tag);
+        }
+        tags.reverse();
         Ok(Self {
             kind: self.kind,
             title: trimmed_text(&self.title, MAX_DETAIL_CHARS, "media title")?,
@@ -626,6 +652,7 @@ impl MediaData {
             description: trimmed_text(&self.description, MAX_DESCRIPTION_CHARS, "description")?,
             note: cleaned_note(&self.note)?,
             links,
+            tags,
         })
     }
 }
@@ -695,6 +722,8 @@ pub struct MediaSummary {
     /// The size of a picture in pixels (turned the right way up).
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// In a person's media row: where the person is marked on the photo.
+    pub tag: Option<Crop>,
 }
 
 /// The profile photo of a person.
@@ -721,9 +750,9 @@ const SUMMARY_COLUMNS: &str = "media.id, media.kind, media.title, media.file_nam
      (SELECT count(*) FROM media_link WHERE media_link.media_id = media.id),
      media_file.width, media_file.height";
 
-/// A summary with its kind and date still as stored (parsed by `summaries`, which can
-/// return our errors).
-type SummaryRow = (MediaSummary, String, Option<String>);
+/// A summary with its kind, date and tag still as stored (parsed by `summaries`, which
+/// can return our errors).
+type SummaryRow = (MediaSummary, String, Option<String>, Option<String>);
 
 fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SummaryRow> {
     let summary = MediaSummary {
@@ -741,8 +770,11 @@ fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SummaryRow> {
         link_count: row.get(11)?,
         width: row.get(12)?,
         height: row.get(13)?,
+        tag: None,
     };
-    Ok((summary, row.get(1)?, row.get(4)?))
+    // Only the media rows of a person select the tag of the link.
+    let tag = row.get::<_, Option<String>>(14).ok().flatten();
+    Ok((summary, row.get(1)?, row.get(4)?, tag))
 }
 
 fn summaries(stmt: &mut rusqlite::Statement<'_>, id: Option<i64>) -> AppResult<Vec<MediaSummary>> {
@@ -752,9 +784,10 @@ fn summaries(stmt: &mut rusqlite::Statement<'_>, id: Option<i64>) -> AppResult<V
     };
     let mut items = Vec::new();
     for row in rows {
-        let (mut summary, kind, date) = row?;
+        let (mut summary, kind, date, tag) = row?;
         summary.kind = MediaKind::parse(&kind)?;
         summary.date = date_from_column(date)?;
+        summary.tag = tag.as_deref().map(Crop::parse).transpose()?;
         items.push(summary);
     }
     Ok(items)
@@ -895,7 +928,7 @@ impl TreeFile {
             .iter()
             .map(|owner| {
                 let mut stmt = self.conn.prepare_cached(&format!(
-                    "SELECT {SUMMARY_COLUMNS} FROM media_link
+                    "SELECT {SUMMARY_COLUMNS}, media_link.tag FROM media_link
                      JOIN media ON media.id = media_link.media_id
                      JOIN media_file ON media_file.id = media.file_id
                      WHERE media_link.{} = ?1
@@ -955,6 +988,7 @@ impl TreeFile {
                 description,
                 note,
                 links: links.into_iter().map(|(_, owner)| owner).collect(),
+                tags: photo_tags(conn, id)?,
             },
             file_name,
             added_at,
@@ -1015,6 +1049,25 @@ impl TreeFile {
                 if !existing.iter().any(|(_, old)| old == owner) {
                     ensure_owner(edit.conn(), *owner)?;
                     insert_link(edit, id, *owner)?;
+                }
+            }
+            for (link, owner) in links_of(edit.conn(), id)? {
+                let MediaOwner::Person(person) = owner else {
+                    continue;
+                };
+                let wanted = data
+                    .tags
+                    .iter()
+                    .find(|tag| tag.person_id == person)
+                    .map(|tag| tag.area.as_text());
+                let stored: Option<String> = edit.conn().query_row(
+                    "SELECT tag FROM media_link WHERE id = ?1",
+                    [link],
+                    |row| row.get(0),
+                )?;
+                if stored != wanted {
+                    let value = wanted.map_or(Value::Null, Value::Text);
+                    edit.update("media_link", link, &[("tag", value)])?;
                 }
             }
             Ok(())
@@ -1327,6 +1380,26 @@ fn photo_from_row(
             None => Crop::FULL,
         },
     })
+}
+
+/// The people marked on a photo, in the order they were linked.
+fn photo_tags(conn: &Connection, media: i64) -> AppResult<Vec<PhotoTag>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT person_id, tag FROM media_link
+         WHERE media_id = ?1 AND tag IS NOT NULL ORDER BY id",
+    )?;
+    let rows = stmt.query_map([media], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut tags = Vec::new();
+    for row in rows {
+        let (person_id, area) = row?;
+        tags.push(PhotoTag {
+            person_id,
+            area: Crop::parse(&area)?,
+        });
+    }
+    Ok(tags)
 }
 
 /// The links of a media item: (link id, record), in the order they were added.
@@ -1927,6 +2000,90 @@ mod tests {
         assert_eq!(media.data.title, "");
         assert!(media.data.links.is_empty());
         assert_eq!(count(&tree, "place"), 0, "the new places are undone too");
+    }
+
+    #[test]
+    fn people_are_marked_on_a_photo_through_their_links() {
+        let (dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "Петров")).unwrap();
+        let maria = tree.create_person(person("Мария", "Петрова")).unwrap();
+        let path = picture_file(dir.path(), "group.png", 40, 20);
+        let [id] = add(&mut tree, &[&path], Some(MediaOwner::Person(ivan)))[..] else {
+            panic!()
+        };
+        let face = |x: u32| Crop {
+            x,
+            y: 1000,
+            width: 2000,
+            height: 3000,
+        };
+
+        // Marking Мария links her too; a second tag of a person replaces the first.
+        let mut form = data(&tree.get_media(id).unwrap());
+        form.tags = vec![
+            PhotoTag {
+                person_id: ivan,
+                area: face(500),
+            },
+            PhotoTag {
+                person_id: maria,
+                area: face(100),
+            },
+            PhotoTag {
+                person_id: maria,
+                area: face(6000),
+            },
+        ];
+        tree.update_media(id, form).unwrap();
+        let media = tree.get_media(id).unwrap();
+        assert_eq!(
+            media.data.links,
+            vec![MediaOwner::Person(ivan), MediaOwner::Person(maria)]
+        );
+        assert_eq!(
+            media.data.tags,
+            vec![
+                PhotoTag {
+                    person_id: ivan,
+                    area: face(500)
+                },
+                PhotoTag {
+                    person_id: maria,
+                    area: face(6000)
+                },
+            ]
+        );
+        // The person's media row knows where they are.
+        let rows = tree.owner_media(&[MediaOwner::Person(maria)]).unwrap();
+        assert_eq!(rows[0][0].tag, Some(face(6000)));
+        assert_eq!(tree.list_media().unwrap()[0].tag, None);
+
+        // Taking off the tag keeps the link; taking off the link takes the tag.
+        let mut form = data(&media);
+        form.tags.retain(|tag| tag.person_id != ivan);
+        tree.update_media(id, form).unwrap();
+        let media = tree.get_media(id).unwrap();
+        assert_eq!(media.data.links.len(), 2);
+        assert_eq!(media.data.tags.len(), 1);
+        tree.unlink_media(id, MediaOwner::Person(maria)).unwrap();
+        assert!(tree.get_media(id).unwrap().data.tags.is_empty());
+
+        tree.undo().unwrap();
+        tree.undo().unwrap();
+        assert_eq!(tree.get_media(id).unwrap().data.tags.len(), 2);
+
+        // A rectangle outside the picture is refused.
+        let mut form = data(&tree.get_media(id).unwrap());
+        form.tags[0].area = Crop {
+            x: 9000,
+            y: 0,
+            width: 2000,
+            height: 100,
+        };
+        assert_eq!(
+            tree.update_media(id, form).unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
     }
 
     #[test]

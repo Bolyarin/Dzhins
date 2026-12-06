@@ -30,6 +30,19 @@ export type HistoryAction =
   | "editPhoto"
   | "setMainPerson"
   | "editTreeNote"
+  | "addAssociation"
+  | "editAssociation"
+  | "deleteAssociation"
+  | "addLabel"
+  | "editLabel"
+  | "deleteLabel"
+  | "editLabels"
+  | "dismissIssue"
+  | "restoreIssue"
+  | "mergePeople"
+  | "mergePlaces"
+  | "mergeSources"
+  | "notDuplicates"
   | "addSamplePeople";
 
 export interface ChangeLabel {

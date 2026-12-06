@@ -6,6 +6,7 @@ use crate::error::AppResult;
 use crate::tree::charts::{AncestorNode, DescendantNode, WholeTree};
 use crate::tree::families::{Family, FamilyData, NewRelative, PersonFamily};
 use crate::tree::history::HistoryState;
+use crate::tree::timeline::Timeline;
 use tauri::State;
 
 #[tauri::command]
@@ -73,6 +74,18 @@ pub async fn descendants(
     generations: u32,
 ) -> AppResult<DescendantNode> {
     state.library().tree()?.descendants(person_id, generations)
+}
+
+/// The timeline of a person (spec 6.14).
+#[tauri::command]
+pub async fn timeline(state: State<'_, AppState>, person_id: i64) -> AppResult<Timeline> {
+    state.library().tree()?.timeline(person_id)
+}
+
+/// The timeline of a couple (spec 6.14).
+#[tauri::command]
+pub async fn family_timeline(state: State<'_, AppState>, family_id: i64) -> AppResult<Timeline> {
+    state.library().tree()?.family_timeline(family_id)
 }
 
 /// Everyone connected to a person (spec 6.13).

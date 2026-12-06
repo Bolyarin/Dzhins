@@ -13,10 +13,14 @@
     "hourglass": "Hourglass",
     "fan": "Fan chart",
     "whole": "Whole tree",
+    "timeline": "Timeline",
     "people": "People",
     "places": "Places",
     "sources": "Sources",
     "media": "Media",
+    "checks": "Data checks",
+    "duplicates": "Duplicates",
+    "relationship": "Relationship",
     "settings": "Settings",
     "openTreeFirst": "Open a tree first",
     "treeSettings": "Tree settings"
@@ -151,6 +155,25 @@
     "notes": "Notes",
     "sourcesOption": "Sources and citations",
     "mediaOption": "Media",
+    "branch": {
+      "only": "Only a branch",
+      "person": "From person",
+      "kind": "Which people",
+      "kinds": {
+        "ancestors": "Ancestors",
+        "descendants": "Descendants",
+        "both": "Ancestors and descendants"
+      },
+      "generations": "Generations",
+      "allGenerations": "all",
+      "partners": "With spouses and partners",
+      "noPerson": "Choose a person for the branch.",
+      "file": {
+        "ancestors": "ancestors of {{name}}",
+        "descendants": "descendants of {{name}}",
+        "both": "ancestors and descendants of {{name}}"
+      }
+    },
     "losses": "GEDCOM has no place records, so the place types “country” and “other”, old names, notes and photos of places are not exported. Notes are exported as plain text.",
     "submit": "Export…",
     "cancel": "Cancel",
@@ -186,6 +209,7 @@
     "addFirst": "Add the first person",
     "empty": "There is nobody in this tree yet.",
     "noResults": "Nobody matches “{{query}}”.",
+    "noOneLabelled": "Nobody has this label.",
     "unnamed": "(no name)",
     "chooseColumns": "Columns",
     "columns": {
@@ -203,6 +227,7 @@
       "birthPlace": "Birthplace",
       "deathDate": "Death",
       "deathPlace": "Place of death",
+      "labels": "Labels",
       "updatedAt": "Last changed"
     },
     "sampleData": "Sample data",
@@ -428,6 +453,236 @@
     "aboutPerson": "About the person",
     "aboutName": "About the name {{name}}"
   },
+  "relations": {
+    "title": "Other relations",
+    "add": "Add relation",
+    "addTitle": "New relation",
+    "editTitle": "Edit relation",
+    "none": "No other relations.",
+    "role": "Role",
+    "customRole": "What role",
+    "customRoleRequired": "Write the role.",
+    "person": "Person",
+    "personRequired": "Choose a person.",
+    "event": "Event",
+    "noEvent": "No event",
+    "eventHint": "An event of the person or of one of their couples, such as the wedding.",
+    "reverse": "{{role}} of",
+    "change": "Edit the relation with {{name}}",
+    "remove": "Remove the relation with {{name}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "roles": {
+      "godparent": "Godparent",
+      "kum": "Kum (wedding sponsor)",
+      "witness": "Witness",
+      "guardian": "Guardian",
+      "friend": "Friend",
+      "other": "Other"
+    },
+    "roleOf": {
+      "godparent": {
+        "male": "godfather",
+        "female": "godmother",
+        "unknown": "godparent"
+      },
+      "kum": {
+        "male": "kum",
+        "female": "kuma",
+        "unknown": "kum"
+      },
+      "witness": {
+        "male": "witness",
+        "female": "witness",
+        "unknown": "witness"
+      },
+      "guardian": {
+        "male": "guardian",
+        "female": "guardian",
+        "unknown": "guardian"
+      },
+      "friend": {
+        "male": "friend",
+        "female": "friend",
+        "unknown": "friend"
+      }
+    }
+  },
+  "labels": {
+    "title": "Labels",
+    "button": "Labels",
+    "none": "No labels yet.",
+    "new": "New label",
+    "name": "Name",
+    "create": "Create",
+    "color": "Colour",
+    "colorOf": "Colour of {{name}}",
+    "nameOf": "Name of the label {{name}}",
+    "colors": {
+      "red": "red",
+      "pink": "pink",
+      "grape": "grape",
+      "violet": "violet",
+      "indigo": "indigo",
+      "blue": "blue",
+      "cyan": "cyan",
+      "teal": "teal",
+      "green": "green",
+      "lime": "lime",
+      "yellow": "yellow",
+      "orange": "orange"
+    },
+    "duplicate": "There is already a label with this name.",
+    "filter": "Label",
+    "filterAll": "All labels",
+    "count_one": "{{count, number}} person",
+    "count_other": "{{count, number}} people",
+    "delete": "Delete the label {{name}}",
+    "deleteTitle": "Delete label",
+    "deleteConfirm_one": "The label “{{name}}” will be taken off {{count, number}} person and deleted.",
+    "deleteConfirm_other": "The label “{{name}}” will be taken off {{count, number}} people and deleted.",
+    "deleteConfirm_zero": "The label “{{name}}” will be deleted.",
+    "deleteButton": "Delete",
+    "cancel": "Cancel",
+    "hint": "Labels are given in a person's profile, with the “Labels” button."
+  },
+  "checks": {
+    "title": "Data checks",
+    "count_one": "{{count, number}} finding",
+    "count_other": "{{count, number}} findings",
+    "hiddenCount": "hidden: {{count, number}}",
+    "kind": "Kind",
+    "allKinds": "All kinds",
+    "showDismissed": "Show hidden",
+    "dismiss": "Not an error",
+    "restore": "Restore",
+    "dismissed": "hidden",
+    "none": "No errors found.",
+    "noneShown": "No findings to show.",
+    "thresholds": "Thresholds",
+    "years": "years",
+    "defaults": "Defaults",
+    "settings": {
+      "maxAge": "Longest life",
+      "minParentAge": "Youngest parent",
+      "maxMotherAge": "Oldest mother",
+      "maxFatherAge": "Oldest father",
+      "minMarriageAge": "Youngest at marriage"
+    },
+    "with": "with",
+    "withLong": "with",
+    "kinds": {
+      "deathBeforeBirth": "Death before birth",
+      "eventBeforeBirth": "Event before birth",
+      "eventAfterDeath": "Event after death",
+      "tooOld": "Life over {{years}} years",
+      "livingTooOld": "Marked living, born over {{years}} years ago",
+      "parentBornAfterChild": "Parent born after the child",
+      "parentTooYoung": "Parent under {{years}}",
+      "motherTooOld": "Mother over {{years}}",
+      "fatherTooOld": "Father over {{years}}",
+      "bornAfterMotherDeath": "Child born after the mother's death",
+      "bornAfterFatherDeath": "Child born long after the father's death",
+      "coupleEventBeforeBirth": "Couple event before a partner's birth",
+      "coupleEventAfterDeath": "Couple event after a partner's death",
+      "marriedTooYoung": "Married under {{years}}",
+      "futureEvent": "Event in the future",
+      "ownAncestor": "Own ancestor"
+    },
+    "messages": {
+      "deathBeforeBirth": "Death ({{date}}) before birth ({{compared}})",
+      "eventBeforeBirth": "{{event}} ({{date}}) before birth ({{compared}})",
+      "eventAfterDeath": "{{event}} ({{date}}) after death ({{compared}})",
+      "tooOld": "Lives to {{years}} years ({{compared}} – {{date}})",
+      "livingTooOld": "Marked living, but born {{years}} years ago ({{compared}})",
+      "livingTooOld_male": "Marked living, but born {{years}} years ago ({{compared}})",
+      "livingTooOld_female": "Marked living, but born {{years}} years ago ({{compared}})",
+      "parentBornAfterChild": "Born ({{date}}) after their child {{other}} ({{compared}})",
+      "parentBornAfterChild_male": "Born ({{date}}) after his child {{other}} ({{compared}})",
+      "parentBornAfterChild_female": "Born ({{date}}) after her child {{other}} ({{compared}})",
+      "parentAge": "Aged {{years}} at the birth of {{other}} ({{date}})",
+      "bornAfterMotherDeath": "Born ({{date}}) after the death of the mother {{other}} ({{compared}})",
+      "bornAfterMotherDeath_male": "Born ({{date}}) after the death of his mother {{other}} ({{compared}})",
+      "bornAfterMotherDeath_female": "Born ({{date}}) after the death of her mother {{other}} ({{compared}})",
+      "bornAfterFatherDeath": "Born ({{date}}) over 10 months after the death of the father {{other}} ({{compared}})",
+      "bornAfterFatherDeath_male": "Born ({{date}}) over 10 months after the death of his father {{other}} ({{compared}})",
+      "bornAfterFatherDeath_female": "Born ({{date}}) over 10 months after the death of her father {{other}} ({{compared}})",
+      "coupleEventBeforeBirth": "{{event}}{{partner}} ({{date}}) before birth ({{compared}})",
+      "coupleEventAfterDeath": "{{event}}{{partner}} ({{date}}) after death ({{compared}})",
+      "marriedTooYoung": "Aged {{years}} at the marriage{{partner}} ({{date}})",
+      "futureEvent": "{{event}}{{partner}} ({{date}}) is in the future",
+      "ownAncestor": "Their parents lead back to them (a loop in the family tree)",
+      "ownAncestor_male": "His parents lead back to him (a loop in the family tree)",
+      "ownAncestor_female": "Her parents lead back to her (a loop in the family tree)"
+    }
+  },
+  "duplicates": {
+    "title": "Duplicates",
+    "kinds": {
+      "person": "People",
+      "place": "Places",
+      "source": "Sources"
+    },
+    "count_one": "{{count, number}} pair",
+    "count_other": "{{count, number}} pairs",
+    "none": "No likely duplicates.",
+    "pair": "Pair: {{first}} and {{second}}",
+    "merge": "Merge…",
+    "notDuplicates": "Not duplicates",
+    "more": "Show more ({{count, number}} left)",
+    "mergeTitle": "Merge",
+    "field": "Field",
+    "first": "First",
+    "second": "Second",
+    "both": "Both",
+    "empty": "—",
+    "noChoice": "The two records differ in nothing to choose.",
+    "together": {
+      "person": "Other names, events, families, sources, media, other relations and labels are put together. The name that does not stay becomes another name (alias).",
+      "place": "Events, media, smaller places and other names are put together. The name that does not stay becomes another name of the place.",
+      "source": "Citations and media are put together."
+    },
+    "backup": "Before the first merge of a session a backup “… before merging” is made.",
+    "mergeButton": "Merge",
+    "cancel": "Cancel",
+    "merged": "The records are merged.",
+    "photo": "Photo",
+    "noPhoto": "no photo",
+    "parentNone": "no larger place",
+    "fields": {
+      "name": "Name",
+      "sex": "Sex",
+      "living": "Living/deceased",
+      "photo": "Profile photo",
+      "note": "Note",
+      "birth": "Birth",
+      "death": "Death",
+      "kind": "Type",
+      "parent": "Larger place",
+      "coordinates": "Coordinates",
+      "title": "Title",
+      "author": "Author",
+      "publication": "Publication",
+      "repository": "Repository"
+    }
+  },
+  "relationship": {
+    "title": "Relationship",
+    "first": "First person",
+    "second": "Second person",
+    "swap": "Swap",
+    "choose": "Choose two people to see how they are related.",
+    "same": "This is the same person.",
+    "none": "No connection was found between {{a}} and {{b}}.",
+    "blood": "Blood relation",
+    "marriage": "By marriage",
+    "other": "Other connection",
+    "sentence": "{{b}} is {{a}}'s {{term}}.",
+    "inOther": "In Bulgarian: {{term}} / {{back}}",
+    "path": "Path",
+    "commonParent": "common parent: {{names}}",
+    "commonParents": "common parents: {{names}}"
+  },
   "search": {
     "placeholder": "Search for a person by name…",
     "nothingFound": "Nobody matches.",
@@ -562,7 +817,14 @@
       "kb": "{{value, number}} KB",
       "mb": "{{value, number}} MB",
       "gb": "{{value, number}} GB"
-    }
+    },
+    "tagPeople": "Tag people",
+    "tagDone": "Done",
+    "tagHint": "Drag over the photo to frame a face.",
+    "tagWho": "Who is this?",
+    "tag": "Tag",
+    "tagged": "tagged on the photo",
+    "untag": "Remove the tag of {{name}}"
   },
   "photo": {
     "cropTitle": "Profile photo",
@@ -607,6 +869,7 @@
     "title": "Backups of “{{name}}”",
     "none": "No backups yet. A copy is made when the tree is closed after changes.",
     "beforeUpgrade": "before upgrade",
+    "beforeMerge": "before merging",
     "secondFolder": "second folder",
     "restore": "Restore",
     "restoreTitle": "Restore from a backup",
@@ -712,7 +975,20 @@
       "unlinkMedia": "removing media from {{subject}}",
       "editPhoto": "profile photo of {{subject}}",
       "setMainPerson": "main person {{subject}}",
-      "editTreeNote": "tree note"
+      "editTreeNote": "tree note",
+      "addAssociation": "adding a relation of {{subject}}",
+      "editAssociation": "editing a relation of {{subject}}",
+      "deleteAssociation": "removing a relation of {{subject}}",
+      "addLabel": "adding label {{subject}}",
+      "editLabel": "editing label {{subject}}",
+      "deleteLabel": "deleting label {{subject}}",
+      "editLabels": "labels of {{subject}}",
+      "dismissIssue": "“not an error” for {{subject}}",
+      "restoreIssue": "restoring a finding for {{subject}}",
+      "mergePeople": "merging {{subject}}",
+      "mergePlaces": "merging place {{subject}}",
+      "mergeSources": "merging source {{subject}}",
+      "notDuplicates": "“not duplicates” for {{subject}}"
     }
   },
   "errors": {
@@ -798,5 +1074,47 @@
   "languages": {
     "bg": "Български",
     "en": "English"
+  },
+  "timeline": {
+    "of": "Timeline of",
+    "couple": "{{subject}} and {{name}}",
+    "coupleAlone": "{{subject}} without a partner",
+    "relatives": "Relatives' events",
+    "undated": "No date",
+    "empty": "No events.",
+    "age": "age {{years}}",
+    "ageAbout": "age about {{years}}",
+    "ageOf": "{{name}}: {{age}}",
+    "gap_one": "{{count}} year",
+    "gap_other": "{{count}} years",
+    "with": "with",
+    "withLong": "with",
+    "relation": {
+      "parent": {
+        "male": "father",
+        "female": "mother",
+        "unknown": "parent"
+      },
+      "sibling": {
+        "male": "brother",
+        "female": "sister",
+        "unknown": "sibling"
+      },
+      "partner": {
+        "male": "partner",
+        "female": "partner",
+        "unknown": "partner"
+      },
+      "child": {
+        "male": "son",
+        "female": "daughter",
+        "unknown": "child"
+      },
+      "grandchild": {
+        "male": "grandson",
+        "female": "granddaughter",
+        "unknown": "grandchild"
+      }
+    }
   }
 }

@@ -5,6 +5,7 @@
 //! they are part of the owner's undo step. A new place typed into an event is created
 //! in the same step (see `places::resolve_place`).
 
+use super::associations::forget_event;
 use super::dates::{DateValue, date_from_column, date_values};
 use super::history::{Edit, removed};
 use super::media::{MediaOwner, unlink_all};
@@ -184,6 +185,14 @@ pub(super) fn owner_events(conn: &Connection, owner: EventOwner) -> AppResult<Ve
 
 /// Makes the saved events of a person or couple match `events` (cleaned): adds,
 /// changes and deletes rows as needed.
+/// Takes away what refers to an event that is going to be deleted: its citations and
+/// media links; relations about it stay without it.
+pub(super) fn clear_event(edit: &mut Edit<'_>, event: i64) -> AppResult<()> {
+    save_citations(edit, CitationOwner::Event(event), &[])?;
+    unlink_all(edit, MediaOwner::Event(event))?;
+    forget_event(edit, event)
+}
+
 pub(super) fn save_events(
     edit: &mut Edit<'_>,
     owner: EventOwner,
@@ -197,8 +206,7 @@ pub(super) fn save_events(
     }
     let existing = event_ids(edit.conn(), owner)?;
     for event in removed(&existing, events, |event| event.id) {
-        save_citations(edit, CitationOwner::Event(event), &[])?;
-        unlink_all(edit, MediaOwner::Event(event))?;
+        clear_event(edit, event)?;
     }
     let ids = edit.sync(
         "event",

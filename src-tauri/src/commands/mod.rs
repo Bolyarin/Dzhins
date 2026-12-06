@@ -3,11 +3,15 @@
 //! The commands are `async` so that file work runs on a background thread
 //! instead of blocking the window.
 
+pub mod checks;
+pub mod duplicates;
 pub mod families;
 pub mod gedcom;
 pub mod media;
 pub mod people;
 pub mod places;
+pub mod relations;
+pub mod relationship;
 pub mod sources;
 pub mod trees;
 

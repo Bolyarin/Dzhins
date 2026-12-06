@@ -3,10 +3,13 @@
 //! Every person has one main name and any number of other names (birth, married, …).
 //! All changes go through the undo history (`history.rs`).
 
+use super::associations::remove_associations;
+use super::checks::forget_dismissed;
 use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
 use super::families::{PersonBrief, remove_person_from_families};
 use super::history::{Action, ChangeLabel, Edit, removed};
+use super::labels::{all_person_labels, person_labels, remove_person_labels};
 use super::media::{MediaOwner, ProfilePhoto, profile_photos, unlink_all};
 use super::places::{place_title, place_titles};
 use super::sources::{
@@ -230,6 +233,8 @@ pub struct Person {
     pub updated_at: i64,
     /// Changed through `set_profile_photo`, not through the form.
     pub photo: Option<ProfilePhoto>,
+    /// Label ids (spec 5.12), changed through `set_person_labels`.
+    pub labels: Vec<i64>,
 }
 
 /// The date and place of a birth or a death, for the people list.
@@ -255,6 +260,8 @@ pub struct PersonSummary {
     pub birth: Option<EventSummary>,
     pub death: Option<EventSummary>,
     pub updated_at: i64,
+    /// Label ids (spec 5.12).
+    pub labels: Vec<i64>,
 }
 
 /// What the birth and death events of a person tell (see `list_people`).
@@ -512,6 +519,7 @@ impl TreeFile {
             other_names.entry(person_id).or_default().push(name);
         }
 
+        let mut labels = all_person_labels(&self.conn)?;
         let mut people = Vec::new();
         for_everybody(&self.conn, |row| {
             let life = life_events.remove(&row.id).unwrap_or_default();
@@ -524,6 +532,7 @@ impl TreeFile {
                 birth: life.birth,
                 death: life.death,
                 updated_at: row.updated_at,
+                labels: labels.remove(&row.id).unwrap_or_default(),
             });
             Ok(())
         })?;
@@ -594,6 +603,7 @@ impl TreeFile {
             },
             updated_at,
             photo: self.profile_photo(id)?,
+            labels: person_labels(&self.conn, id)?,
         })
     }
 
@@ -667,6 +677,9 @@ impl TreeFile {
         let subject = self.get_person(id)?.data.name.short();
         self.edit(ChangeLabel::new(Action::DeletePerson, subject), |edit| {
             remove_person_from_families(edit, id)?;
+            remove_associations(edit, id)?;
+            remove_person_labels(edit, id)?;
+            forget_dismissed(edit, id)?;
             save_events(edit, EventOwner::Person(id), &[])?;
             save_citations(edit, CitationOwner::Person(id), &[])?;
             unlink_all(edit, MediaOwner::Person(id))?;

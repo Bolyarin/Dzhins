@@ -85,6 +85,20 @@ export const EXPORT_EXTENSIONS: Record<ExportFormat, string> = {
 export const LIVING_EXPORTS = ["all", "namesOnly", "hidden"] as const;
 export type LivingExport = (typeof LIVING_EXPORTS)[number];
 
+/** Which people around the chosen one a branch has (spec 8.2). */
+export const BRANCH_KINDS = ["ancestors", "descendants", "both"] as const;
+export type BranchKind = (typeof BRANCH_KINDS)[number];
+
+/** Only a branch of the tree: a person and their ancestors, descendants or both. */
+export interface Branch {
+  person: number;
+  kind: BranchKind;
+  /** How many generations up or down; null for all of them. */
+  generations: number | null;
+  /** With the partners of everyone in the branch. */
+  partners: boolean;
+}
+
 export interface ExportOptions {
   format: ExportFormat;
   living: LivingExport;
@@ -93,6 +107,8 @@ export interface ExportOptions {
   media: boolean;
   /** "bg" or "en": the language of the labels in the file. */
   language: string;
+  /** Only a branch; null for the whole tree. */
+  branch: Branch | null;
 }
 
 /** What the export wrote (spec 8.2.1). */

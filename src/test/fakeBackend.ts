@@ -4,6 +4,8 @@ import type {
   AncestorNode,
   ChildData,
   DescendantNode,
+  Timeline,
+  TimelineEvent,
   WholeTree,
   FamilyBrief,
   FamilyData,
@@ -23,6 +25,7 @@ import {
   type MediaOwner,
   type MediaSummary,
   type PhotoChoice,
+  type PhotoTag,
   type StoredFile,
 } from "../api/media";
 import {
@@ -35,6 +38,10 @@ import {
   type PersonSummary,
 } from "../api/people";
 import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
+import type { Association, AssociationData, Label, LabelData } from "../api/relations";
+import type { Issue, IssueEvent, IssueKind } from "../api/checks";
+import type { DuplicateKind, PersonMerge, PlaceMerge, SourceMerge } from "../api/duplicates";
+import type { RelationPath, Relationship, StepKind } from "../api/relationship";
 import type {
   CitationData,
   CitationUse,
@@ -141,6 +148,7 @@ export interface StoredMedia {
   note: string;
   addedAt: number;
   links: MediaOwner[];
+  tags: PhotoTag[];
 }
 
 /** A media item for tests (`addMedia`). */
@@ -157,6 +165,7 @@ export function mediaData(fileName: string, overrides: Partial<StoredMedia> = {}
     note: "",
     addedAt: Date.UTC(2026, 10, 30, 12, 0),
     links: [],
+    tags: [],
     ...overrides,
   };
 }
@@ -186,7 +195,14 @@ interface FakeState {
   families: Map<number, StoredFamily>;
   sources: Map<number, StoredSource>;
   repositories: Map<number, StoredRepository>;
+  associations: Map<number, StoredAssociation>;
+  labels: Map<number, StoredLabel>;
+  dismissedIssues: Set<string>;
+  notDuplicates: Set<string>;
 }
+
+type StoredAssociation = AssociationData & { id: number };
+type StoredLabel = LabelData & { id: number };
 
 /** A stored source: the repository is kept by id. */
 type StoredSource = Omit<SourceData, "repository"> & { id: number; repositoryId: number | null };
@@ -266,6 +282,19 @@ export class FakeBackend {
   repositories = new Map<number, StoredRepository>();
   /** The media items of the open tree, by id. */
   media = new Map<number, StoredMedia>();
+  /** Other relations (spec 5.7) and labels (spec 5.12), by id. */
+  associations = new Map<number, StoredAssociation>();
+  labels = new Map<number, StoredLabel>();
+  /** What `check_tree` finds (see `addIssue`), and the keys marked "not an error". */
+  issues: Issue[] = [];
+  dismissedIssues = new Set<string>();
+  /** What `duplicates` offers (see `addDuplicates`), and the pairs marked "not duplicates". */
+  duplicatePairs: { kind: DuplicateKind; first: number; second: number }[] = [];
+  notDuplicates = new Set<string>();
+  /** What `relationship` answers for a pair of people (see `setRelationship`). */
+  relationships = new Map<string, Relationship>();
+  /** Every merge asked for, with the choices. */
+  merges: { kind: DuplicateKind; keep: number; other: number; choice: unknown }[] = [];
   /** The person the family view starts from. */
   mainPerson: number | null = null;
   /** The note for the whole tree (HTML). */
@@ -473,8 +502,9 @@ export class FakeBackend {
       nameCitations: this.citations(data.nameCitations),
       id,
       updatedAt: Date.UTC(2026, 10, 29, 12, 0) + id,
-      // The form does not change the profile photo.
+      // The form does not change the profile photo nor the labels.
       photo: this.people.get(id)?.photo ?? null,
+      labels: this.people.get(id)?.labels ?? [],
     });
     return id;
   }
@@ -592,6 +622,150 @@ export class FakeBackend {
       person: this.brief(personId),
       parents: left <= 1 ? [] : parents.map((id) => this.ancestors(id, left - 1)),
       hasMore: left <= 1 && parents.length > 0,
+    };
+  }
+
+  /** The events of a person or a couple for a timeline (like `read_events`). */
+  private timelineEvents(
+    events: EventData[],
+    relation: TimelineEvent["relation"],
+    person: PersonBrief | null,
+    onlyLife = false,
+  ): TimelineEvent[] {
+    return events
+      .filter((event) => !onlyLife || event.kind === "birth" || event.kind === "death")
+      .map((event) => {
+        const start = event.date?.start;
+        return {
+          id: event.id as number,
+          kind: event.kind,
+          customKind: event.customKind,
+          date: event.date,
+          sortDay: start
+            ? dayNumber(
+                event.date?.calendar ?? "gregorian",
+                start.year,
+                start.month ?? 1,
+                start.day ?? 1,
+              )
+            : null,
+          place: event.place && "id" in event.place ? this.placeTitle(event.place.id) : "",
+          description: event.description,
+          relation,
+          person,
+        };
+      });
+  }
+
+  private timelineSubject(personId: number): Timeline["subjects"][number] {
+    const day = (kinds: string[]) => {
+      const days = this.timelineEvents(this.getPerson(personId).events, "own", null)
+        .filter((event) => kinds.includes(event.kind) && event.sortDay !== null)
+        .map((event) => event.sortDay as number);
+      return days.length > 0 ? Math.min(...days) : null;
+    };
+    return {
+      person: this.brief(personId),
+      bornOn: day(["birth"]),
+      diedOn: day(["death", "burial"]),
+    };
+  }
+
+  private sortedTimeline(events: TimelineEvent[]): TimelineEvent[] {
+    // The order of `EventKind` on the Rust side: births first, deaths last.
+    const order = [
+      "birth",
+      "baptism",
+      "education",
+      "occupation",
+      "residence",
+      "migration",
+      "military",
+      "religion",
+      "award",
+      "engagement",
+      "civil_marriage",
+      "church_marriage",
+      "separation",
+      "divorce",
+      "other",
+      "death",
+      "burial",
+    ];
+    return events.sort(
+      (a, b) =>
+        Number(a.sortDay === null) - Number(b.sortDay === null) ||
+        (a.sortDay ?? 0) - (b.sortDay ?? 0) ||
+        order.indexOf(a.kind) - order.indexOf(b.kind) ||
+        a.id - b.id,
+    );
+  }
+
+  /** Like `TreeFile::timeline`. */
+  private timeline(personId: number): Timeline {
+    const person = this.getPerson(personId);
+    const events = this.timelineEvents(person.events, "own", this.brief(personId));
+    const relatives: [number, TimelineEvent["relation"]][] = [];
+    for (const family of this.parentFamiliesOf(personId)) {
+      for (const parent of [family.partner1, family.partner2]) {
+        if (parent !== null) relatives.push([parent, "parent"]);
+      }
+      for (const child of family.children) relatives.push([child.personId, "sibling"]);
+    }
+    const couples: Timeline["couples"] = [];
+    for (const family of this.couplesOf(personId)) {
+      const partner = family.partner1 === personId ? family.partner2 : family.partner1;
+      const brief = partner === null ? null : this.brief(partner);
+      events.push(...this.timelineEvents(family.events, "couple", brief));
+      if (partner !== null) relatives.push([partner, "partner"]);
+      couples.push({ id: family.id, partner: brief });
+      for (const child of family.children) {
+        relatives.push([child.personId, "child"]);
+        for (const grandFamily of this.couplesOf(child.personId)) {
+          for (const grand of grandFamily.children) relatives.push([grand.personId, "grandchild"]);
+        }
+      }
+    }
+    const seen = new Set([personId]);
+    for (const [id, relation] of relatives) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      events.push(
+        ...this.timelineEvents(this.getPerson(id).events, relation, this.brief(id), true),
+      );
+    }
+    return {
+      subjects: [this.timelineSubject(personId)],
+      couples,
+      events: this.sortedTimeline(events),
+    };
+  }
+
+  /** Like `TreeFile::family_timeline`. */
+  private familyTimeline(familyId: number): Timeline {
+    const family = this.getFamily(familyId);
+    const partners = [family.partner1, family.partner2].filter((id): id is number => id !== null);
+    const events = partners.flatMap((id) =>
+      this.timelineEvents(this.getPerson(id).events, "own", this.brief(id)),
+    );
+    events.push(...this.timelineEvents(family.events, "couple", null));
+    const seen = new Set(partners);
+    for (const child of family.children) {
+      if (seen.has(child.personId)) continue;
+      seen.add(child.personId);
+      events.push(
+        ...this.timelineEvents(
+          this.getPerson(child.personId).events,
+          "child",
+          this.brief(child.personId),
+          true,
+        ),
+      );
+    }
+    return {
+      subjects: partners.map((id) => this.timelineSubject(id)),
+      couples: [],
+      events: this.sortedTimeline(events),
     };
   }
 
@@ -875,6 +1049,7 @@ export class FakeBackend {
       birth: summary("birth"),
       death: summary("death"),
       updatedAt: person.updatedAt,
+      labels: [...person.labels],
     };
   }
 
@@ -894,6 +1069,10 @@ export class FakeBackend {
       families: this.families,
       sources: this.sources,
       repositories: this.repositories,
+      associations: this.associations,
+      labels: this.labels,
+      dismissedIssues: this.dismissedIssues,
+      notDuplicates: this.notDuplicates,
     });
   }
 
@@ -937,6 +1116,11 @@ export class FakeBackend {
         return this.edit("deletePerson", short(person.name), () => {
           if (this.mainPerson === id) this.mainPerson = null;
           this.removeFromFamilies(id);
+          for (const [key, association] of this.associations) {
+            if (association.personId === id || association.associateId === id) {
+              this.associations.delete(key);
+            }
+          }
           this.people.delete(id);
         });
       }
@@ -981,6 +1165,10 @@ export class FakeBackend {
           this.families = state.families;
           this.sources = state.sources;
           this.repositories = state.repositories;
+          this.associations = state.associations;
+          this.labels = state.labels;
+          this.dismissedIssues = state.dismissedIssues;
+          this.notDuplicates = state.notDuplicates;
           to.push(change);
         }
         return this.historyState();
@@ -1001,6 +1189,10 @@ export class FakeBackend {
         return this.descendants(args.personId as number, args.generations as number);
       case "whole_tree":
         return this.wholeTree(args.personId as number);
+      case "timeline":
+        return this.timeline(args.personId as number);
+      case "family_timeline":
+        return this.familyTimeline(args.familyId as number);
       case "get_family":
         return structuredClone(this.getFamily(id));
       case "update_family": {
@@ -1235,6 +1427,7 @@ export class FakeBackend {
   private mediaSummary(media: StoredMedia): MediaSummary {
     const start = media.date?.start;
     return {
+      tag: null,
       id: media.id,
       kind: media.kind,
       title: media.title,
@@ -1337,6 +1530,9 @@ export class FakeBackend {
           description: media.description,
           note: media.note,
           links,
+          tags: media.tags.filter((tag) =>
+            links.some((link) => "person" in link && link.person === tag.personId),
+          ),
           fileName: media.fileName,
           addedAt: media.addedAt,
           file: {
@@ -1356,7 +1552,13 @@ export class FakeBackend {
         return (args.owners as MediaOwner[]).map((wanted) =>
           [...this.media.values()]
             .filter((media) => this.liveLinks(media).some((link) => sameOwner(link, wanted)))
-            .map((media) => this.mediaSummary(media))
+            .map((media) => ({
+              ...this.mediaSummary(media),
+              tag:
+                "person" in wanted
+                  ? (media.tags.find((tag) => tag.personId === wanted.person)?.area ?? null)
+                  : null,
+            }))
             .sort(
               (a, b) =>
                 (a.dateSort === null ? 1 : 0) - (b.dateSort === null ? 1 : 0) ||
@@ -1407,16 +1609,27 @@ export class FakeBackend {
             (link) => !data.links.some((other) => sameOwner(link, other)),
           );
           for (const link of removed) if ("person" in link) this.clearPhotos(id, link.person);
+          // One tag per person (the last), and a tagged person is linked.
+          const tags = data.tags.filter(
+            (tag, index) => !data.tags.slice(index + 1).some((o) => o.personId === tag.personId),
+          );
+          const links = [...data.links];
+          for (const tag of tags) {
+            if (!links.some((link) => "person" in link && link.person === tag.personId)) {
+              links.push({ person: tag.personId });
+            }
+          }
           this.media.set(id, {
             ...media,
+            tags: structuredClone(tags),
             kind: data.kind,
             title: data.title.trim(),
             date: data.date,
             placeId,
             description: data.description.trim(),
             note: data.note,
-            links: data.links.filter(
-              (link, index) => data.links.findIndex((other) => sameOwner(link, other)) === index,
+            links: links.filter(
+              (link, index) => links.findIndex((other) => sameOwner(link, other)) === index,
             ),
           });
         });
@@ -1439,7 +1652,10 @@ export class FakeBackend {
         const media = this.getMedia(id);
         return this.edit("unlinkMedia", this.ownerSubject(owner), () => {
           media.links = media.links.filter((link) => ownerKey(link) !== ownerKey(owner));
-          if ("person" in owner) this.clearPhotos(id, owner.person);
+          if ("person" in owner) {
+            this.clearPhotos(id, owner.person);
+            media.tags = media.tags.filter((tag) => tag.personId !== owner.person);
+          }
         });
       }
       case "set_profile_photo": {
@@ -1475,7 +1691,343 @@ export class FakeBackend {
       case "export_media":
         return this.media.size;
       default:
+        return this.handleRelations(cmd, args);
+    }
+  }
+
+  /** A finding of the data checks; returns its key. */
+  addIssue(
+    kind: IssueKind,
+    personId: number,
+    extra: {
+      otherId?: number;
+      event?: IssueEvent;
+      compared?: DateValue;
+      years?: number;
+    } = {},
+  ): string {
+    const key = `${kind}:${personId}:${extra.otherId ?? ""}:${extra.event?.id ?? ""}`;
+    this.issues.push({
+      key,
+      kind,
+      person: this.brief(personId),
+      other: extra.otherId === undefined ? null : this.brief(extra.otherId),
+      event: extra.event ?? null,
+      compared: extra.compared ?? null,
+      years: extra.years ?? null,
+      dismissed: false,
+    });
+    return key;
+  }
+
+  /**
+   * What `relationship` answers for `a` and `b`: paths given as the steps from `a`, each
+   * with the person it reaches. Siblings get their common parents from the tree.
+   */
+  setRelationship(
+    a: number,
+    b: number,
+    blood: [StepKind, number][] | null,
+    marriage: [StepKind, number][] | null = null,
+  ): void {
+    const parents = (person: number) =>
+      [...this.families.values()]
+        .filter((family) => family.children.some((child) => child.personId === person))
+        .flatMap((family) => [family.partner1, family.partner2])
+        .filter((parent): parent is number => parent !== null);
+    const path = (steps: [StepKind, number][]): RelationPath => {
+      let previous = a;
+      return {
+        people: [this.brief(a), ...steps.map(([, id]) => this.brief(id))],
+        steps: steps.map(([kind, id]) => {
+          const common =
+            kind === "sibling"
+              ? parents(previous).filter((parent) => parents(id).includes(parent))
+              : [];
+          previous = id;
+          return {
+            kind,
+            half: false,
+            via: common.map((parent) => this.brief(parent)),
+            couple: kind === "partner" ? "marriage" : null,
+          };
+        }),
+      };
+    };
+    this.relationships.set(`${a}:${b}`, {
+      blood: blood && path(blood),
+      marriage: marriage && path(marriage),
+    });
+  }
+
+  /** Pairs that `duplicates` offers while both records exist. */
+  addDuplicates(kind: DuplicateKind, ...pairs: [number, number][]): void {
+    for (const [a, b] of pairs) {
+      this.duplicatePairs.push({ kind, first: Math.min(a, b), second: Math.max(a, b) });
+    }
+  }
+
+  private recordExists(kind: DuplicateKind, id: number): boolean {
+    const records = { person: this.people, place: this.places, source: this.sources }[kind];
+    return records.has(id);
+  }
+
+  private recordTitle(kind: DuplicateKind, id: number): string {
+    switch (kind) {
+      case "person":
+        return shortName(this.getPerson(id).name);
+      case "place":
+        return this.places.get(id)?.name ?? "";
+      case "source":
+        return this.sources.get(id)?.title ?? "";
+    }
+  }
+
+  private handleDuplicates(cmd: string, args: Record<string, unknown>): unknown {
+    const kind = args.kind as DuplicateKind;
+    const keep = args.keep as number;
+    const other = args.other as number;
+    const pick = <T>(side: "keep" | "other", a: T, b: T) => (side === "keep" ? a : b);
+    const note = (side: "keep" | "other" | "both", a: string, b: string) =>
+      side === "both" ? [a, b].filter(Boolean).join("\n") : pick(side, a, b);
+    switch (cmd) {
+      case "relationship": {
+        const a = args.a as number;
+        const b = args.b as number;
+        this.getPerson(a);
+        this.getPerson(b);
+        return structuredClone(
+          this.relationships.get(`${a}:${b}`) ?? { blood: null, marriage: null },
+        );
+      }
+      case "duplicates":
+        return this.duplicatePairs
+          .filter(
+            (pair) =>
+              pair.kind === kind &&
+              this.recordExists(kind, pair.first) &&
+              this.recordExists(kind, pair.second) &&
+              !this.notDuplicates.has(`${kind}:${pair.first}:${pair.second}`),
+          )
+          .map(({ first, second }) => ({ first, second }));
+      case "mark_not_duplicates": {
+        const first = Math.min(args.first as number, args.second as number);
+        const second = Math.max(args.first as number, args.second as number);
+        return this.edit("notDuplicates", this.recordTitle(kind, first), () => {
+          this.notDuplicates.add(`${kind}:${first}:${second}`);
+        });
+      }
+      case "merge_people": {
+        const choice = args.choice as PersonMerge;
+        const [a, b] = [this.getPerson(keep), this.getPerson(other)];
+        this.merges.push({ kind: "person", keep, other, choice });
+        const name = pick(choice.name, a.name, b.name);
+        return this.edit("mergePeople", shortName(name), () => {
+          const kept = this.getPerson(keep);
+          const dropped = pick(choice.name, b.name, a.name);
+          kept.name = structuredClone(name);
+          kept.otherNames.push({
+            id: this.nextId++,
+            kind: "alias",
+            name: structuredClone(dropped),
+            date: null,
+            citations: [],
+          });
+          kept.sex = pick(choice.sex, a.sex, b.sex);
+          kept.living = pick(choice.living, a.living, b.living);
+          kept.note = note(choice.note, a.note, b.note);
+          kept.events.push(...structuredClone(b.events));
+          kept.labels = [...new Set([...a.labels, ...b.labels])].sort((x, y) => x - y);
+          for (const family of this.families.values()) {
+            if (family.partner1 === other) family.partner1 = keep;
+            if (family.partner2 === other) family.partner2 = keep;
+            for (const child of family.children)
+              if (child.personId === other) child.personId = keep;
+          }
+          if (this.mainPerson === other) this.mainPerson = keep;
+          this.people.delete(other);
+        });
+      }
+      case "merge_places": {
+        const choice = args.choice as PlaceMerge;
+        const [a, b] = [this.places.get(keep), this.places.get(other)];
+        if (!a || !b) throw { code: "recordNotFound", message: "place" };
+        this.merges.push({ kind: "place", keep, other, choice });
+        const name = pick(choice.name, a.name, b.name);
+        return this.edit("mergePlaces", name, () => {
+          this.places.set(keep, {
+            ...a,
+            name,
+            kind: pick(choice.kind, a.kind, b.kind),
+            parentId: pick(choice.parent, a.parentId, b.parentId),
+            note: note(choice.note, a.note, b.note),
+          });
+          this.places.delete(other);
+        });
+      }
+      case "merge_sources": {
+        const choice = args.choice as SourceMerge;
+        const [a, b] = [this.sources.get(keep), this.sources.get(other)];
+        if (!a || !b) throw { code: "recordNotFound", message: "source" };
+        this.merges.push({ kind: "source", keep, other, choice });
+        const title = pick(choice.title, a.title, b.title);
+        return this.edit("mergeSources", title, () => {
+          this.sources.set(keep, {
+            ...a,
+            title,
+            author: pick(choice.author, a.author, b.author),
+            publication: pick(choice.publication, a.publication, b.publication),
+            repositoryId: pick(choice.repository, a.repositoryId, b.repositoryId),
+            note: note(choice.note, a.note, b.note),
+          });
+          this.sources.delete(other);
+        });
+      }
+      default:
         throw new Error(`FakeBackend: unexpected command ${cmd}`);
+    }
+  }
+
+  /** Puts labels into the open tree (without undo history). Returns their ids. */
+  addLabels(...labels: LabelData[]): number[] {
+    return labels.map((label) => {
+      const id = this.nextId++;
+      this.labels.set(id, { ...label, id });
+      return id;
+    });
+  }
+
+  /** Puts other relations into the open tree (without undo history). */
+  addAssociations(...associations: AssociationData[]): number[] {
+    return associations.map((association) => {
+      const id = this.nextId++;
+      this.associations.set(id, { ...association, id });
+      return id;
+    });
+  }
+
+  private checkLabel(data: LabelData, id: number | null): LabelData {
+    const name = data.name.trim();
+    if (!name) throw { code: "invalidInput", message: "the label has no name" };
+    const same = [...this.labels.values()].find(
+      (other) => other.id !== id && other.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (same) throw { code: "alreadyExists", message: `there is already a label ${same.name}` };
+    return { name, color: data.color };
+  }
+
+  private handleRelations(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "associations": {
+        const personId = args.personId as number;
+        this.getPerson(personId);
+        return [...this.associations.values()]
+          .filter((a) => a.personId === personId || a.associateId === personId)
+          .sort(
+            (a, b) =>
+              Number(a.personId !== personId) - Number(b.personId !== personId) || a.id - b.id,
+          )
+          .map((a): Association => {
+            const event = [...this.people.values(), ...this.families.values()]
+              .flatMap((owner) => owner.events)
+              .find((e) => e.id === a.eventId);
+            return {
+              ...structuredClone(a),
+              person: this.brief(a.personId),
+              associate: this.brief(a.associateId),
+              event: event
+                ? {
+                    id: event.id as number,
+                    kind: event.kind,
+                    customKind: event.customKind,
+                    date: event.date,
+                  }
+                : null,
+            };
+          });
+      }
+      case "add_association": {
+        const data = args.association as AssociationData;
+        if (data.personId === data.associateId) {
+          throw { code: "invalidInput", message: "the same person" };
+        }
+        let newId = 0;
+        const history = this.edit(
+          "addAssociation",
+          shortName(this.getPerson(data.personId).name),
+          () => {
+            newId = this.nextId++;
+            this.associations.set(newId, { ...structuredClone(data), id: newId });
+          },
+        );
+        return { value: newId, history };
+      }
+      case "update_association": {
+        const data = args.association as AssociationData;
+        return this.edit("editAssociation", shortName(this.getPerson(data.personId).name), () => {
+          this.associations.set(id, { ...structuredClone(data), id });
+        });
+      }
+      case "delete_association": {
+        const old = this.associations.get(id);
+        if (!old) throw { code: "recordNotFound", message: `relation ${id}` };
+        return this.edit("deleteAssociation", shortName(this.getPerson(old.personId).name), () => {
+          this.associations.delete(id);
+        });
+      }
+      case "list_labels":
+        return [...this.labels.values()].map((label): Label => ({
+          ...label,
+          count: [...this.people.values()].filter((p) => p.labels.includes(label.id)).length,
+        }));
+      case "create_label": {
+        const data = this.checkLabel(args.label as LabelData, null);
+        let newId = 0;
+        const history = this.edit("addLabel", data.name, () => {
+          newId = this.nextId++;
+          this.labels.set(newId, { ...data, id: newId });
+        });
+        return { value: newId, history };
+      }
+      case "update_label": {
+        const data = this.checkLabel(args.label as LabelData, id);
+        return this.edit("editLabel", data.name, () => this.labels.set(id, { ...data, id }));
+      }
+      case "delete_label": {
+        const old = this.labels.get(id);
+        if (!old) throw { code: "recordNotFound", message: `label ${id}` };
+        return this.edit("deleteLabel", old.name, () => {
+          this.labels.delete(id);
+          for (const person of this.people.values()) {
+            person.labels = person.labels.filter((label) => label !== id);
+          }
+        });
+      }
+      case "check_tree":
+        return this.issues.map((issue) => ({
+          ...structuredClone(issue),
+          dismissed: this.dismissedIssues.has(issue.key),
+        }));
+      case "dismiss_issue":
+      case "restore_issue": {
+        const key = args.key as string;
+        const person = this.getPerson(Number(key.split(":")[1]));
+        const dismiss = cmd === "dismiss_issue";
+        return this.edit(dismiss ? "dismissIssue" : "restoreIssue", shortName(person.name), () => {
+          if (dismiss) this.dismissedIssues.add(key);
+          else this.dismissedIssues.delete(key);
+        });
+      }
+      case "set_person_labels": {
+        const person = this.getPerson(args.personId as number);
+        const labels = args.labels as number[];
+        return this.edit("editLabels", shortName(person.name), () => {
+          person.labels = [...labels].sort((a, b) => a - b);
+        });
+      }
+      default:
+        return this.handleDuplicates(cmd, args);
     }
   }
 

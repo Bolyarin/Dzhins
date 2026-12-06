@@ -39,18 +39,25 @@ macro_rules! text_enum {
     };
 }
 
+pub mod associations;
 pub mod charts;
+pub mod checks;
 pub mod dates;
+pub mod duplicates;
 pub mod events;
 pub mod exchange;
 pub mod families;
 pub mod history;
+pub mod labels;
 pub mod media;
+pub mod merge;
 pub mod people;
 pub mod places;
+pub mod relationship;
 pub mod sample;
 pub mod schema;
 pub mod sources;
+pub mod timeline;
 
 use crate::error::{AppError, AppResult, ErrorCode};
 use history::{ChangeLabel, Edit, History, HistoryState};
@@ -72,6 +79,8 @@ pub struct TreeFile {
     history: History,
     /// Copies of media opened in other programs; deleted when the tree closes.
     temp_folder: Option<PathBuf>,
+    /// Whether this session made the copy before merging duplicates (spec 7.2).
+    merge_backup: bool,
 }
 
 impl TreeFile {
@@ -149,6 +158,7 @@ impl TreeFile {
             path: path.to_path_buf(),
             history: History::default(),
             temp_folder: None,
+            merge_backup: false,
         }
     }
 

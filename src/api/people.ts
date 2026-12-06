@@ -141,6 +141,8 @@ export interface Person extends PersonData {
   updatedAt: number;
   /** Changed with `mediaApi.setProfilePhoto`, not with the form. */
   photo: ProfilePhoto | null;
+  /** Label ids (spec 5.12), changed with `relationsApi.setPersonLabels`. */
+  labels: number[];
 }
 
 /** The date and place of a birth or a death, for the people list. */
@@ -164,6 +166,8 @@ export interface PersonSummary {
   death: EventSummary | null;
   /** Milliseconds since the Unix epoch. */
   updatedAt: number;
+  /** Label ids (spec 5.12). */
+  labels: number[];
 }
 
 /** The result of a change plus the new state of the undo/redo buttons. */

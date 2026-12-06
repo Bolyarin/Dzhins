@@ -53,6 +53,14 @@ export interface MediaData {
   note: string;
   /** The records the media item is connected with, in the order they were added. */
   links: MediaOwner[];
+  /** The people marked on the photo (each also in `links`). */
+  tags: PhotoTag[];
+}
+
+/** A person marked on a photo (spec 5.8): a rectangle in ten-thousandths, like a crop. */
+export interface PhotoTag {
+  personId: number;
+  area: Crop;
 }
 
 export interface FileInfo {
@@ -106,6 +114,8 @@ export interface MediaSummary {
   /** The size of a picture in pixels. */
   width: number | null;
   height: number | null;
+  /** In a person's media row: where the person is marked on the photo. */
+  tag: Crop | null;
 }
 
 /** The profile photo of a person. */

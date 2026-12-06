@@ -40,7 +40,7 @@ pub struct DescendantNode {
 }
 
 /// Up to this many people the whole tree reads them one by one, beyond it all at once.
-const BRIEFS_ONE_BY_ONE: usize = 200;
+pub(super) const BRIEFS_ONE_BY_ONE: usize = 200;
 
 /// Everyone connected to a person through parents, children and partners (spec 6.13).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

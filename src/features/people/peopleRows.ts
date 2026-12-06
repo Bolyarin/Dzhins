@@ -1,5 +1,6 @@
 import type { SortingState } from "@tanstack/react-table";
 import type { PersonSummary } from "../../api/people";
+import type { Label } from "../../api/relations";
 import type { DateValue } from "../../lib/dates";
 import { searchKey } from "../../lib/search";
 import { storedValue } from "../settings/preferences";
@@ -17,12 +18,15 @@ export interface PersonRow {
   /** The dates of birth and death in the chosen date format; "" without one. */
   birthDate: string;
   deathDate: string;
+  /** The person's labels by name (spec 5.12). */
+  labels: Label[];
 }
 
 export function toRow(
   person: PersonSummary,
   format: NameFormat,
   formatDate: (value: DateValue | null | undefined) => string,
+  labels: readonly Label[] = [],
 ): PersonRow {
   const otherNames = person.otherNames
     .map((name) => formatName(name, format))
@@ -36,6 +40,7 @@ export function toRow(
     searchKey: searchKey(everything),
     birthDate: formatDate(person.birth?.date),
     deathDate: formatDate(person.death?.date),
+    labels: labels.filter((label) => person.labels.includes(label.id)),
   };
 }
 
@@ -57,6 +62,7 @@ export const OPTIONAL_COLUMNS = [
   "birthPlace",
   "deathDate",
   "deathPlace",
+  "labels",
   "updatedAt",
 ] as const;
 export type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number];
@@ -76,6 +82,7 @@ export const DEFAULT_COLUMNS: ColumnChoice = {
   birthPlace: true,
   deathDate: true,
   deathPlace: false,
+  labels: false,
   updatedAt: false,
 };
 

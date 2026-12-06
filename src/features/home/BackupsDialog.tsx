@@ -73,6 +73,11 @@ export function BackupsDialog({ tree, onClose, onRestore }: BackupsDialogProps) 
                         {t("backups.beforeUpgrade")}
                       </Badge>
                     )}
+                    {backup.beforeMerge && (
+                      <Badge size="xs" variant="light" color="orange">
+                        {t("backups.beforeMerge")}
+                      </Badge>
+                    )}
                     {backup.inSecondFolder && (
                       <Badge size="xs" variant="light">
                         {t("backups.secondFolder")}

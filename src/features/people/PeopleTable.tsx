@@ -1,4 +1,4 @@
-import { UnstyledButton } from "@mantine/core";
+import { Badge, UnstyledButton } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconGenderFemale, IconGenderMale } from "@tabler/icons-react";
 import {
   columnVisibilityFeature,
@@ -64,6 +64,7 @@ const LAYOUT: Record<string, { basis: number; grow: number }> = {
   deathDate: { basis: 180, grow: 0 },
   birthPlace: { basis: 200, grow: 2 },
   deathPlace: { basis: 200, grow: 2 },
+  labels: { basis: 200, grow: 1 },
   updatedAt: { basis: 170, grow: 0 },
 };
 const DEFAULT_LAYOUT = { basis: 150, grow: 1 };
@@ -156,6 +157,20 @@ function buildColumns(t: TFunction, language: string) {
       id: "deathPlace",
       header: t("people.columns.deathPlace"),
       cell: (info) => info.getValue() ?? "",
+      ...byText,
+    }),
+    helper.accessor((row) => row.labels.map((label) => label.name).join(", ") || undefined, {
+      id: "labels",
+      header: t("people.columns.labels"),
+      cell: (info) => (
+        <span className={classes.labels}>
+          {info.row.original.labels.map((label) => (
+            <Badge key={label.id} color={label.color} variant="light" size="sm" tt="none">
+              {label.name}
+            </Badge>
+          ))}
+        </span>
+      ),
       ...byText,
     }),
     helper.accessor((row) => row.person.updatedAt, {

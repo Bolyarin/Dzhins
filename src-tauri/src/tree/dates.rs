@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 /// Longest free-text date, in characters.
 pub const MAX_DATE_TEXT_CHARS: usize = 200;
 
+/// How far an "about", calculated or estimated date may be off, in days (spec 7.1).
+pub const ABOUT_DAYS: i64 = 5 * 365 + 1;
+
 /// How many years after birth someone counts as deceased (spec 5.1).
 pub const LIFESPAN_YEARS: i32 = 110;
 
@@ -191,6 +194,41 @@ impl DateValue {
             _ => start,
         }
     }
+}
+
+impl DateValue {
+    /// The first and the last day the date can mean, where it has them (spec 7.1):
+    /// "before" has no first day, "after" no last; free text has neither.
+    pub fn bounds(&self) -> (Option<i64>, Option<i64>) {
+        let calendar = self.calendar;
+        let first = self.start.map(|part| part.first_day(calendar));
+        let last = self.start.map(|part| part.last_day(calendar));
+        match self.kind {
+            DateKind::Text => (None, None),
+            DateKind::Plain => (first, last),
+            DateKind::About | DateKind::Calculated | DateKind::Estimated => (
+                first.map(|day| day - ABOUT_DAYS),
+                last.map(|day| day + ABOUT_DAYS),
+            ),
+            DateKind::Before => (None, first.map(|day| day - 1)),
+            DateKind::After => (last.map(|day| day + 1), None),
+            DateKind::Between | DateKind::Period => {
+                (first, self.end.map(|part| part.last_day(calendar)))
+            }
+        }
+    }
+}
+
+/// Whole years from one day to another (both Julian day numbers), counted in the
+/// Gregorian calendar; negative when `to` is before `from`.
+pub fn whole_years(from: i64, to: i64) -> i64 {
+    if to < from {
+        return -whole_years(to, from);
+    }
+    let (from_year, from_month, from_day) = date_of_day(Calendar::Gregorian, from);
+    let (to_year, to_month, to_day) = date_of_day(Calendar::Gregorian, to);
+    let before = (to_month, to_day) < (from_month, from_day);
+    i64::from(to_year - from_year) - i64::from(before)
 }
 
 /// The two database columns of a date: the JSON and the sort day.

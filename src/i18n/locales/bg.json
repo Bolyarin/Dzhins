@@ -13,10 +13,14 @@
     "hourglass": "Пясъчен часовник",
     "fan": "Ветрило",
     "whole": "Цялото дърво",
+    "timeline": "Времева линия",
     "people": "Хора",
     "places": "Места",
     "sources": "Източници",
     "media": "Медия",
+    "checks": "Проверка за грешки",
+    "duplicates": "Дубликати",
+    "relationship": "Родство",
     "settings": "Настройки",
     "openTreeFirst": "Първо отвори дърво",
     "treeSettings": "Настройки на дървото"
@@ -151,6 +155,25 @@
     "notes": "Бележки",
     "sourcesOption": "Източници и цитати",
     "mediaOption": "Медия",
+    "branch": {
+      "only": "Само клон",
+      "person": "От човек",
+      "kind": "Кои хора",
+      "kinds": {
+        "ancestors": "Предци",
+        "descendants": "Потомци",
+        "both": "Предци и потомци"
+      },
+      "generations": "Поколения",
+      "allGenerations": "всички",
+      "partners": "Със съпрузите и партньорите",
+      "noPerson": "Изберете човек за клона.",
+      "file": {
+        "ancestors": "предци на {{name}}",
+        "descendants": "потомци на {{name}}",
+        "both": "предци и потомци на {{name}}"
+      }
+    },
     "losses": "GEDCOM няма записи за места, затова типовете „държава“ и „друго“, старите имена, бележките и снимките на местата не се изнасят. Бележките се изнасят като обикновен текст.",
     "submit": "Изнеси…",
     "cancel": "Отказ",
@@ -186,6 +209,7 @@
     "addFirst": "Добави първия човек",
     "empty": "В дървото още няма хора.",
     "noResults": "Никой не отговаря на „{{query}}“.",
+    "noOneLabelled": "Никой няма този етикет.",
     "unnamed": "(без име)",
     "chooseColumns": "Колони",
     "columns": {
@@ -203,6 +227,7 @@
       "birthPlace": "Място на раждане",
       "deathDate": "Смърт",
       "deathPlace": "Място на смърт",
+      "labels": "Етикети",
       "updatedAt": "Последна промяна"
     },
     "sampleData": "Тестови данни",
@@ -428,6 +453,236 @@
     "aboutPerson": "За човека",
     "aboutName": "За името {{name}}"
   },
+  "relations": {
+    "title": "Други връзки",
+    "add": "Добави връзка",
+    "addTitle": "Нова връзка",
+    "editTitle": "Промяна на връзка",
+    "none": "Няма други връзки.",
+    "role": "Роля",
+    "customRole": "Каква роля",
+    "customRoleRequired": "Напишете ролята.",
+    "person": "Човек",
+    "personRequired": "Изберете човек.",
+    "event": "Събитие",
+    "noEvent": "Без събитие",
+    "eventHint": "Събитие на човека или на негова двойка, например сватбата.",
+    "reverse": "{{role}} на",
+    "change": "Промени връзката с {{name}}",
+    "remove": "Махни връзката с {{name}}",
+    "save": "Запази",
+    "cancel": "Отказ",
+    "roles": {
+      "godparent": "Кръстник/кръстница",
+      "kum": "Кум/кума",
+      "witness": "Свидетел",
+      "guardian": "Настойник",
+      "friend": "Приятел",
+      "other": "Друго"
+    },
+    "roleOf": {
+      "godparent": {
+        "male": "кръстник",
+        "female": "кръстница",
+        "unknown": "кръстник/кръстница"
+      },
+      "kum": {
+        "male": "кум",
+        "female": "кума",
+        "unknown": "кум/кума"
+      },
+      "witness": {
+        "male": "свидетел",
+        "female": "свидетелка",
+        "unknown": "свидетел"
+      },
+      "guardian": {
+        "male": "настойник",
+        "female": "настойница",
+        "unknown": "настойник"
+      },
+      "friend": {
+        "male": "приятел",
+        "female": "приятелка",
+        "unknown": "приятел"
+      }
+    }
+  },
+  "labels": {
+    "title": "Етикети",
+    "button": "Етикети",
+    "none": "Още няма етикети.",
+    "new": "Нов етикет",
+    "name": "Име",
+    "create": "Създай",
+    "color": "Цвят",
+    "colorOf": "Цвят на {{name}}",
+    "nameOf": "Име на етикета {{name}}",
+    "colors": {
+      "red": "червен",
+      "pink": "розов",
+      "grape": "лилав",
+      "violet": "виолетов",
+      "indigo": "индиго",
+      "blue": "син",
+      "cyan": "светлосин",
+      "teal": "синьозелен",
+      "green": "зелен",
+      "lime": "светлозелен",
+      "yellow": "жълт",
+      "orange": "оранжев"
+    },
+    "duplicate": "Вече има етикет с това име.",
+    "filter": "Етикет",
+    "filterAll": "Всички етикети",
+    "count_one": "{{count, number}} човек",
+    "count_other": "{{count, number}} души",
+    "delete": "Изтрий етикета {{name}}",
+    "deleteTitle": "Изтриване на етикет",
+    "deleteConfirm_one": "Етикетът „{{name}}“ ще бъде махнат от {{count, number}} човек и изтрит.",
+    "deleteConfirm_other": "Етикетът „{{name}}“ ще бъде махнат от {{count, number}} души и изтрит.",
+    "deleteConfirm_zero": "Етикетът „{{name}}“ ще бъде изтрит.",
+    "deleteButton": "Изтрий",
+    "cancel": "Отказ",
+    "hint": "Етикетите се слагат в профила на човека, с бутона „Етикети“."
+  },
+  "checks": {
+    "title": "Проверка за грешки",
+    "count_one": "{{count, number}} находка",
+    "count_other": "{{count, number}} находки",
+    "hiddenCount": "скрити: {{count, number}}",
+    "kind": "Вид",
+    "allKinds": "Всички видове",
+    "showDismissed": "Покажи скритите",
+    "dismiss": "Не е грешка",
+    "restore": "Върни",
+    "dismissed": "скрита",
+    "none": "Не са открити грешки.",
+    "noneShown": "Няма находки за показване.",
+    "thresholds": "Прагове",
+    "years": "години",
+    "defaults": "По подразбиране",
+    "settings": {
+      "maxAge": "Най-дълъг живот",
+      "minParentAge": "Най-млад родител",
+      "maxMotherAge": "Най-възрастна майка",
+      "maxFatherAge": "Най-възрастен баща",
+      "minMarriageAge": "Най-млад при брак"
+    },
+    "with": "с",
+    "withLong": "със",
+    "kinds": {
+      "deathBeforeBirth": "Смърт преди раждането",
+      "eventBeforeBirth": "Събитие преди раждането",
+      "eventAfterDeath": "Събитие след смъртта",
+      "tooOld": "Живот над {{years}} години",
+      "livingTooOld": "Отбелязан като жив, а роден преди над {{years}} години",
+      "parentBornAfterChild": "Родител, роден след детето",
+      "parentTooYoung": "Родител под {{years}} години",
+      "motherTooOld": "Майка над {{years}} години",
+      "fatherTooOld": "Баща над {{years}} години",
+      "bornAfterMotherDeath": "Дете, родено след смъртта на майката",
+      "bornAfterFatherDeath": "Дете, родено дълго след смъртта на бащата",
+      "coupleEventBeforeBirth": "Събитие на двойка преди раждането на партньор",
+      "coupleEventAfterDeath": "Събитие на двойка след смъртта на партньор",
+      "marriedTooYoung": "Брак под {{years}} години",
+      "futureEvent": "Събитие в бъдещето",
+      "ownAncestor": "Свой прародител"
+    },
+    "messages": {
+      "deathBeforeBirth": "Смърт ({{date}}) преди раждането ({{compared}})",
+      "eventBeforeBirth": "{{event}} ({{date}}) преди раждането ({{compared}})",
+      "eventAfterDeath": "{{event}} ({{date}}) след смъртта ({{compared}})",
+      "tooOld": "Доживява до {{years}} години ({{compared}} – {{date}})",
+      "livingTooOld": "Отбелязан като жив, а е роден преди {{years}} години ({{compared}})",
+      "livingTooOld_male": "Отбелязан като жив, а е роден преди {{years}} години ({{compared}})",
+      "livingTooOld_female": "Отбелязана като жива, а е родена преди {{years}} години ({{compared}})",
+      "parentBornAfterChild": "Роден(а) ({{date}}) след детето си {{other}} ({{compared}})",
+      "parentBornAfterChild_male": "Роден ({{date}}) след детето си {{other}} ({{compared}})",
+      "parentBornAfterChild_female": "Родена ({{date}}) след детето си {{other}} ({{compared}})",
+      "parentAge": "На {{years}} години при раждането на {{other}} ({{date}})",
+      "bornAfterMotherDeath": "Роден(а) ({{date}}) след смъртта на майка си {{other}} ({{compared}})",
+      "bornAfterMotherDeath_male": "Роден ({{date}}) след смъртта на майка си {{other}} ({{compared}})",
+      "bornAfterMotherDeath_female": "Родена ({{date}}) след смъртта на майка си {{other}} ({{compared}})",
+      "bornAfterFatherDeath": "Роден(а) ({{date}}) повече от 10 месеца след смъртта на баща си {{other}} ({{compared}})",
+      "bornAfterFatherDeath_male": "Роден ({{date}}) повече от 10 месеца след смъртта на баща си {{other}} ({{compared}})",
+      "bornAfterFatherDeath_female": "Родена ({{date}}) повече от 10 месеца след смъртта на баща си {{other}} ({{compared}})",
+      "coupleEventBeforeBirth": "{{event}}{{partner}} ({{date}}) преди раждането ({{compared}})",
+      "coupleEventAfterDeath": "{{event}}{{partner}} ({{date}}) след смъртта ({{compared}})",
+      "marriedTooYoung": "На {{years}} години при брака{{partner}} ({{date}})",
+      "futureEvent": "{{event}}{{partner}} ({{date}}) е в бъдещето",
+      "ownAncestor": "Родителите му водят обратно до него (кръг в родословието)",
+      "ownAncestor_male": "Родителите му водят обратно до него (кръг в родословието)",
+      "ownAncestor_female": "Родителите ѝ водят обратно до нея (кръг в родословието)"
+    }
+  },
+  "duplicates": {
+    "title": "Дубликати",
+    "kinds": {
+      "person": "Хора",
+      "place": "Места",
+      "source": "Източници"
+    },
+    "count_one": "{{count, number}} двойка",
+    "count_other": "{{count, number}} двойки",
+    "none": "Няма вероятни дубликати.",
+    "pair": "Двойка: {{first}} и {{second}}",
+    "merge": "Слей…",
+    "notDuplicates": "Не са дубликати",
+    "more": "Покажи още (остават {{count, number}})",
+    "mergeTitle": "Сливане",
+    "field": "Поле",
+    "first": "Първият",
+    "second": "Вторият",
+    "both": "И двете",
+    "empty": "—",
+    "noChoice": "Двата записа не се различават в нищо, което да се избира.",
+    "together": {
+      "person": "Другите имена, събитията, семействата, източниците, медията, другите връзки и етикетите се събират. Името, което не остава, става друго име (псевдоним).",
+      "place": "Събитията, медията, по-малките места и другите имена се събират. Името, което не остава, става друго име на мястото.",
+      "source": "Цитатите и медията се събират."
+    },
+    "backup": "Преди първото сливане в сесията се прави резервно копие „… преди сливане“.",
+    "mergeButton": "Слей",
+    "cancel": "Отказ",
+    "merged": "Записите са слети.",
+    "photo": "Снимка",
+    "noPhoto": "без снимка",
+    "parentNone": "без по-голямо място",
+    "fields": {
+      "name": "Име",
+      "sex": "Пол",
+      "living": "Жив/починал",
+      "photo": "Профилна снимка",
+      "note": "Бележка",
+      "birth": "Раждане",
+      "death": "Смърт",
+      "kind": "Вид",
+      "parent": "По-голямо място",
+      "coordinates": "Координати",
+      "title": "Заглавие",
+      "author": "Автор",
+      "publication": "Издание",
+      "repository": "Хранилище"
+    }
+  },
+  "relationship": {
+    "title": "Родство",
+    "first": "Първи човек",
+    "second": "Втори човек",
+    "swap": "Размени",
+    "choose": "Изберете двама души, за да видите как са свързани.",
+    "same": "Това е един и същ човек.",
+    "none": "Не е открита връзка между {{a}} и {{b}}.",
+    "blood": "Кръвно родство",
+    "marriage": "По сватовство",
+    "other": "Друга връзка",
+    "sentence": "{{b}} е {{term}} на {{a}}.",
+    "inOther": "На английски: {{term}} / {{back}}",
+    "path": "Път",
+    "commonParent": "общ родител: {{names}}",
+    "commonParents": "общи родители: {{names}}"
+  },
   "search": {
     "placeholder": "Търси човек по име…",
     "nothingFound": "Никой не отговаря на търсенето.",
@@ -562,7 +817,14 @@
       "kb": "{{value, number}} КБ",
       "mb": "{{value, number}} МБ",
       "gb": "{{value, number}} ГБ"
-    }
+    },
+    "tagPeople": "Отбележи хора",
+    "tagDone": "Готово",
+    "tagHint": "Очертай лице с влачене върху снимката.",
+    "tagWho": "Кой е това?",
+    "tag": "Отбележи",
+    "tagged": "отбелязан на снимката",
+    "untag": "Махни отметката на {{name}}"
   },
   "photo": {
     "cropTitle": "Профилна снимка",
@@ -607,6 +869,7 @@
     "title": "Резервни копия на „{{name}}“",
     "none": "Още няма резервни копия. Копие се прави, когато дървото се затвори след промени.",
     "beforeUpgrade": "преди обновяване",
+    "beforeMerge": "преди сливане",
     "secondFolder": "втора папка",
     "restore": "Възстанови",
     "restoreTitle": "Възстановяване от резервно копие",
@@ -712,7 +975,20 @@
       "unlinkMedia": "махане на медия от {{subject}}",
       "editPhoto": "профилна снимка на {{subject}}",
       "setMainPerson": "основен човек {{subject}}",
-      "editTreeNote": "бележка за дървото"
+      "editTreeNote": "бележка за дървото",
+      "addAssociation": "добавяне на връзка на {{subject}}",
+      "editAssociation": "редакция на връзка на {{subject}}",
+      "deleteAssociation": "махане на връзка на {{subject}}",
+      "addLabel": "добавяне на етикет {{subject}}",
+      "editLabel": "редакция на етикет {{subject}}",
+      "deleteLabel": "изтриване на етикет {{subject}}",
+      "editLabels": "етикети на {{subject}}",
+      "dismissIssue": "„не е грешка“ за {{subject}}",
+      "restoreIssue": "връщане на находка за {{subject}}",
+      "mergePeople": "сливане на {{subject}}",
+      "mergePlaces": "сливане на място {{subject}}",
+      "mergeSources": "сливане на източник {{subject}}",
+      "notDuplicates": "„не са дубликати“ за {{subject}}"
     }
   },
   "errors": {
@@ -798,5 +1074,47 @@
   "languages": {
     "bg": "Български",
     "en": "English"
+  },
+  "timeline": {
+    "of": "Линия на",
+    "couple": "{{subject}} и {{name}}",
+    "coupleAlone": "{{subject}} без партньор",
+    "relatives": "Събития на роднините",
+    "undated": "Без дата",
+    "empty": "Няма събития.",
+    "age": "{{years}} г.",
+    "ageAbout": "ок. {{years}} г.",
+    "ageOf": "{{name}}: {{age}}",
+    "gap_one": "{{count}} година",
+    "gap_other": "{{count}} години",
+    "with": "с",
+    "withLong": "със",
+    "relation": {
+      "parent": {
+        "male": "баща",
+        "female": "майка",
+        "unknown": "родител"
+      },
+      "sibling": {
+        "male": "брат",
+        "female": "сестра",
+        "unknown": "брат или сестра"
+      },
+      "partner": {
+        "male": "партньор",
+        "female": "партньорка",
+        "unknown": "партньор"
+      },
+      "child": {
+        "male": "син",
+        "female": "дъщеря",
+        "unknown": "дете"
+      },
+      "grandchild": {
+        "male": "внук",
+        "female": "внучка",
+        "unknown": "внуче"
+      }
+    }
   }
 }
