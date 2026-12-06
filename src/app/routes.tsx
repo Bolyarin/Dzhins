@@ -2,6 +2,7 @@ import { Navigate, type RouteObject } from "react-router";
 import { AppLayout } from "../layout/AppLayout";
 import { ChartPage } from "../features/charts/ChartPage";
 import { ChecksPage } from "../features/checks/ChecksPage";
+import { CalendarPage } from "../features/calendar/CalendarPage";
 import { DuplicatesPage } from "../features/duplicates/DuplicatesPage";
 import { RelationshipPage } from "../features/relationship/RelationshipPage";
 import { TimelinePage } from "../features/timeline/TimelinePage";
@@ -33,6 +34,7 @@ export const routes: RouteObject[] = [
       { path: "places", element: <PlacesPage /> },
       { path: "sources", element: <SourcesPage /> },
       { path: "media", element: <MediaPage /> },
+      { path: "calendar", element: <CalendarPage /> },
       { path: "checks", element: <ChecksPage /> },
       { path: "duplicates", element: <DuplicatesPage /> },
       { path: "relationship", element: <RelationshipPage /> },

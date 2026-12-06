@@ -51,7 +51,8 @@ import type {
   SourceSummary,
 } from "../api/sources";
 import type { BackupInfo, BackupSettings, OpenTree, TreeListItem } from "../api/trees";
-import { dayNumber, type DateValue } from "../lib/dates";
+import type { CalendarEntry, CalendarKind } from "../api/calendar";
+import { dayNumber, julianToGregorian, type DateValue } from "../lib/dates";
 
 export const DEFAULT_FOLDER = "C:\\Users\\me\\Documents\\Dzhins";
 
@@ -702,6 +703,58 @@ export class FakeBackend {
   }
 
   /** Like `TreeFile::timeline`. */
+  /** Like the real calendar (spec 6.15), but a person's first exact birth (or death) is
+   * the first in the list, not the earliest. */
+  private calendar(months: number[]): CalendarEntry[] {
+    const newStyle = (date: DateValue | null) => {
+      const start = date?.kind === "plain" ? date.start : undefined;
+      if (!start?.month || !start.day) return null;
+      const part = { year: start.year, month: start.month, day: start.day };
+      return date?.calendar === "julian" ? julianToGregorian(part) : part;
+    };
+    const entries: CalendarEntry[] = [];
+    const add = (event: EventData, people: number[], family: number | null, living: boolean) => {
+      const day = newStyle(event.date);
+      if (!day || !months.includes(day.month) || !event.date) return;
+      entries.push({
+        id: event.id as number,
+        kind: event.kind as CalendarKind,
+        date: structuredClone(event.date),
+        ...day,
+        people: people.map((id) => this.brief(id)),
+        family,
+        living,
+      });
+    };
+    for (const person of this.people.values()) {
+      for (const kind of ["birth", "death"] as const) {
+        const event = person.events.find((e) => e.kind === kind && newStyle(e.date));
+        const living = kind === "birth" && !this.brief(person.id).deceased;
+        if (event) add(event, [person.id], null, living);
+      }
+    }
+    for (const family of this.families.values()) {
+      const partners = [family.partner1, family.partner2].filter((id) => id !== null);
+      const ended = family.events.some((e) => e.kind === "separation" || e.kind === "divorce");
+      const living =
+        partners.length === 2 && !ended && partners.every((id) => !this.brief(id).deceased);
+      for (const event of family.events) {
+        if (event.kind === "civil_marriage" || event.kind === "church_marriage") {
+          add(event, partners, family.id, living);
+        }
+      }
+    }
+    const order: CalendarKind[] = ["birth", "civil_marriage", "church_marriage", "death"];
+    return entries.sort(
+      (a, b) =>
+        a.month - b.month ||
+        a.day - b.day ||
+        order.indexOf(a.kind) - order.indexOf(b.kind) ||
+        a.year - b.year ||
+        a.id - b.id,
+    );
+  }
+
   private timeline(personId: number): Timeline {
     const person = this.getPerson(personId);
     const events = this.timelineEvents(person.events, "own", this.brief(personId));
@@ -1191,6 +1244,8 @@ export class FakeBackend {
         return this.wholeTree(args.personId as number);
       case "timeline":
         return this.timeline(args.personId as number);
+      case "calendar":
+        return this.calendar(args.months as number[]);
       case "family_timeline":
         return this.familyTimeline(args.familyId as number);
       case "get_family":

@@ -3,6 +3,7 @@
 //! The commands are `async` so that file work runs on a background thread
 //! instead of blocking the window.
 
+pub mod calendar;
 pub mod checks;
 pub mod duplicates;
 pub mod families;

@@ -18,6 +18,7 @@
     "places": "Места",
     "sources": "Източници",
     "media": "Медия",
+    "calendar": "Календар",
     "checks": "Проверка за грешки",
     "duplicates": "Дубликати",
     "relationship": "Родство",
@@ -1116,5 +1117,35 @@
         "unknown": "внуче"
       }
     }
+  },
+  "calendar": {
+    "filters": {
+      "births": "Рождени дни",
+      "marriages": "Бракове",
+      "deaths": "Смърт",
+      "livingOnly": "Само живите"
+    },
+    "previous": "Предишен месец",
+    "next": "Следващ месец",
+    "today": "Днес",
+    "tomorrow": "утре",
+    "more_one": "+{{count}} още",
+    "more_other": "+{{count}} още",
+    "upcoming_one": "Следващия {{count}} ден",
+    "upcoming_other": "Следващите {{count}} дни",
+    "nothing": "Няма рождени дни и годишнини.",
+    "nothingUpcoming": "Няма рождени дни и годишнини в тези дни.",
+    "and": "и",
+    "round": "юбилей",
+    "turns_one": "навършва {{count}} г.",
+    "turns_other": "навършва {{count}} г.",
+    "sinceBirth_one": "{{count}} г. от рождението",
+    "sinceBirth_other": "{{count}} г. от рождението",
+    "sinceDeath_one": "{{count}} г. от смъртта",
+    "sinceDeath_other": "{{count}} г. от смъртта",
+    "sinceCivilMarriage_one": "{{count}} г. от гражданския брак",
+    "sinceCivilMarriage_other": "{{count}} г. от гражданския брак",
+    "sinceChurchMarriage_one": "{{count}} г. от църковния брак",
+    "sinceChurchMarriage_other": "{{count}} г. от църковния брак"
   }
 }

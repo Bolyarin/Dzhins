@@ -18,6 +18,7 @@
     "places": "Places",
     "sources": "Sources",
     "media": "Media",
+    "calendar": "Calendar",
     "checks": "Data checks",
     "duplicates": "Duplicates",
     "relationship": "Relationship",
@@ -1116,5 +1117,35 @@
         "unknown": "grandchild"
       }
     }
+  },
+  "calendar": {
+    "filters": {
+      "births": "Birthdays",
+      "marriages": "Marriages",
+      "deaths": "Deaths",
+      "livingOnly": "Living only"
+    },
+    "previous": "Previous month",
+    "next": "Next month",
+    "today": "Today",
+    "tomorrow": "tomorrow",
+    "more_one": "+{{count}} more",
+    "more_other": "+{{count}} more",
+    "upcoming_one": "Next {{count}} day",
+    "upcoming_other": "Next {{count}} days",
+    "nothing": "No birthdays or anniversaries.",
+    "nothingUpcoming": "No birthdays or anniversaries in these days.",
+    "and": "and",
+    "round": "milestone",
+    "turns_one": "turns {{count}}",
+    "turns_other": "turns {{count}}",
+    "sinceBirth_one": "born {{count}} year ago",
+    "sinceBirth_other": "born {{count}} years ago",
+    "sinceDeath_one": "died {{count}} year ago",
+    "sinceDeath_other": "died {{count}} years ago",
+    "sinceCivilMarriage_one": "civil marriage {{count}} year ago",
+    "sinceCivilMarriage_other": "civil marriage {{count}} years ago",
+    "sinceChurchMarriage_one": "church wedding {{count}} year ago",
+    "sinceChurchMarriage_other": "church wedding {{count}} years ago"
   }
 }

@@ -1,0 +1,120 @@
+/* The calendar (spec 6.15): a month grid on the left, the chosen day and the upcoming
+   days on the right. */
+.month {
+  flex: 1 1 560px;
+  min-width: 0;
+}
+
+/* "март 2026 г." and "четвъртък, 5 март 2026 г." start with a capital letter. */
+.capital::first-letter {
+  text-transform: uppercase;
+}
+
+.side {
+  flex: 0 1 360px;
+  min-width: 280px;
+}
+
+.grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.grid th {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+  padding-bottom: 4px;
+}
+
+.grid td {
+  border: 1px solid var(--mantine-color-default-border);
+  vertical-align: top;
+  height: 88px;
+  padding: 0;
+}
+
+.outside {
+  background: var(--mantine-color-default-hover);
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  height: 100%;
+  min-height: 88px;
+  padding: 4px;
+  text-align: left;
+}
+
+.day:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.day[aria-pressed="true"] {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.number {
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.4;
+}
+
+.day[data-today] .number {
+  align-self: flex-start;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mantine-primary-color-filled);
+  color: var(--mantine-color-white);
+  font-weight: 700;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.line[data-round] {
+  font-weight: 700;
+}
+
+.lineText {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.more {
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+}
+
+.icon {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.entry {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 4px 0;
+}
+
+.entry .icon {
+  margin-top: 4px;
+}
