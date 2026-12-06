@@ -23,6 +23,7 @@
     "checks": "Data checks",
     "duplicates": "Duplicates",
     "relationship": "Relationship",
+    "reports": "Reports",
     "settings": "Settings",
     "openTreeFirst": "Open a tree first",
     "treeSettings": "Tree settings"
@@ -1187,5 +1188,80 @@
     "decade": "Decade",
     "birthsColumn": "Births",
     "noBirths": "No dated births."
+  },
+  "reports": {
+    "kind": "Report",
+    "kinds": {
+      "profile": "Profile",
+      "family": "Family group sheet",
+      "ancestors": "Ancestors",
+      "descendants": "Descendants"
+    },
+    "person": "Person",
+    "couple": "Couple",
+    "generations": "Generations",
+    "hideLiving": "Leave out details of living people",
+    "hideLivingHint": "Living people appear by name only.",
+    "save": "Save PDF…",
+    "saved": "The report was saved to {{path}}.",
+    "open": "Open",
+    "noPerson": "Choose a person.",
+    "noCouples": "This person has no couples.",
+    "pdf": "PDF report",
+    "file": {
+      "profile": "{{name}}",
+      "family": "family group sheet of {{name}}",
+      "ancestors": "ancestors of {{name}}",
+      "descendants": "descendants of {{name}}"
+    },
+    "filter": "PDF document",
+    "titles": {
+      "family": "Family group sheet",
+      "ancestors": "Ancestors of {{name}}",
+      "descendants": "Descendants of {{name}}"
+    },
+    "born": "b. {{year}}",
+    "died": "d. {{year}}",
+    "none": "None.",
+    "page": "Page {{page}} of {{pages}}",
+    "livingHidden": "Details of living people are left out.",
+    "otherNames": "Other names",
+    "events": "Events",
+    "event": "Event",
+    "date": "Date",
+    "placeAndDescription": "Place and description",
+    "parents": "Parents",
+    "siblings": "Siblings",
+    "half": {
+      "male": "half-brother",
+      "female": "half-sister",
+      "unknown": "half-sibling"
+    },
+    "with": "With",
+    "withLong": "With",
+    "coupleAlone": "Couple without a partner",
+    "children": "Children",
+    "note": "Note",
+    "sources": "Sources",
+    "parent": {
+      "male": "Father",
+      "female": "Mother",
+      "unknown": "Parent"
+    },
+    "and": "and",
+    "noDates": "No dates.",
+    "coupleEvents": "The couple's events",
+    "name": "Name",
+    "lifeEvents": "Main events",
+    "partners": "Partners",
+    "generationTitles": {
+      "g1": "The person",
+      "g2": "Parents",
+      "g3": "Grandparents",
+      "g4": "Great-grandparents"
+    },
+    "generation": "Generation {{number}}",
+    "unknownPartner": "unknown partner",
+    "more": "There are more descendants."
   }
 }

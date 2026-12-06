@@ -14,6 +14,7 @@ import {
   IconTopologyStar3,
   IconMapPin,
   IconPhoto,
+  IconReport,
   IconSitemap,
   IconUsers,
   type Icon,
@@ -36,6 +37,7 @@ export type TreeNavKey =
   | "checks"
   | "duplicates"
   | "relationship"
+  | "reports"
   | "treeSettings";
 
 export interface TreeNavItem {
@@ -66,6 +68,7 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "checks", path: "/checks", icon: IconListCheck, step: "2.6", tool: true },
   { key: "duplicates", path: "/duplicates", icon: IconCopy, step: "2.7", tool: true },
   { key: "relationship", path: "/relationship", icon: IconAffiliate, step: "2.8", tool: true },
+  { key: "reports", path: "/reports", icon: IconReport, step: "3.3", tool: true },
   { key: "treeSettings", path: "/tree-settings", icon: IconAdjustments, step: "1.12" },
 ];
 

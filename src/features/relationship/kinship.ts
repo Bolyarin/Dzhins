@@ -88,7 +88,7 @@ function bgOrdinalStem(n: number): string {
 }
 
 /** "6-о", "21-во", "7-мо" (поколение). */
-function bgNeuterOrdinal(n: number): string {
+export function bgNeuterOrdinal(n: number): string {
   return `${n}-${bgOrdinalStem(n)}о`;
 }
 

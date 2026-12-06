@@ -18,6 +18,7 @@ import {
   IconAffiliate,
   IconArrowLeft,
   IconCrop,
+  IconFileTypePdf,
   IconPencil,
   IconSitemap,
   IconTrash,
@@ -189,7 +190,15 @@ export function ProfilePage() {
 
   return (
     <Stack gap="lg" maw={960}>
-      {back}
+      <Group justify="space-between">
+        {back}
+        <Anchor component={Link} to={`/reports?kind=profile&person=${person.id}`} size="sm">
+          <Group gap={4}>
+            <IconFileTypePdf size={14} />
+            {t("reports.pdf")}
+          </Group>
+        </Anchor>
+      </Group>
       <Group justify="space-between" align="flex-start" wrap="nowrap">
         <Group gap="md" wrap="nowrap">
           {person.photo ? (

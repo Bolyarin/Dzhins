@@ -13,6 +13,7 @@ pub mod people;
 pub mod places;
 pub mod relations;
 pub mod relationship;
+pub mod reports;
 pub mod sources;
 pub mod statistics;
 pub mod trees;

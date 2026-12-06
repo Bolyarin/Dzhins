@@ -209,7 +209,7 @@ fn ancestor_node(conn: &Connection, person: i64, left: u32) -> AppResult<Ancesto
 /// The parents the ancestor chart follows: those of the family where the person is a
 /// biological child (of at least one partner), or else of the first family. The father
 /// comes first.
-fn chart_parents(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
+pub(super) fn chart_parents(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
     let mut chosen = None;
     for family in families_as_child(conn, person)? {
         let partners = partners_of(conn, family)?;

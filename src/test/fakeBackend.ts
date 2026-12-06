@@ -53,6 +53,14 @@ import type {
 import type { BackupInfo, BackupSettings, OpenTree, TreeListItem } from "../api/trees";
 import type { CalendarEntry, CalendarKind } from "../api/calendar";
 import type { Statistics } from "../api/statistics";
+import type {
+  AncestorEntry,
+  DescendantReport,
+  FamilyReport,
+  ProfileReport,
+  ReportEvent,
+  ReportPerson,
+} from "../api/reports";
 import { dayNumber, julianToGregorian, type DateValue } from "../lib/dates";
 
 export const DEFAULT_FOLDER = "C:\\Users\\me\\Documents\\Dzhins";
@@ -708,6 +716,122 @@ export class FakeBackend {
   }
 
   /** Like `TreeFile::timeline`. */
+  private reportEvents(events: EventData[]): ReportEvent[] {
+    return events.map((event) => ({
+      kind: event.kind,
+      customKind: event.customKind,
+      date: event.date ? structuredClone(event.date) : null,
+      place: !event.place
+        ? ""
+        : "id" in event.place
+          ? this.placeTitle(event.place.id)
+          : event.place.new,
+      description: event.description,
+    }));
+  }
+
+  /** Like the real reports (spec 7.4), from the fake's own data. */
+  private reportPerson(personId: number, all = false): ReportPerson {
+    const vital = ["birth", "baptism", "death", "burial"];
+    return {
+      person: this.brief(personId),
+      events: this.reportEvents(
+        this.getPerson(personId).events.filter((event) => all || vital.includes(event.kind)),
+      ),
+    };
+  }
+
+  private reportProfile(personId: number): ProfileReport {
+    const person = this.getPerson(personId);
+    const family = this.personFamily(personId);
+    const parents = family.parents
+      .flatMap((couple) => [couple.partner1, couple.partner2])
+      .filter((parent): parent is PersonBrief => parent !== null);
+    return {
+      person: this.reportPerson(personId, true),
+      otherNames: person.otherNames.map((other) => ({
+        kind: other.kind,
+        name: { ...other.name },
+        date: other.date ?? null,
+      })),
+      parents,
+      siblings: family.siblings,
+      couples: family.couples.map((couple) => ({
+        family: couple.id,
+        kind: couple.kind,
+        partner: [couple.partner1, couple.partner2].find((p) => p && p.id !== personId) ?? null,
+        events: this.reportEvents(this.getFamily(couple.id).events),
+        children: couple.children.map((child) => child.person),
+      })),
+      note: person.note,
+      sources: [],
+    };
+  }
+
+  private reportFamily(familyId: number): FamilyReport {
+    const family = this.getFamily(familyId);
+    const partnersOf = (id: number) =>
+      this.couplesOf(id)
+        .map((couple) => (couple.partner1 === id ? couple.partner2 : couple.partner1))
+        .filter((partner): partner is number => partner !== null)
+        .map((partner) => this.brief(partner));
+    return {
+      family: familyId,
+      kind: family.kind,
+      partners: [family.partner1, family.partner2]
+        .filter((id): id is number => id !== null)
+        .map((id) => ({
+          person: this.reportPerson(id),
+          parents: this.ancestors(id, 2).parents.map((parent) => parent.person),
+        })),
+      events: this.reportEvents(family.events),
+      children: this.byBirth(family.children, (child) => child.personId).map((child) => ({
+        person: this.reportPerson(child.personId),
+        relations: [child.relation1, child.relation2],
+        partners: partnersOf(child.personId),
+      })),
+      note: family.note,
+    };
+  }
+
+  private reportAncestors(personId: number, generations: number): AncestorEntry[] {
+    const entries: AncestorEntry[] = [];
+    const walk = (node: AncestorNode, number: number) => {
+      entries.push({ number, person: this.reportPerson(node.person.id) });
+      const [first, second] = node.parents;
+      if (first && second) {
+        walk(first, 2 * number);
+        walk(second, 2 * number + 1);
+      } else if (first) {
+        walk(first, 2 * number + Number(first.person.sex === "female"));
+      }
+    };
+    walk(this.ancestors(personId, generations), 1);
+    return entries.sort((a, b) => a.number - b.number);
+  }
+
+  private reportDescendants(personId: number, left: number): DescendantReport {
+    const couples = this.couplesOf(personId);
+    return {
+      person: this.reportPerson(personId),
+      couples: couples.map((couple) => {
+        const partner = couple.partner1 === personId ? couple.partner2 : couple.partner1;
+        return {
+          family: couple.id,
+          partner: partner === null ? null : this.reportPerson(partner),
+          events: this.reportEvents(couple.events),
+          children:
+            left <= 1
+              ? []
+              : this.byBirth(couple.children, (child) => child.personId).map((child) =>
+                  this.reportDescendants(child.personId, left - 1),
+                ),
+        };
+      }),
+      hasMore: left <= 1 && couples.some((couple) => couple.children.length > 0),
+    };
+  }
+
   private statistics(): Statistics {
     const answer = this.statisticsAnswer;
     if (answer) {
@@ -1284,6 +1408,17 @@ export class FakeBackend {
         return this.calendar(args.months as number[]);
       case "statistics":
         return this.statistics();
+      case "report_profile":
+        return this.reportProfile(args.personId as number);
+      case "report_family":
+        return this.reportFamily(args.familyId as number);
+      case "report_ancestors":
+        return this.reportAncestors(args.personId as number, args.generations as number);
+      case "report_descendants":
+        return this.reportDescendants(args.personId as number, args.generations as number);
+      case "save_report":
+      case "open_report":
+        return null;
       case "family_timeline":
         return this.familyTimeline(args.familyId as number);
       case "get_family":

@@ -23,6 +23,7 @@
     "checks": "Проверка за грешки",
     "duplicates": "Дубликати",
     "relationship": "Родство",
+    "reports": "Отчети",
     "settings": "Настройки",
     "openTreeFirst": "Първо отвори дърво",
     "treeSettings": "Настройки на дървото"
@@ -1187,5 +1188,80 @@
     "decade": "Десетилетие",
     "birthsColumn": "Раждания",
     "noBirths": "Няма раждания с дата."
+  },
+  "reports": {
+    "kind": "Отчет",
+    "kinds": {
+      "profile": "Профил",
+      "family": "Семеен лист",
+      "ancestors": "Предци",
+      "descendants": "Потомци"
+    },
+    "person": "Човек",
+    "couple": "Двойка",
+    "generations": "Поколения",
+    "hideLiving": "Без подробности за живите",
+    "hideLivingHint": "За живите се пише само името.",
+    "save": "Запази PDF…",
+    "saved": "Отчетът е записан в {{path}}.",
+    "open": "Отвори",
+    "noPerson": "Изберете човек.",
+    "noCouples": "Човекът няма двойки.",
+    "pdf": "Отчет в PDF",
+    "file": {
+      "profile": "{{name}}",
+      "family": "семеен лист на {{name}}",
+      "ancestors": "предци на {{name}}",
+      "descendants": "потомци на {{name}}"
+    },
+    "filter": "PDF документ",
+    "titles": {
+      "family": "Семеен лист",
+      "ancestors": "Предци на {{name}}",
+      "descendants": "Потомци на {{name}}"
+    },
+    "born": "р. {{year}}",
+    "died": "поч. {{year}}",
+    "none": "Няма.",
+    "page": "стр. {{page}} от {{pages}}",
+    "livingHidden": "Подробностите за живите не са включени.",
+    "otherNames": "Други имена",
+    "events": "Събития",
+    "event": "Събитие",
+    "date": "Дата",
+    "placeAndDescription": "Място и описание",
+    "parents": "Родители",
+    "siblings": "Братя и сестри",
+    "half": {
+      "male": "полубрат",
+      "female": "полусестра",
+      "unknown": "полубрат или полусестра"
+    },
+    "with": "С",
+    "withLong": "Със",
+    "coupleAlone": "Двойка без партньор",
+    "children": "Деца",
+    "note": "Бележка",
+    "sources": "Източници",
+    "parent": {
+      "male": "Баща",
+      "female": "Майка",
+      "unknown": "Родител"
+    },
+    "and": "и",
+    "noDates": "Няма дати.",
+    "coupleEvents": "Събития на двойката",
+    "name": "Име",
+    "lifeEvents": "Основни събития",
+    "partners": "Партньори",
+    "generationTitles": {
+      "g1": "Човекът",
+      "g2": "Родители",
+      "g3": "Баби и дядовци",
+      "g4": "Прабаби и прадядовци"
+    },
+    "generation": "{{ordinal}} поколение",
+    "unknownPartner": "неизвестен партньор",
+    "more": "Има още потомци."
   }
 }
