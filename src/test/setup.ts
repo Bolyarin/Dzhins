@@ -1,9 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 import i18n from "../i18n";
 import { FakeBackend } from "./fakeBackend";
+
+// findBy… and waitFor give up after 1 s by default. The Windows runner of the release
+// workflow is much slower than a desktop (the first render of a page took 2 s there), so
+// they wait longer; a test that passes still finishes as soon as its check holds.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom lacks a few browser APIs that Mantine relies on.
 Object.defineProperty(window, "matchMedia", {
