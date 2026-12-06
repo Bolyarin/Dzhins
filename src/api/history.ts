@@ -37,6 +37,8 @@ export type HistoryAction =
   | "editLabel"
   | "deleteLabel"
   | "editLabels"
+  | "dismissIssue"
+  | "restoreIssue"
   | "addSamplePeople";
 
 export interface ChangeLabel {

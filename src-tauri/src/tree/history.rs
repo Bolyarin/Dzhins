@@ -75,6 +75,10 @@ pub enum Action {
     DeleteLabel,
     /// The labels of a person; the subject is their name.
     EditLabels,
+    /// A finding of the data checks marked "not an error" and back (spec 7.1); the
+    /// subject is the person's name.
+    DismissIssue,
+    RestoreIssue,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

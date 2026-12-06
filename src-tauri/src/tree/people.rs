@@ -4,6 +4,7 @@
 //! All changes go through the undo history (`history.rs`).
 
 use super::associations::remove_associations;
+use super::checks::forget_dismissed;
 use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
 use super::families::{PersonBrief, remove_person_from_families};
@@ -678,6 +679,7 @@ impl TreeFile {
             remove_person_from_families(edit, id)?;
             remove_associations(edit, id)?;
             remove_person_labels(edit, id)?;
+            forget_dismissed(edit, id)?;
             save_events(edit, EventOwner::Person(id), &[])?;
             save_citations(edit, CitationOwner::Person(id), &[])?;
             unlink_all(edit, MediaOwner::Person(id))?;

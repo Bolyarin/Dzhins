@@ -3,6 +3,7 @@
 //! The commands are `async` so that file work runs on a background thread
 //! instead of blocking the window.
 
+pub mod checks;
 pub mod families;
 pub mod gedcom;
 pub mod media;

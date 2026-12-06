@@ -39,6 +39,7 @@ import {
 } from "../api/people";
 import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
 import type { Association, AssociationData, Label, LabelData } from "../api/relations";
+import type { Issue, IssueEvent, IssueKind } from "../api/checks";
 import type {
   CitationData,
   CitationUse,
@@ -194,6 +195,7 @@ interface FakeState {
   repositories: Map<number, StoredRepository>;
   associations: Map<number, StoredAssociation>;
   labels: Map<number, StoredLabel>;
+  dismissedIssues: Set<string>;
 }
 
 type StoredAssociation = AssociationData & { id: number };
@@ -280,6 +282,9 @@ export class FakeBackend {
   /** Other relations (spec 5.7) and labels (spec 5.12), by id. */
   associations = new Map<number, StoredAssociation>();
   labels = new Map<number, StoredLabel>();
+  /** What `check_tree` finds (see `addIssue`), and the keys marked "not an error". */
+  issues: Issue[] = [];
+  dismissedIssues = new Set<string>();
   /** The person the family view starts from. */
   mainPerson: number | null = null;
   /** The note for the whole tree (HTML). */
@@ -1056,6 +1061,7 @@ export class FakeBackend {
       repositories: this.repositories,
       associations: this.associations,
       labels: this.labels,
+      dismissedIssues: this.dismissedIssues,
     });
   }
 
@@ -1150,6 +1156,7 @@ export class FakeBackend {
           this.repositories = state.repositories;
           this.associations = state.associations;
           this.labels = state.labels;
+          this.dismissedIssues = state.dismissedIssues;
           to.push(change);
         }
         return this.historyState();
@@ -1676,6 +1683,31 @@ export class FakeBackend {
     }
   }
 
+  /** A finding of the data checks; returns its key. */
+  addIssue(
+    kind: IssueKind,
+    personId: number,
+    extra: {
+      otherId?: number;
+      event?: IssueEvent;
+      compared?: DateValue;
+      years?: number;
+    } = {},
+  ): string {
+    const key = `${kind}:${personId}:${extra.otherId ?? ""}:${extra.event?.id ?? ""}`;
+    this.issues.push({
+      key,
+      kind,
+      person: this.brief(personId),
+      other: extra.otherId === undefined ? null : this.brief(extra.otherId),
+      event: extra.event ?? null,
+      compared: extra.compared ?? null,
+      years: extra.years ?? null,
+      dismissed: false,
+    });
+    return key;
+  }
+
   /** Puts labels into the open tree (without undo history). Returns their ids. */
   addLabels(...labels: LabelData[]): number[] {
     return labels.map((label) => {
@@ -1790,6 +1822,21 @@ export class FakeBackend {
           for (const person of this.people.values()) {
             person.labels = person.labels.filter((label) => label !== id);
           }
+        });
+      }
+      case "check_tree":
+        return this.issues.map((issue) => ({
+          ...structuredClone(issue),
+          dismissed: this.dismissedIssues.has(issue.key),
+        }));
+      case "dismiss_issue":
+      case "restore_issue": {
+        const key = args.key as string;
+        const person = this.getPerson(Number(key.split(":")[1]));
+        const dismiss = cmd === "dismiss_issue";
+        return this.edit(dismiss ? "dismissIssue" : "restoreIssue", shortName(person.name), () => {
+          if (dismiss) this.dismissedIssues.add(key);
+          else this.dismissedIssues.delete(key);
         });
       }
       case "set_person_labels": {
