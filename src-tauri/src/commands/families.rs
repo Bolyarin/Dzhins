@@ -3,7 +3,7 @@
 use super::AppState;
 use super::people::Edited;
 use crate::error::AppResult;
-use crate::tree::charts::{AncestorNode, DescendantNode};
+use crate::tree::charts::{AncestorNode, DescendantNode, WholeTree};
 use crate::tree::families::{Family, FamilyData, NewRelative, PersonFamily};
 use crate::tree::history::HistoryState;
 use tauri::State;
@@ -73,4 +73,10 @@ pub async fn descendants(
     generations: u32,
 ) -> AppResult<DescendantNode> {
     state.library().tree()?.descendants(person_id, generations)
+}
+
+/// Everyone connected to a person (spec 6.13).
+#[tauri::command]
+pub async fn whole_tree(state: State<'_, AppState>, person_id: i64) -> AppResult<WholeTree> {
+    state.library().tree()?.whole_tree(person_id)
 }

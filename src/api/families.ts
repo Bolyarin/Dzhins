@@ -111,6 +111,13 @@ export interface DescendantNode {
   hasMore: boolean;
 }
 
+/** Everyone connected to a person (spec 6.13; `WholeTree` on the Rust side). */
+export interface WholeTree {
+  /** The person first. */
+  people: PersonBrief[];
+  families: { id: number; partners: number[]; children: number[] }[];
+}
+
 /** Most generations a chart shows (`MAX_GENERATIONS` on the Rust side). */
 export const MAX_GENERATIONS = 10;
 
@@ -136,6 +143,7 @@ export const familiesApi = {
     invoke<AncestorNode>("ancestors", { personId, generations }),
   descendants: (personId: number, generations: number) =>
     invoke<DescendantNode>("descendants", { personId, generations }),
+  wholeTree: (personId: number) => invoke<WholeTree>("whole_tree", { personId }),
   addRelative: (personId: number, relative: NewRelative) =>
     invoke<Edited<number>>("add_relative", { personId, relative }),
 };

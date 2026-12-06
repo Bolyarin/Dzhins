@@ -12,7 +12,9 @@ const DESCENDANT_GAP_X = 24;
 const DESCENDANT_GAP_Y = 64;
 
 /** The charts of the tree (spec 6.11, 6.12). */
-export type ChartKind = "ancestors" | "descendants" | "hourglass" | "fan";
+export type ChartKind = "ancestors" | "descendants" | "hourglass" | "fan" | "whole";
+/** The charts with a chosen number of generations (all but the whole tree). */
+export type GenerationChart = Exclude<ChartKind, "whole">;
 /** The charts made of boxes in a tidy tree. */
 export type TreeChartKind = "ancestors" | "descendants";
 
@@ -248,7 +250,7 @@ export function fitTransform(
   padding = 32,
 ): { x: number; y: number; k: number } {
   const k = Math.max(
-    0.01,
+    0.0001,
     Math.min(
       1,
       (viewport.width - 2 * padding) / Math.max(1, bounds.width),

@@ -36,8 +36,9 @@ export function useAppShortcuts({
   };
   const inTree = (action: () => void) => whenFree(() => treeOpen && action());
 
-  const views: HotkeyItem[] = TREE_VIEW_ITEMS.map((item, index) => [
-    `mod+digit${index + 1}`,
+  // Ctrl+1 … Ctrl+9, then Ctrl+0 for the tenth.
+  const views: HotkeyItem[] = TREE_VIEW_ITEMS.slice(0, 10).map((item, index) => [
+    `mod+digit${(index + 1) % 10}`,
     inTree(() => void navigate(item.path)),
     PHYSICAL,
   ]);

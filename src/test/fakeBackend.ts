@@ -4,6 +4,7 @@ import type {
   AncestorNode,
   ChildData,
   DescendantNode,
+  WholeTree,
   FamilyBrief,
   FamilyData,
   NewRelative,
@@ -594,6 +595,28 @@ export class FakeBackend {
     };
   }
 
+  /** Like `TreeFile::whole_tree`: everyone connected, breadth first. */
+  private wholeTree(personId: number): WholeTree {
+    this.getPerson(personId);
+    const order = [personId];
+    const families: WholeTree["families"] = [];
+    const seenFamilies = new Set<number>();
+    for (let head = 0; head < order.length; head++) {
+      const current = order[head] as number;
+      for (const family of [...this.parentFamiliesOf(current), ...this.couplesOf(current)]) {
+        if (seenFamilies.has(family.id)) continue;
+        seenFamilies.add(family.id);
+        const partners = [family.partner1, family.partner2].filter(
+          (id): id is number => id !== null,
+        );
+        const children = this.byBirth(family.children, (c) => c.personId).map((c) => c.personId);
+        for (const id of [...partners, ...children]) if (!order.includes(id)) order.push(id);
+        families.push({ id: family.id, partners, children });
+      }
+    }
+    return { people: order.map((id) => this.brief(id)), families };
+  }
+
   /** Like `TreeFile::descendants`. */
   private descendants(personId: number, left: number): DescendantNode {
     const partners: PersonBrief[] = [];
@@ -976,6 +999,8 @@ export class FakeBackend {
         return this.ancestors(args.personId as number, args.generations as number);
       case "descendants":
         return this.descendants(args.personId as number, args.generations as number);
+      case "whole_tree":
+        return this.wholeTree(args.personId as number);
       case "get_family":
         return structuredClone(this.getFamily(id));
       case "update_family": {

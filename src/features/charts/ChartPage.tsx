@@ -22,6 +22,7 @@ import {
   type AncestorNode,
   type DescendantNode,
   type PersonBrief,
+  type WholeTree,
 } from "../../api/families";
 import { useBoxSettings } from "../family/boxSettings";
 import { ViewHeader } from "../family/FamilyViewPage";
@@ -36,6 +37,7 @@ import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
 import { ChartBox } from "./ChartBox";
 import { layoutFan } from "./fan";
+import { layoutWhole } from "./whole";
 import { FanPlace } from "./FanPlace";
 import {
   BOX_WIDTH,
@@ -49,8 +51,10 @@ import {
   type TreeChartKind,
 } from "./layout";
 
-/** Smallest zoom: enough to fit 10 full generations. */
+/** Smallest zoom: enough to fit 10 full generations (a bigger whole tree goes further). */
 const MIN_SCALE = 0.01;
+/** Below this zoom the whole tree is not fitted when it opens (spec 6.13). */
+const READABLE_SCALE = 0.5;
 /** Around this zoom only the boxes are drawn, without texts and photos. */
 const DETAIL_SCALE = 0.4;
 
@@ -58,7 +62,8 @@ const DETAIL_SCALE = 0.4;
 type ChartData =
   | { kind: TreeChartKind; root: AncestorNode | DescendantNode }
   | { kind: "hourglass"; ancestors: AncestorNode; descendants: DescendantNode }
-  | { kind: "fan"; root: AncestorNode };
+  | { kind: "fan"; root: AncestorNode }
+  | { kind: "whole"; tree: WholeTree };
 
 async function loadChart(kind: ChartKind, focus: number, generations: number): Promise<ChartData> {
   switch (kind) {
@@ -74,6 +79,8 @@ async function loadChart(kind: ChartKind, focus: number, generations: number): P
       ]);
       return { kind, ancestors, descendants };
     }
+    case "whole":
+      return { kind, tree: await familiesApi.wholeTree(focus) };
   }
 }
 
@@ -84,7 +91,9 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
   const navigate = useNavigate();
   const { tree, ready } = useOpenTree();
   const { ready: known, focus, mainPerson, people } = useViewFocus(id);
-  const generations = useStoredValue(generationSettings[kind]);
+  // The whole tree has no number of generations (spec 6.13).
+  const generationSetting = generationSettings[kind === "whole" ? "ancestors" : kind];
+  const generations = useStoredValue(generationSetting);
   const [creating, setCreating] = useState(false);
 
   if (!ready) {
@@ -102,7 +111,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
       label={t("charts.generations")}
       data={GENERATION_CHOICES}
       value={String(generations)}
-      onChange={(value) => value && generationSettings[kind].set(Number(value))}
+      onChange={(value) => value && generationSetting.set(Number(value))}
       allowDeselect={false}
     />
   );
@@ -110,7 +119,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
   return (
     <Stack gap="md">
       <ViewHeader title={t(`nav.${kind}`)} people={people} base={`/${kind}`}>
-        {generationPicker}
+        {kind !== "whole" && generationPicker}
       </ViewHeader>
       {!known ? (
         <Center h={200}>
@@ -134,6 +143,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
           focus={focus}
           generations={generations}
           mainPerson={mainPerson}
+          total={people?.options.length ?? 0}
           onCentre={(personId) => void navigate(`/${kind}/${personId}`)}
           onMissing={() => {
             rememberFocus(tree.path, null);
@@ -157,6 +167,7 @@ function Chart({
   focus,
   generations,
   mainPerson,
+  total,
   onCentre,
   onMissing,
 }: {
@@ -165,6 +176,8 @@ function Chart({
   focus: number;
   generations: number;
   mainPerson: number | null;
+  /** How many people the tree has (the whole tree shows how many it holds). */
+  total: number;
   onCentre: (personId: number) => void;
   onMissing: () => void;
 }) {
@@ -212,6 +225,7 @@ function Chart({
     const chart = data?.chart;
     if (!chart || chart.kind === "fan") return null;
     if (chart.kind === "hourglass") return layoutHourglass(chart.ancestors, chart.descendants);
+    if (chart.kind === "whole") return layoutWhole(chart.tree);
     return layoutChart(chart.kind, chart.root);
   }, [data]);
   const fan = useMemo(
@@ -309,6 +323,16 @@ function Chart({
     };
   }, [bounds !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A whole tree of thousands can be wider than the smallest zoom shows: zooming out
+  // goes as far as fitting it.
+  useEffect(() => {
+    const svg = svgRef.current;
+    const behavior = zoomRef.current;
+    if (!svg || !behavior || !bounds) return;
+    const { k } = fitTransform(bounds, { width: svg.clientWidth, height: svg.clientHeight });
+    behavior.scaleExtent([Math.min(MIN_SCALE, k), 2.5]);
+  }, [bounds]);
+
   const fit = useCallback(() => {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
@@ -321,13 +345,26 @@ function Chart({
   }, [bounds]);
 
   // A new chart is fitted to the screen: another person (the chart is mounted again)
-  // or another number of generations. After an edit the view keeps its place.
+  // or another number of generations. After an edit the view keeps its place. A whole
+  // tree too big to read when fitted shows the person in the normal size instead.
   const fittedFor = useRef<number | null>(null);
   useEffect(() => {
     if (!data || fittedFor.current === data.generations) return;
     fittedFor.current = data.generations;
+    const svg = svgRef.current;
+    const behavior = zoomRef.current;
+    const person = layout?.boxes.find((box) => box.person.id === focus);
+    if (kind === "whole" && svg && behavior && bounds && person) {
+      const viewport = { width: svg.clientWidth, height: svg.clientHeight };
+      if (fitTransform(bounds, viewport).k < READABLE_SCALE) {
+        const x = viewport.width / 2 - (person.x + BOX_WIDTH / 2);
+        const y = viewport.height / 2 - (person.y + person.height / 2);
+        select(svg).call(behavior.transform, zoomIdentity.translate(x, y));
+        return;
+      }
+    }
     fit();
-  }, [data, fit]);
+  }, [data, fit, kind, layout, bounds, focus]);
 
   const zoomBy = (factor: number) => {
     const svg = svgRef.current;
@@ -387,6 +424,11 @@ function Chart({
             ))}
           </g>
         </svg>
+        {kind === "whole" && layout && (
+          <Text size="xs" c="dimmed" className={classes.count}>
+            {t("charts.wholeCount", { count: total, shown: layout.boxes.length })}
+          </Text>
+        )}
         <Stack gap={4} className={classes.controls}>
           <Tooltip label={t("charts.zoomIn")} position="left">
             <ActionIcon

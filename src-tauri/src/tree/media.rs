@@ -31,7 +31,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1283,33 +1283,50 @@ impl TreeFile {
 
 /// The profile photo of a person, if they have one.
 pub(super) fn profile_photo(conn: &Connection, person: i64) -> AppResult<Option<ProfilePhoto>> {
-    let row = conn
-        .query_row(
-            "SELECT media.id, media_file.sha256, person.photo_crop FROM person
-                 JOIN media ON media.id = person.photo_id
-                 JOIN media_file ON media_file.id = media.file_id
-                 WHERE person.id = ?1",
-            [person],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            },
-        )
-        .optional()?;
-    row.map(|(media_id, sha256, crop)| {
-        Ok(ProfilePhoto {
-            media_id,
-            key: file_key(&sha256),
-            crop: match crop {
-                Some(text) => Crop::parse(&text)?,
-                None => Crop::FULL,
-            },
-        })
-    })
+    conn.prepare_cached(
+        "SELECT media.id, media_file.sha256, person.photo_crop FROM person
+             JOIN media ON media.id = person.photo_id
+             JOIN media_file ON media_file.id = media.file_id
+             WHERE person.id = ?1",
+    )?
+    .query_row([person], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    .optional()?
+    .map(photo_from_row)
     .transpose()
+}
+
+/// The profile photos of everybody, read at once (see `people::all_briefs`).
+pub(super) fn profile_photos(conn: &Connection) -> AppResult<HashMap<i64, ProfilePhoto>> {
+    let mut stmt = conn.prepare(
+        "SELECT person.id, media.id, media_file.sha256, person.photo_crop FROM person
+             JOIN media ON media.id = person.photo_id
+             JOIN media_file ON media_file.id = media.file_id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            (row.get(1)?, row.get(2)?, row.get(3)?),
+        ))
+    })?;
+    let mut photos = HashMap::new();
+    for row in rows {
+        let (person, photo) = row?;
+        photos.insert(person, photo_from_row(photo)?);
+    }
+    Ok(photos)
+}
+
+fn photo_from_row(
+    (media_id, sha256, crop): (i64, Vec<u8>, Option<String>),
+) -> AppResult<ProfilePhoto> {
+    Ok(ProfilePhoto {
+        media_id,
+        key: file_key(&sha256),
+        crop: match crop {
+            Some(text) => Crop::parse(&text)?,
+            None => Crop::FULL,
+        },
+    })
 }
 
 /// The links of a media item: (link id, record), in the order they were added.

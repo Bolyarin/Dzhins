@@ -12,6 +12,7 @@
     "descendants": "Потомци",
     "hourglass": "Пясъчен часовник",
     "fan": "Ветрило",
+    "whole": "Цялото дърво",
     "people": "Хора",
     "places": "Места",
     "sources": "Източници",
@@ -598,7 +599,9 @@
     "zoomIn": "Увеличи",
     "zoomOut": "Намали",
     "fit": "Побери в екрана",
-    "more": "Има още поколения"
+    "more": "Има още поколения",
+    "wholeCount_one": "{{shown, number}} от {{count, number}} човек в дървото",
+    "wholeCount_other": "{{shown, number}} от {{count, number}} души в дървото"
   },
   "backups": {
     "title": "Резервни копия на „{{name}}“",

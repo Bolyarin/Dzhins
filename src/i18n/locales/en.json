@@ -12,6 +12,7 @@
     "descendants": "Descendants",
     "hourglass": "Hourglass",
     "fan": "Fan chart",
+    "whole": "Whole tree",
     "people": "People",
     "places": "Places",
     "sources": "Sources",
@@ -598,7 +599,9 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fit": "Fit to screen",
-    "more": "More generations"
+    "more": "More generations",
+    "wholeCount_one": "{{shown, number}} of {{count, number}} person in the tree",
+    "wholeCount_other": "{{shown, number}} of {{count, number}} people in the tree"
   },
   "backups": {
     "title": "Backups of “{{name}}”",
