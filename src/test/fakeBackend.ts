@@ -40,6 +40,7 @@ import {
 import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
 import type { Association, AssociationData, Label, LabelData } from "../api/relations";
 import type { Issue, IssueEvent, IssueKind } from "../api/checks";
+import type { DuplicateKind, PersonMerge, PlaceMerge, SourceMerge } from "../api/duplicates";
 import type {
   CitationData,
   CitationUse,
@@ -196,6 +197,7 @@ interface FakeState {
   associations: Map<number, StoredAssociation>;
   labels: Map<number, StoredLabel>;
   dismissedIssues: Set<string>;
+  notDuplicates: Set<string>;
 }
 
 type StoredAssociation = AssociationData & { id: number };
@@ -285,6 +287,11 @@ export class FakeBackend {
   /** What `check_tree` finds (see `addIssue`), and the keys marked "not an error". */
   issues: Issue[] = [];
   dismissedIssues = new Set<string>();
+  /** What `duplicates` offers (see `addDuplicates`), and the pairs marked "not duplicates". */
+  duplicatePairs: { kind: DuplicateKind; first: number; second: number }[] = [];
+  notDuplicates = new Set<string>();
+  /** Every merge asked for, with the choices. */
+  merges: { kind: DuplicateKind; keep: number; other: number; choice: unknown }[] = [];
   /** The person the family view starts from. */
   mainPerson: number | null = null;
   /** The note for the whole tree (HTML). */
@@ -1062,6 +1069,7 @@ export class FakeBackend {
       associations: this.associations,
       labels: this.labels,
       dismissedIssues: this.dismissedIssues,
+      notDuplicates: this.notDuplicates,
     });
   }
 
@@ -1157,6 +1165,7 @@ export class FakeBackend {
           this.associations = state.associations;
           this.labels = state.labels;
           this.dismissedIssues = state.dismissedIssues;
+          this.notDuplicates = state.notDuplicates;
           to.push(change);
         }
         return this.historyState();
@@ -1708,6 +1717,125 @@ export class FakeBackend {
     return key;
   }
 
+  /** Pairs that `duplicates` offers while both records exist. */
+  addDuplicates(kind: DuplicateKind, ...pairs: [number, number][]): void {
+    for (const [a, b] of pairs) {
+      this.duplicatePairs.push({ kind, first: Math.min(a, b), second: Math.max(a, b) });
+    }
+  }
+
+  private recordExists(kind: DuplicateKind, id: number): boolean {
+    const records = { person: this.people, place: this.places, source: this.sources }[kind];
+    return records.has(id);
+  }
+
+  private recordTitle(kind: DuplicateKind, id: number): string {
+    switch (kind) {
+      case "person":
+        return shortName(this.getPerson(id).name);
+      case "place":
+        return this.places.get(id)?.name ?? "";
+      case "source":
+        return this.sources.get(id)?.title ?? "";
+    }
+  }
+
+  private handleDuplicates(cmd: string, args: Record<string, unknown>): unknown {
+    const kind = args.kind as DuplicateKind;
+    const keep = args.keep as number;
+    const other = args.other as number;
+    const pick = <T>(side: "keep" | "other", a: T, b: T) => (side === "keep" ? a : b);
+    const note = (side: "keep" | "other" | "both", a: string, b: string) =>
+      side === "both" ? [a, b].filter(Boolean).join("\n") : pick(side, a, b);
+    switch (cmd) {
+      case "duplicates":
+        return this.duplicatePairs
+          .filter(
+            (pair) =>
+              pair.kind === kind &&
+              this.recordExists(kind, pair.first) &&
+              this.recordExists(kind, pair.second) &&
+              !this.notDuplicates.has(`${kind}:${pair.first}:${pair.second}`),
+          )
+          .map(({ first, second }) => ({ first, second }));
+      case "mark_not_duplicates": {
+        const first = Math.min(args.first as number, args.second as number);
+        const second = Math.max(args.first as number, args.second as number);
+        return this.edit("notDuplicates", this.recordTitle(kind, first), () => {
+          this.notDuplicates.add(`${kind}:${first}:${second}`);
+        });
+      }
+      case "merge_people": {
+        const choice = args.choice as PersonMerge;
+        const [a, b] = [this.getPerson(keep), this.getPerson(other)];
+        this.merges.push({ kind: "person", keep, other, choice });
+        const name = pick(choice.name, a.name, b.name);
+        return this.edit("mergePeople", shortName(name), () => {
+          const kept = this.getPerson(keep);
+          const dropped = pick(choice.name, b.name, a.name);
+          kept.name = structuredClone(name);
+          kept.otherNames.push({
+            id: this.nextId++,
+            kind: "alias",
+            name: structuredClone(dropped),
+            date: null,
+            citations: [],
+          });
+          kept.sex = pick(choice.sex, a.sex, b.sex);
+          kept.living = pick(choice.living, a.living, b.living);
+          kept.note = note(choice.note, a.note, b.note);
+          kept.events.push(...structuredClone(b.events));
+          kept.labels = [...new Set([...a.labels, ...b.labels])].sort((x, y) => x - y);
+          for (const family of this.families.values()) {
+            if (family.partner1 === other) family.partner1 = keep;
+            if (family.partner2 === other) family.partner2 = keep;
+            for (const child of family.children)
+              if (child.personId === other) child.personId = keep;
+          }
+          if (this.mainPerson === other) this.mainPerson = keep;
+          this.people.delete(other);
+        });
+      }
+      case "merge_places": {
+        const choice = args.choice as PlaceMerge;
+        const [a, b] = [this.places.get(keep), this.places.get(other)];
+        if (!a || !b) throw { code: "recordNotFound", message: "place" };
+        this.merges.push({ kind: "place", keep, other, choice });
+        const name = pick(choice.name, a.name, b.name);
+        return this.edit("mergePlaces", name, () => {
+          this.places.set(keep, {
+            ...a,
+            name,
+            kind: pick(choice.kind, a.kind, b.kind),
+            parentId: pick(choice.parent, a.parentId, b.parentId),
+            note: note(choice.note, a.note, b.note),
+          });
+          this.places.delete(other);
+        });
+      }
+      case "merge_sources": {
+        const choice = args.choice as SourceMerge;
+        const [a, b] = [this.sources.get(keep), this.sources.get(other)];
+        if (!a || !b) throw { code: "recordNotFound", message: "source" };
+        this.merges.push({ kind: "source", keep, other, choice });
+        const title = pick(choice.title, a.title, b.title);
+        return this.edit("mergeSources", title, () => {
+          this.sources.set(keep, {
+            ...a,
+            title,
+            author: pick(choice.author, a.author, b.author),
+            publication: pick(choice.publication, a.publication, b.publication),
+            repositoryId: pick(choice.repository, a.repositoryId, b.repositoryId),
+            note: note(choice.note, a.note, b.note),
+          });
+          this.sources.delete(other);
+        });
+      }
+      default:
+        throw new Error(`FakeBackend: unexpected command ${cmd}`);
+    }
+  }
+
   /** Puts labels into the open tree (without undo history). Returns their ids. */
   addLabels(...labels: LabelData[]): number[] {
     return labels.map((label) => {
@@ -1847,7 +1975,7 @@ export class FakeBackend {
         });
       }
       default:
-        throw new Error(`FakeBackend: unexpected command ${cmd}`);
+        return this.handleDuplicates(cmd, args);
     }
   }
 

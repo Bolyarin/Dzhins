@@ -28,6 +28,9 @@ pub const FOLDER_SUFFIX: &str = " - резервни копия";
 /// Added to the file name of a copy made before an upgrade of the file format.
 pub const UPGRADE_SUFFIX: &str = " преди обновяване";
 
+/// Added to the file name of the copy made before the first merge of a session.
+pub const MERGE_SUFFIX: &str = " преди сливане";
+
 const TIME_FORMAT: &str = "%Y-%m-%d %H-%M-%S";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +148,8 @@ pub struct BackupInfo {
     pub size: u64,
     /// Made before an upgrade of the file format (kept until deleted by hand).
     pub before_upgrade: bool,
+    /// Made before merging duplicates (kept until deleted by hand).
+    pub before_merge: bool,
     /// In the second folder, not next to the tree.
     pub in_second_folder: bool,
 }
@@ -283,9 +288,28 @@ pub fn before_upgrade(
     time: DateTime<Local>,
     copy: impl FnOnce(&Path) -> AppResult<()>,
 ) -> AppResult<PathBuf> {
+    kept_copy(tree, time, UPGRADE_SUFFIX, copy)
+}
+
+/// The copy made before the first merge of duplicates in a session (spec 7.2): like
+/// the one before an upgrade.
+pub fn before_merge(
+    tree: &Path,
+    time: DateTime<Local>,
+    copy: impl FnOnce(&Path) -> AppResult<()>,
+) -> AppResult<PathBuf> {
+    kept_copy(tree, time, MERGE_SUFFIX, copy)
+}
+
+fn kept_copy(
+    tree: &Path,
+    time: DateTime<Local>,
+    suffix: &str,
+    copy: impl FnOnce(&Path) -> AppResult<()>,
+) -> AppResult<PathBuf> {
     let folder = BackupConfig::in_memory().folders(tree).remove(0);
     fs::create_dir_all(&folder)?;
-    let target = unique_backup_path(&folder, &tree_name(tree), time, UPGRADE_SUFFIX);
+    let target = unique_backup_path(&folder, &tree_name(tree), time, suffix);
     copy(&target)?;
     Ok(target)
 }
@@ -311,6 +335,7 @@ pub fn list(tree: &Path, config: &BackupConfig) -> AppResult<Vec<BackupInfo>> {
             backups.push(BackupInfo {
                 path: path.to_string_lossy().into_owned(),
                 before_upgrade: stem.starts_with(&name) && stem.contains(UPGRADE_SUFFIX),
+                before_merge: stem.starts_with(&name) && stem.contains(MERGE_SUFFIX),
                 modified: modified_millis(&path),
                 size: entry.metadata().map_or(0, |metadata| metadata.len()),
                 file_name,
@@ -469,6 +494,10 @@ mod tests {
             .path()
             .join("Желеви 2026-11-30 14-00-00 преди обновяване.dzhins");
         fs::write(&manual, b"x").unwrap();
+        let merge = dir
+            .path()
+            .join("Желеви 2026-11-30 14-01-00 преди сливане.dzhins");
+        fs::write(&merge, b"x").unwrap();
         let other = dir.path().join("Петрови 2026-11-30 14-00-00.dzhins");
         fs::write(&other, b"x").unwrap();
 
@@ -482,6 +511,7 @@ mod tests {
             left,
             vec![
                 "Желеви 2026-11-30 14-00-00 преди обновяване.dzhins",
+                "Желеви 2026-11-30 14-01-00 преди сливане.dzhins",
                 "Желеви 2026-11-30 14-05-03.dzhins",
                 "Желеви 2026-11-30 14-05-04.dzhins",
                 "Петрови 2026-11-30 14-00-00.dzhins",

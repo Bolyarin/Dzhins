@@ -19,6 +19,7 @@
     "sources": "Sources",
     "media": "Media",
     "checks": "Data checks",
+    "duplicates": "Duplicates",
     "settings": "Settings",
     "openTreeFirst": "Open a tree first",
     "treeSettings": "Tree settings"
@@ -595,6 +596,56 @@
       "ownAncestor_female": "Her parents lead back to her (a loop in the family tree)"
     }
   },
+  "duplicates": {
+    "title": "Duplicates",
+    "kinds": {
+      "person": "People",
+      "place": "Places",
+      "source": "Sources"
+    },
+    "count_one": "{{count, number}} pair",
+    "count_other": "{{count, number}} pairs",
+    "none": "No likely duplicates.",
+    "pair": "Pair: {{first}} and {{second}}",
+    "merge": "Merge…",
+    "notDuplicates": "Not duplicates",
+    "more": "Show more ({{count, number}} left)",
+    "mergeTitle": "Merge",
+    "field": "Field",
+    "first": "First",
+    "second": "Second",
+    "both": "Both",
+    "empty": "—",
+    "noChoice": "The two records differ in nothing to choose.",
+    "together": {
+      "person": "Other names, events, families, sources, media, other relations and labels are put together. The name that does not stay becomes another name (alias).",
+      "place": "Events, media, smaller places and other names are put together. The name that does not stay becomes another name of the place.",
+      "source": "Citations and media are put together."
+    },
+    "backup": "Before the first merge of a session a backup “… before merging” is made.",
+    "mergeButton": "Merge",
+    "cancel": "Cancel",
+    "merged": "The records are merged.",
+    "photo": "Photo",
+    "noPhoto": "no photo",
+    "parentNone": "no larger place",
+    "fields": {
+      "name": "Name",
+      "sex": "Sex",
+      "living": "Living/deceased",
+      "photo": "Profile photo",
+      "note": "Note",
+      "birth": "Birth",
+      "death": "Death",
+      "kind": "Type",
+      "parent": "Larger place",
+      "coordinates": "Coordinates",
+      "title": "Title",
+      "author": "Author",
+      "publication": "Publication",
+      "repository": "Repository"
+    }
+  },
   "search": {
     "placeholder": "Search for a person by name…",
     "nothingFound": "Nobody matches.",
@@ -781,6 +832,7 @@
     "title": "Backups of “{{name}}”",
     "none": "No backups yet. A copy is made when the tree is closed after changes.",
     "beforeUpgrade": "before upgrade",
+    "beforeMerge": "before merging",
     "secondFolder": "second folder",
     "restore": "Restore",
     "restoreTitle": "Restore from a backup",
@@ -895,7 +947,11 @@
       "deleteLabel": "deleting label {{subject}}",
       "editLabels": "labels of {{subject}}",
       "dismissIssue": "“not an error” for {{subject}}",
-      "restoreIssue": "restoring a finding for {{subject}}"
+      "restoreIssue": "restoring a finding for {{subject}}",
+      "mergePeople": "merging {{subject}}",
+      "mergePlaces": "merging place {{subject}}",
+      "mergeSources": "merging source {{subject}}",
+      "notDuplicates": "“not duplicates” for {{subject}}"
     }
   },
   "errors": {

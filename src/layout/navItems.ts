@@ -3,6 +3,7 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconBook,
+  IconCopy,
   IconListCheck,
   IconChartArcs,
   IconHourglassHigh,
@@ -28,6 +29,7 @@ export type TreeNavKey =
   | "sources"
   | "media"
   | "checks"
+  | "duplicates"
   | "treeSettings";
 
 export interface TreeNavItem {
@@ -54,6 +56,7 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "sources", path: "/sources", icon: IconBook, step: "1.5" },
   { key: "media", path: "/media", icon: IconPhoto, step: "1.6" },
   { key: "checks", path: "/checks", icon: IconListCheck, step: "2.6", tool: true },
+  { key: "duplicates", path: "/duplicates", icon: IconCopy, step: "2.7", tool: true },
   { key: "treeSettings", path: "/tree-settings", icon: IconAdjustments, step: "1.12" },
 ];
 

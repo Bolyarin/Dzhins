@@ -40,6 +40,8 @@ export interface BackupInfo {
   size: number;
   /** Made before an upgrade of the file format. */
   beforeUpgrade: boolean;
+  /** Made before the first merge of duplicates in a session (spec 7.2). */
+  beforeMerge: boolean;
   inSecondFolder: boolean;
 }
 

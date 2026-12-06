@@ -14,6 +14,7 @@ function backup(fileName: string, modified: number, extra: Partial<BackupInfo> =
     modified,
     size: 2_500_000,
     beforeUpgrade: false,
+    beforeMerge: false,
     inSecondFolder: false,
     ...extra,
   };

@@ -79,6 +79,12 @@ pub enum Action {
     /// subject is the person's name.
     DismissIssue,
     RestoreIssue,
+    /// Duplicates (spec 7.2); the subject is the name or title of what stays.
+    MergePeople,
+    MergePlaces,
+    MergeSources,
+    /// A pair marked "not duplicates"; the subject is the first one's name or title.
+    NotDuplicates,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

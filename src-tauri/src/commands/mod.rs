@@ -4,6 +4,7 @@
 //! instead of blocking the window.
 
 pub mod checks;
+pub mod duplicates;
 pub mod families;
 pub mod gedcom;
 pub mod media;

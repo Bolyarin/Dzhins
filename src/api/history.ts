@@ -39,6 +39,10 @@ export type HistoryAction =
   | "editLabels"
   | "dismissIssue"
   | "restoreIssue"
+  | "mergePeople"
+  | "mergePlaces"
+  | "mergeSources"
+  | "notDuplicates"
   | "addSamplePeople";
 
 export interface ChangeLabel {
