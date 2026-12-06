@@ -5,11 +5,12 @@ use super::write::{self, Version, WriteOptions};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::tree::TreeFile;
 use crate::tree::exchange::{TreeData, XCitation, XPerson, deceased_cutoff};
+use crate::tree::families::ChildRelation;
 use crate::tree::media::{mime_for_extension, safe_file_name};
 use crate::tree::people::NameFields;
 use chrono::{Datelike, Timelike};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -60,6 +61,30 @@ fn yes() -> bool {
     true
 }
 
+/// Which people around the chosen one are exported (spec 8.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BranchKind {
+    Ancestors,
+    Descendants,
+    Both,
+}
+
+/// Only a branch of the tree (spec 8.2).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Branch {
+    /// The person (database id) the branch grows from.
+    pub person: i64,
+    pub kind: BranchKind,
+    /// How many generations up or down; none for all of them.
+    #[serde(default)]
+    pub generations: Option<u32>,
+    /// With the partners of everyone in the branch.
+    #[serde(default = "yes")]
+    pub partners: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportOptions {
@@ -75,6 +100,9 @@ pub struct ExportOptions {
     /// "bg" or "en": the language of the labels in the file.
     #[serde(default)]
     pub language: String,
+    /// Only a branch; the whole tree without one.
+    #[serde(default)]
+    pub branch: Option<Branch>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -95,6 +123,11 @@ pub struct ExportReport {
 /// is complete.
 pub fn export(tree: &TreeFile, target: &Path, options: &ExportOptions) -> AppResult<ExportReport> {
     let mut data = tree.read_data()?;
+    if let Some(branch) = &options.branch {
+        let root = tree.person_index(branch.person)?;
+        let keep = branch_people(&data, root, branch);
+        keep_people(&mut data, &keep);
+    }
     let bulgarian = options.language != "en";
     let living_limited = limit(&mut data, options, deceased_cutoff(), bulgarian);
     let names = file_names(&data);
@@ -265,6 +298,164 @@ fn percent_encode(path: &str) -> String {
 
 // ---------------------------------------------------------------------------------
 // What the options leave out
+
+/// Who is in the branch: the person, their ancestors or descendants (born or adopted,
+/// as in the relationship calculator) up to the generations asked for, and partners.
+fn branch_people(data: &TreeData, root: usize, branch: &Branch) -> Vec<bool> {
+    let count = data.people.len();
+    let mut parents = vec![Vec::new(); count];
+    let mut children = vec![Vec::new(); count];
+    for family in &data.families {
+        for child in &family.children {
+            for (relation, partner) in [
+                (child.relation1, family.partner1),
+                (child.relation2, family.partner2),
+            ] {
+                let counts = !matches!(relation, ChildRelation::Step | ChildRelation::Foster);
+                if let Some(parent) = partner.filter(|&parent| counts && parent < count)
+                    && child.person < count
+                {
+                    parents[child.person].push(parent);
+                    children[parent].push(child.person);
+                }
+            }
+        }
+    }
+    let mut keep = vec![false; count];
+    if root >= count {
+        return keep;
+    }
+    keep[root] = true;
+    let limit = branch
+        .generations
+        .map_or(usize::MAX, |generations| generations as usize);
+    let mut walk = |links: &[Vec<usize>]| {
+        let mut seen = vec![false; count];
+        seen[root] = true;
+        let mut queue = VecDeque::from([(root, 0)]);
+        while let Some((person, depth)) = queue.pop_front() {
+            if depth >= limit {
+                continue;
+            }
+            for &next in &links[person] {
+                if !seen[next] {
+                    seen[next] = true;
+                    keep[next] = true;
+                    queue.push_back((next, depth + 1));
+                }
+            }
+        }
+    };
+    if branch.kind != BranchKind::Descendants {
+        walk(&parents);
+    }
+    if branch.kind != BranchKind::Ancestors {
+        walk(&children);
+    }
+    if branch.partners {
+        let core = keep.clone();
+        for family in &data.families {
+            if let (Some(a), Some(b)) = (family.partner1, family.partner2)
+                && a < count
+                && b < count
+            {
+                keep[a] |= core[b];
+                keep[b] |= core[a];
+            }
+        }
+    }
+    keep
+}
+
+/// Keeps the people marked in `keep`, the couples with two of them still in, and the
+/// sources, repositories and media that what is left uses.
+fn keep_people(data: &mut TreeData, keep: &[bool]) {
+    let new_index = renumber(keep);
+    let moved = |index: usize| new_index.get(index).copied().flatten();
+    let mut index = 0;
+    data.people.retain(|_| {
+        index += 1;
+        keep.get(index - 1).copied().unwrap_or(false)
+    });
+    for person in &mut data.people {
+        person.associations.retain_mut(|association| {
+            moved(association.associate)
+                .map(|new| association.associate = new)
+                .is_some()
+        });
+    }
+    data.families.retain_mut(|family| {
+        family.partner1 = family.partner1.and_then(moved);
+        family.partner2 = family.partner2.and_then(moved);
+        family
+            .children
+            .retain_mut(|child| moved(child.person).map(|new| child.person = new).is_some());
+        let partners =
+            usize::from(family.partner1.is_some()) + usize::from(family.partner2.is_some());
+        partners + family.children.len() >= 2
+    });
+
+    let mut used = vec![false; data.sources.len()];
+    each_citations(data, |citations| {
+        for citation in citations.iter() {
+            if let Some(slot) = used.get_mut(citation.source) {
+                *slot = true;
+            }
+        }
+    });
+    let new_source = renumber(&used);
+    each_citations(data, |citations| {
+        for citation in citations.iter_mut() {
+            citation.source = new_source
+                .get(citation.source)
+                .copied()
+                .flatten()
+                .unwrap_or_default();
+        }
+    });
+    let mut index = 0;
+    data.sources.retain(|_| {
+        index += 1;
+        used[index - 1]
+    });
+
+    let mut used = vec![false; data.repositories.len()];
+    for source in &data.sources {
+        if let Some(slot) = source.repository.and_then(|index| used.get_mut(index)) {
+            *slot = true;
+        }
+    }
+    let new_repository = renumber(&used);
+    for source in &mut data.sources {
+        source.repository = source
+            .repository
+            .and_then(|index| new_repository.get(index).copied().flatten());
+    }
+    let mut index = 0;
+    data.repositories.retain(|_| {
+        index += 1;
+        used[index - 1]
+    });
+
+    let used = used_media(data);
+    let keep_media: Vec<bool> = (0..data.media.len())
+        .map(|index| used.contains(&index))
+        .collect();
+    retain_media(data, &keep_media);
+}
+
+/// The new index of each kept item.
+fn renumber(keep: &[bool]) -> Vec<Option<usize>> {
+    let mut next = 0;
+    keep.iter()
+        .map(|&kept| {
+            kept.then(|| {
+                next += 1;
+                next - 1
+            })
+        })
+        .collect()
+}
 
 /// Applies the options to the data. Returns how many living people were limited.
 fn limit(data: &mut TreeData, options: &ExportOptions, cutoff: i64, bulgarian: bool) -> usize {
@@ -851,6 +1042,7 @@ mod tests {
             sources: true,
             media: true,
             language: "bg".into(),
+            branch: None,
         }
     }
 
@@ -1069,6 +1261,124 @@ mod tests {
         tree.close().unwrap();
     }
 
+    fn branch(person: usize, kind: BranchKind, generations: Option<u32>, partners: bool) -> Branch {
+        Branch {
+            person: i64::try_from(person).unwrap(),
+            kind,
+            generations,
+            partners,
+        }
+    }
+
+    fn given(data: &TreeData) -> Vec<&str> {
+        data.people.iter().map(|p| p.name.given.as_str()).collect()
+    }
+
+    /// Every source, repository and media item left is used by something left.
+    fn all_used(data: &mut TreeData) {
+        let mut sources = HashSet::new();
+        each_citations(data, |citations| {
+            sources.extend(citations.iter().map(|citation| citation.source));
+        });
+        assert_eq!(sources.len(), data.sources.len());
+        let repositories: HashSet<usize> = data
+            .sources
+            .iter()
+            .filter_map(|source| source.repository)
+            .collect();
+        assert_eq!(repositories.len(), data.repositories.len());
+        assert_eq!(used_media(data).len(), data.media.len());
+    }
+
+    /// Branches of the sample: Иван and Мария have Георги, Елена (adopted by Иван, a
+    /// stepdaughter of Мария) and Стоян (fostered); Стоян is Никола's father, and Никола
+    /// lives with Елена.
+    fn branch_of(data: &TreeData, branch: &Branch) -> TreeData {
+        let mut kept = data.clone();
+        let keep = branch_people(data, usize::try_from(branch.person).unwrap(), branch);
+        keep_people(&mut kept, &keep);
+        all_used(&mut kept);
+        kept
+    }
+
+    #[test]
+    fn a_branch_keeps_its_people_couples_and_what_they_use() {
+        let dir = TempDir::new().unwrap();
+        let tree = sample(dir.path(), true);
+        let data = tree.read_data().unwrap();
+
+        // Иван's descendants: Георги and the adopted Елена, not the fostered Стоян; with
+        // the partners, Мария and Елена's Никола.
+        let kept = branch_of(&data, &branch(0, BranchKind::Descendants, None, true));
+        assert_eq!(given(&kept), ["Иван", "Мария", "Георги", "Елена", "Никола"]);
+        assert_eq!(kept.families.len(), 2);
+        let children: Vec<usize> = kept.families[0].children.iter().map(|c| c.person).collect();
+        assert_eq!(children, [2, 3]);
+        assert_eq!(kept.families[1].partner1, Some(4));
+        assert_eq!(kept.families[1].partner2, Some(3));
+        assert_eq!(kept.people[0].associations[0].associate, 4);
+
+        // Without the partners: Мария leaves the couple, Елена's couple is gone, and so
+        // are the other relations to Никола.
+        let kept = branch_of(&data, &branch(0, BranchKind::Descendants, None, false));
+        assert_eq!(given(&kept), ["Иван", "Георги", "Елена"]);
+        assert_eq!(kept.families.len(), 1);
+        assert_eq!(kept.families[0].partner2, None);
+        assert!(kept.people.iter().all(|p| p.associations.is_empty()));
+
+        // Никола's ancestors: his father Стоян, but not Стоян's foster parents.
+        let kept = branch_of(&data, &branch(5, BranchKind::Ancestors, None, false));
+        // Стоян has a nickname only.
+        assert_eq!(given(&kept), ["", "Никола"]);
+        assert_eq!(kept.people[0].name.nickname, "Чичо");
+        assert_eq!(kept.families.len(), 1);
+
+        // One generation both ways from Елена: Иван (Мария is a stepmother), and partners.
+        let kept = branch_of(&data, &branch(3, BranchKind::Both, Some(1), true));
+        assert_eq!(given(&kept), ["Иван", "Мария", "Елена", "Никола"]);
+        // No generations: only Никола and his partner.
+        let kept = branch_of(&data, &branch(5, BranchKind::Both, Some(0), true));
+        assert_eq!(given(&kept), ["Елена", "Никола"]);
+        tree.close().unwrap();
+    }
+
+    #[test]
+    fn a_branch_is_exported_from_the_chosen_person() {
+        let dir = TempDir::new().unwrap();
+        let tree = sample(dir.path(), true);
+        let mut ids: Vec<i64> = tree.list_people().unwrap().iter().map(|p| p.id).collect();
+        ids.sort_unstable();
+        let target = dir.path().join("клон.ged");
+        let report = export(
+            &tree,
+            &target,
+            &ExportOptions {
+                branch: Some(Branch {
+                    person: ids[5],
+                    kind: BranchKind::Ancestors,
+                    generations: None,
+                    partners: false,
+                }),
+                ..options(ExportFormat::Gedcom551)
+            },
+        )
+        .unwrap();
+        assert_eq!((report.people, report.families), (2, 1));
+        let text = fs::read_to_string(&target).unwrap();
+        assert!(text.contains("/Колев/") && text.contains("NICK Чичо"));
+        assert!(!text.contains("Георги"));
+
+        let missing = ExportOptions {
+            branch: Some(branch(999, BranchKind::Both, None, true)),
+            ..options(ExportFormat::Gedcom551)
+        };
+        assert_eq!(
+            export(&tree, &target, &missing).unwrap_err().code,
+            ErrorCode::RecordNotFound
+        );
+        tree.close().unwrap();
+    }
+
     #[test]
     fn options_from_json() {
         let options: ExportOptions =
@@ -1076,6 +1386,20 @@ mod tests {
         assert_eq!(options.format, ExportFormat::Gedcom551Zip);
         assert_eq!(options.living, LivingPeople::NamesOnly);
         assert!(options.notes && options.sources && options.media);
+        assert_eq!(options.branch, None);
+        let options: ExportOptions = serde_json::from_str(
+            r#"{"format":"gedcom7","branch":{"person":5,"kind":"descendants","generations":3}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            options.branch,
+            Some(Branch {
+                person: 5,
+                kind: BranchKind::Descendants,
+                generations: Some(3),
+                partners: true,
+            })
+        );
         let _ = LivingStatus::Auto;
     }
 }

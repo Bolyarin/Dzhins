@@ -155,6 +155,25 @@
     "notes": "Notes",
     "sourcesOption": "Sources and citations",
     "mediaOption": "Media",
+    "branch": {
+      "only": "Only a branch",
+      "person": "From person",
+      "kind": "Which people",
+      "kinds": {
+        "ancestors": "Ancestors",
+        "descendants": "Descendants",
+        "both": "Ancestors and descendants"
+      },
+      "generations": "Generations",
+      "allGenerations": "all",
+      "partners": "With spouses and partners",
+      "noPerson": "Choose a person for the branch.",
+      "file": {
+        "ancestors": "ancestors of {{name}}",
+        "descendants": "descendants of {{name}}",
+        "both": "ancestors and descendants of {{name}}"
+      }
+    },
     "losses": "GEDCOM has no place records, so the place types “country” and “other”, old names, notes and photos of places are not exported. Notes are exported as plain text.",
     "submit": "Export…",
     "cancel": "Cancel",

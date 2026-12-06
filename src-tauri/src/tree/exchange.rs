@@ -275,6 +275,19 @@ impl TreeFile {
     pub fn read_data(&self) -> AppResult<TreeData> {
         Reader::new(&self.conn)?.read()
     }
+
+    /// Where a person is in [`TreeData::people`]: people are read by id.
+    pub fn person_index(&self, id: i64) -> AppResult<usize> {
+        if !super::people::person_exists(&self.conn, id)? {
+            return Err(super::people::person_missing(id));
+        }
+        let before: i64 =
+            self.conn
+                .query_row("SELECT count(*) FROM person WHERE id < ?1", [id], |row| {
+                    row.get(0)
+                })?;
+        Ok(usize::try_from(before).unwrap_or_default())
+    }
 }
 
 /// Indices of the records in [`TreeData`] by database id.

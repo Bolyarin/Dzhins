@@ -557,6 +557,7 @@ mod tests {
                         sources: true,
                         media: true,
                         language: "en".into(),
+                        branch: None,
                     },
                 )
                 .unwrap();

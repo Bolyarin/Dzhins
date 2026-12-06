@@ -4,6 +4,7 @@ import {
   Checkbox,
   Group,
   Modal,
+  NumberInput,
   Radio,
   SegmentedControl,
   SimpleGrid,
@@ -11,20 +12,25 @@ import {
   Text,
 } from "@mantine/core";
 import { IconAlertCircle, IconCircleCheck } from "@tabler/icons-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { pickSaveFile } from "../../api/dialogs";
 import { errorMessage } from "../../api/errors";
 import {
+  BRANCH_KINDS,
   EXPORT_EXTENSIONS,
   EXPORT_FORMATS,
   LIVING_EXPORTS,
   gedcomApi,
+  type BranchKind,
   type ExportFormat,
   type ExportReport,
   type LivingExport,
 } from "../../api/gedcom";
+import { peopleApi } from "../../api/people";
 import { treesApi, type OpenTree } from "../../api/trees";
+import { PersonPicker } from "../people/PersonPicker";
+import { usePeopleIndex } from "../people/usePeopleIndex";
 
 interface ExportDialogProps {
   tree: OpenTree;
@@ -53,6 +59,11 @@ function joinPath(folder: string, file: string): string {
   return folder.endsWith(separator) ? `${folder}${file}` : `${folder}${separator}${file}`;
 }
 
+/** Leaves out what a file name cannot have. */
+function fileNamePart(text: string): string {
+  return text.replace(/[\\/:*?"<>|]/g, "").trim();
+}
+
 /** The GEDCOM export of the open tree (spec 8.2.1). */
 export function ExportDialog({ tree, onClose }: ExportDialogProps) {
   const { t, i18n } = useTranslation();
@@ -61,15 +72,49 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
   const [notes, setNotes] = useState(true);
   const [sources, setSources] = useState(true);
   const [media, setMedia] = useState(true);
+  const [branchOn, setBranchOn] = useState(false);
+  // Undefined until the main person is known; null when none is chosen.
+  const [branchPerson, setBranchPerson] = useState<number | null | undefined>(undefined);
+  const [branchKind, setBranchKind] = useState<BranchKind>("descendants");
+  const [generations, setGenerations] = useState<number | null>(null);
+  const [partners, setPartners] = useState(true);
+  const people = usePeopleIndex(branchOn);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ path: string; report: ExportReport } | null>(null);
 
+  // The branch starts from the main person.
+  useEffect(() => {
+    if (!branchOn || branchPerson !== undefined) return;
+    let cancelled = false;
+    peopleApi
+      .mainPerson()
+      .then((id) => {
+        if (!cancelled) setBranchPerson((current) => (current === undefined ? id : current));
+      })
+      .catch(() => {
+        if (!cancelled) setBranchPerson((current) => (current === undefined ? null : current));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchOn, branchPerson]);
+
+  const chosen = branchPerson ?? null;
   const exportTree = async () => {
     setError(null);
+    if (branchOn && chosen === null) {
+      setError(t("export.branch.noPerson"));
+      return;
+    }
     const extension = EXPORT_EXTENSIONS[format];
+    const personName = chosen === null ? "" : (people?.byId.get(chosen)?.name ?? "");
+    const fileName =
+      branchOn && personName
+        ? `${tree.name} - ${fileNamePart(t(`export.branch.file.${branchKind}`, { name: personName }))}`
+        : tree.name;
     const path = await pickSaveFile(
-      joinPath(tree.folder, `${tree.name}.${extension}`),
+      joinPath(tree.folder, `${fileName}.${extension}`),
       t(`export.formats.${format}.label`),
       extension,
     );
@@ -83,6 +128,10 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
         sources,
         media,
         language: i18n.language.startsWith("en") ? "en" : "bg",
+        branch:
+          branchOn && chosen !== null
+            ? { person: chosen, kind: branchKind, generations, partners }
+            : null,
       });
       setDone({ path, report });
     } catch (failure) {
@@ -208,6 +257,57 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
                 disabled={busy}
               />
             </Group>
+          </Stack>
+          <Stack gap="xs">
+            <Checkbox
+              label={t("export.branch.only")}
+              checked={branchOn}
+              onChange={(event) => setBranchOn(event.currentTarget.checked)}
+              disabled={busy}
+            />
+            {branchOn && (
+              <Stack gap="xs" pl="lg" role="group" aria-label={t("export.branch.only")}>
+                {people && (
+                  <PersonPicker
+                    label={t("export.branch.person")}
+                    value={chosen}
+                    onChange={setBranchPerson}
+                    people={people}
+                  />
+                )}
+                <SegmentedControl
+                  aria-label={t("export.branch.kind")}
+                  value={branchKind}
+                  onChange={(value) => setBranchKind(value as BranchKind)}
+                  data={BRANCH_KINDS.map((value) => ({
+                    value,
+                    label: t(`export.branch.kinds.${value}`),
+                  }))}
+                  disabled={busy}
+                />
+                <Group align="flex-end">
+                  <NumberInput
+                    label={t("export.branch.generations")}
+                    placeholder={t("export.branch.allGenerations")}
+                    value={generations ?? ""}
+                    onChange={(value) => setGenerations(typeof value === "number" ? value : null)}
+                    min={1}
+                    max={99}
+                    allowDecimal={false}
+                    allowNegative={false}
+                    w={160}
+                    disabled={busy}
+                  />
+                  <Checkbox
+                    label={t("export.branch.partners")}
+                    checked={partners}
+                    onChange={(event) => setPartners(event.currentTarget.checked)}
+                    disabled={busy}
+                    mb={8}
+                  />
+                </Group>
+              </Stack>
+            )}
           </Stack>
           <Text size="sm" c="dimmed">
             {t("export.losses")}
