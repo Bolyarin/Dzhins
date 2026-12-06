@@ -37,6 +37,9 @@ describe("backups on the start screen", () => {
       backup("Желеви 2026-11-29 09-00-00 преди обновяване.dzhins", Date.UTC(2026, 10, 29, 7, 0), {
         beforeUpgrade: true,
       }),
+      backup("Желеви 2026-11-28 10-00-00 преди сливане.dzhins", Date.UTC(2026, 10, 28, 8, 0), {
+        beforeMerge: true,
+      }),
     ]);
     renderApp("/");
 
@@ -46,9 +49,10 @@ describe("backups on the start screen", () => {
       await screen.findByRole("dialog", { name: "Резервни копия на „Желеви“" }),
     );
     const items = await dialog.findAllByRole("listitem");
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
     expect(within(items[0] as HTMLElement).getByText(/2,4 МБ/)).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByText("преди обновяване")).toBeInTheDocument();
+    expect(within(items[2] as HTMLElement).getByText("преди сливане")).toBeInTheDocument();
 
     await user.click(within(items[0] as HTMLElement).getByRole("button", { name: "Възстанови" }));
     const restore = within(
