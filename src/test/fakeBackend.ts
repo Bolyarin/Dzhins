@@ -53,6 +53,7 @@ import type {
 import type { BackupInfo, BackupSettings, OpenTree, TreeListItem } from "../api/trees";
 import type { CalendarEntry, CalendarKind } from "../api/calendar";
 import type { Statistics } from "../api/statistics";
+import type { Task, TaskData } from "../api/tasks";
 import type {
   AncestorEntry,
   DescendantReport,
@@ -207,6 +208,7 @@ interface FakeState {
   repositories: Map<number, StoredRepository>;
   associations: Map<number, StoredAssociation>;
   labels: Map<number, StoredLabel>;
+  tasks: Map<number, Task>;
   dismissedIssues: Set<string>;
   notDuplicates: Set<string>;
 }
@@ -295,6 +297,8 @@ export class FakeBackend {
   /** Other relations (spec 5.7) and labels (spec 5.12), by id. */
   associations = new Map<number, StoredAssociation>();
   labels = new Map<number, StoredLabel>();
+  /** Research tasks (spec 7.6), by id. */
+  tasks = new Map<number, Task>();
   /** What `check_tree` finds (see `addIssue`), and the keys marked "not an error". */
   issues: Issue[] = [];
   dismissedIssues = new Set<string>();
@@ -1284,6 +1288,7 @@ export class FakeBackend {
       repositories: this.repositories,
       associations: this.associations,
       labels: this.labels,
+      tasks: this.tasks,
       dismissedIssues: this.dismissedIssues,
       notDuplicates: this.notDuplicates,
     });
@@ -1334,6 +1339,9 @@ export class FakeBackend {
               this.associations.delete(key);
             }
           }
+          for (const task of this.tasks.values()) {
+            task.people = task.people.filter((person) => person !== id);
+          }
           this.people.delete(id);
         });
       }
@@ -1380,6 +1388,7 @@ export class FakeBackend {
           this.repositories = state.repositories;
           this.associations = state.associations;
           this.labels = state.labels;
+          this.tasks = state.tasks;
           this.dismissedIssues = state.dismissedIssues;
           this.notDuplicates = state.notDuplicates;
           to.push(change);
@@ -1507,7 +1516,12 @@ export class FakeBackend {
         const source = this.sources.get(id);
         if (!source) throw { code: "recordNotFound", message: `source ${id}` };
         if (this.citationsOf(id).length > 0) throw { code: "recordInUse", message: "cited" };
-        return this.edit("deleteSource", source.title, () => this.sources.delete(id));
+        return this.edit("deleteSource", source.title, () => {
+          this.sources.delete(id);
+          for (const task of this.tasks.values()) {
+            task.sources = task.sources.filter((other) => other !== id);
+          }
+        });
       }
       case "list_repositories":
         return [...this.repositories.values()].map((repository): RepositorySummary => ({
@@ -2125,6 +2139,82 @@ export class FakeBackend {
     });
   }
 
+  /** Puts research tasks into the open tree (without undo history). Returns their ids. */
+  addTasks(
+    ...tasks: (Partial<TaskData> & { title: string; createdAt?: number; doneAt?: number | null })[]
+  ): number[] {
+    return tasks.map((task) => {
+      const id = this.nextId++;
+      this.tasks.set(id, {
+        description: "",
+        people: [],
+        sources: [],
+        createdAt: Date.now(),
+        doneAt: null,
+        ...structuredClone(task),
+        id,
+      });
+      return id;
+    });
+  }
+
+  private checkTask(data: TaskData): TaskData {
+    const title = data.title.trim();
+    if (!title) throw { code: "invalidInput", message: "the task has no title" };
+    for (const person of data.people) this.getPerson(person);
+    for (const source of data.sources) {
+      if (!this.sources.has(source)) throw { code: "recordNotFound", message: `source ${source}` };
+    }
+    return {
+      title,
+      description: data.description.trim(),
+      people: [...new Set(data.people)],
+      sources: [...new Set(data.sources)],
+    };
+  }
+
+  private getTask(id: number): Task {
+    const task = this.tasks.get(id);
+    if (!task) throw { code: "recordNotFound", message: `task ${id} does not exist` };
+    return task;
+  }
+
+  private handleTasks(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "list_tasks":
+        return [...this.tasks.values()].sort((a, b) => a.id - b.id).map((t) => structuredClone(t));
+      case "create_task": {
+        const data = this.checkTask(args.task as TaskData);
+        let newId = 0;
+        const history = this.edit("addTask", data.title, () => {
+          newId = this.nextId++;
+          this.tasks.set(newId, { ...data, id: newId, createdAt: Date.now(), doneAt: null });
+        });
+        return { value: newId, history };
+      }
+      case "update_task": {
+        const old = this.getTask(id);
+        const data = this.checkTask(args.task as TaskData);
+        return this.edit("editTask", data.title, () => this.tasks.set(id, { ...old, ...data }));
+      }
+      case "set_task_done": {
+        const old = this.getTask(id);
+        const done = args.done as boolean;
+        if ((old.doneAt !== null) === done) return this.historyState();
+        return this.edit(done ? "completeTask" : "reopenTask", old.title, () =>
+          this.tasks.set(id, { ...old, doneAt: done ? Date.now() : null }),
+        );
+      }
+      case "delete_task": {
+        const old = this.getTask(id);
+        return this.edit("deleteTask", old.title, () => this.tasks.delete(id));
+      }
+      default:
+        return this.handleDuplicates(cmd, args);
+    }
+  }
+
   /** Puts other relations into the open tree (without undo history). */
   addAssociations(...associations: AssociationData[]): number[] {
     return associations.map((association) => {
@@ -2255,7 +2345,7 @@ export class FakeBackend {
         });
       }
       default:
-        return this.handleDuplicates(cmd, args);
+        return this.handleTasks(cmd, args);
     }
   }
 

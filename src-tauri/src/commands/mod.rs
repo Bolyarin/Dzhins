@@ -17,6 +17,7 @@ pub mod relationship;
 pub mod reports;
 pub mod sources;
 pub mod statistics;
+pub mod tasks;
 pub mod trees;
 
 use crate::library::Library;

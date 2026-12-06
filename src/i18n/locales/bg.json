@@ -24,6 +24,7 @@
     "duplicates": "Дубликати",
     "relationship": "Родство",
     "reports": "Отчети",
+    "tasks": "Задачи",
     "settings": "Настройки",
     "openTreeFirst": "Първо отвори дърво",
     "treeSettings": "Настройки на дървото"
@@ -1052,7 +1053,12 @@
       "mergePeople": "сливане на {{subject}}",
       "mergePlaces": "сливане на място {{subject}}",
       "mergeSources": "сливане на източник {{subject}}",
-      "notDuplicates": "„не са дубликати“ за {{subject}}"
+      "notDuplicates": "„не са дубликати“ за {{subject}}",
+      "addTask": "добавяне на задача {{subject}}",
+      "editTask": "редакция на задача {{subject}}",
+      "deleteTask": "изтриване на задача {{subject}}",
+      "completeTask": "готова задача {{subject}}",
+      "reopenTask": "отваряне на задача {{subject}}"
     }
   },
   "errors": {
@@ -1324,5 +1330,59 @@
     "generation": "{{ordinal}} поколение",
     "unknownPartner": "неизвестен партньор",
     "more": "Има още потомци."
+  },
+  "tasks": {
+    "title": "Задачи",
+    "new": "Нова задача",
+    "newTitle": "Нова задача",
+    "editTitle": "Задача",
+    "status": "Кои задачи",
+    "statuses": {
+      "open": "Отворени ({{count}})",
+      "done": "Готови ({{count}})",
+      "all": "Всички ({{count}})"
+    },
+    "search": "Търсене в задачите",
+    "searchPlaceholder": "Търси в заглавието, описанието, хората и източниците",
+    "none": "Още няма задачи. Запиши тук какво остава да провериш или да потърсиш.",
+    "noneForPerson": "Няма задачи за този човек.",
+    "noneForSource": "Няма задачи за този източник.",
+    "noneOpen": "Няма отворени задачи.",
+    "noneDone": "Няма готови задачи.",
+    "noMatch": "Няма задачи, които да отговарят на търсенето.",
+    "forPerson": "Задачи за {{name}}",
+    "forSource": "Задачи за източника „{{title}}“",
+    "showAll": "Покажи всички задачи",
+    "markDone": "Готово: {{title}}",
+    "added": "добавена {{date}}",
+    "completed": "готова {{date}}",
+    "fields": {
+      "title": "Заглавие",
+      "titlePlaceholder": "Например „Да се намери актът за раждане на Иван“",
+      "description": "Описание",
+      "people": "Хора",
+      "addPerson": "Добави човек",
+      "sources": "Източници",
+      "sourcesPlaceholder": "Избери източници",
+      "noSources": "Няма такъв източник"
+    },
+    "titleRequired": "Задачата трябва да има заглавие.",
+    "noPeople": "Не е свързана с хора.",
+    "removePerson": "Махни {{name}}",
+    "save": "Запази",
+    "cancel": "Отказ",
+    "delete": "Изтрий",
+    "ofSource_one": "1 задача за този източник",
+    "ofSource_other": "{{count}} задачи за този източник",
+    "ofSourceNone": "Няма задачи за този източник.",
+    "openList": "Към задачите",
+    "profile": {
+      "open": "Отворени задачи",
+      "noneOpen": "Няма отворени задачи.",
+      "done_one": "и 1 готова задача",
+      "done_other": "и {{count}} готови задачи",
+      "add": "Добави задача",
+      "all": "Всички задачи за човека"
+    }
   }
 }

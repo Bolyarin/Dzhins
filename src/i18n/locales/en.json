@@ -24,6 +24,7 @@
     "duplicates": "Duplicates",
     "relationship": "Relationship",
     "reports": "Reports",
+    "tasks": "Tasks",
     "settings": "Settings",
     "openTreeFirst": "Open a tree first",
     "treeSettings": "Tree settings"
@@ -1052,7 +1053,12 @@
       "mergePeople": "merging {{subject}}",
       "mergePlaces": "merging place {{subject}}",
       "mergeSources": "merging source {{subject}}",
-      "notDuplicates": "“not duplicates” for {{subject}}"
+      "notDuplicates": "“not duplicates” for {{subject}}",
+      "addTask": "adding task {{subject}}",
+      "editTask": "editing task {{subject}}",
+      "deleteTask": "deleting task {{subject}}",
+      "completeTask": "completing task {{subject}}",
+      "reopenTask": "reopening task {{subject}}"
     }
   },
   "errors": {
@@ -1324,5 +1330,59 @@
     "generation": "Generation {{number}}",
     "unknownPartner": "unknown partner",
     "more": "There are more descendants."
+  },
+  "tasks": {
+    "title": "Tasks",
+    "new": "New task",
+    "newTitle": "New task",
+    "editTitle": "Task",
+    "status": "Which tasks",
+    "statuses": {
+      "open": "Open ({{count}})",
+      "done": "Done ({{count}})",
+      "all": "All ({{count}})"
+    },
+    "search": "Search the tasks",
+    "searchPlaceholder": "Search titles, descriptions, people and sources",
+    "none": "No tasks yet. Write down here what is left to check or look for.",
+    "noneForPerson": "There are no tasks about this person.",
+    "noneForSource": "There are no tasks about this source.",
+    "noneOpen": "No open tasks.",
+    "noneDone": "No done tasks.",
+    "noMatch": "No tasks match the search.",
+    "forPerson": "Tasks about {{name}}",
+    "forSource": "Tasks about the source “{{title}}”",
+    "showAll": "Show all tasks",
+    "markDone": "Done: {{title}}",
+    "added": "added {{date}}",
+    "completed": "done {{date}}",
+    "fields": {
+      "title": "Title",
+      "titlePlaceholder": "E.g. “Find Ivan’s birth record”",
+      "description": "Description",
+      "people": "People",
+      "addPerson": "Add a person",
+      "sources": "Sources",
+      "sourcesPlaceholder": "Choose sources",
+      "noSources": "No such source"
+    },
+    "titleRequired": "The task needs a title.",
+    "noPeople": "Not about anyone.",
+    "removePerson": "Remove {{name}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "ofSource_one": "1 task about this source",
+    "ofSource_other": "{{count}} tasks about this source",
+    "ofSourceNone": "There are no tasks about this source.",
+    "openList": "Go to the tasks",
+    "profile": {
+      "open": "Open tasks",
+      "noneOpen": "No open tasks.",
+      "done_one": "and 1 done task",
+      "done_other": "and {{count}} done tasks",
+      "add": "Add a task",
+      "all": "All tasks about this person"
+    }
   }
 }

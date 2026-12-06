@@ -43,6 +43,11 @@ export type HistoryAction =
   | "mergePlaces"
   | "mergeSources"
   | "notDuplicates"
+  | "addTask"
+  | "editTask"
+  | "deleteTask"
+  | "completeTask"
+  | "reopenTask"
   | "addSamplePeople";
 
 export interface ChangeLabel {

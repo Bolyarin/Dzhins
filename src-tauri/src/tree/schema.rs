@@ -64,6 +64,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 12,
         sql: include_str!("migrations/0012_not_duplicates.sql"),
     },
+    Migration {
+        version: 13,
+        sql: include_str!("migrations/0013_tasks.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.

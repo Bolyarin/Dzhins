@@ -60,6 +60,7 @@ pub mod sample;
 pub mod schema;
 pub mod sources;
 pub mod statistics;
+pub mod tasks;
 pub mod timeline;
 
 use crate::error::{AppError, AppResult, ErrorCode};

@@ -7,6 +7,7 @@ import {
   IconCalendar,
   IconChartBar,
   IconCopy,
+  IconChecklist,
   IconListCheck,
   IconChartArcs,
   IconHourglassHigh,
@@ -38,6 +39,7 @@ export type TreeNavKey =
   | "duplicates"
   | "relationship"
   | "reports"
+  | "tasks"
   | "treeSettings";
 
 export interface TreeNavItem {
@@ -69,6 +71,7 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "duplicates", path: "/duplicates", icon: IconCopy, step: "2.7", tool: true },
   { key: "relationship", path: "/relationship", icon: IconAffiliate, step: "2.8", tool: true },
   { key: "reports", path: "/reports", icon: IconReport, step: "3.3", tool: true },
+  { key: "tasks", path: "/tasks", icon: IconChecklist, step: "3.5", tool: true },
   { key: "treeSettings", path: "/tree-settings", icon: IconAdjustments, step: "1.12" },
 ];
 

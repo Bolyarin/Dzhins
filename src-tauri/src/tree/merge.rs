@@ -9,6 +9,7 @@ use super::events::clear_event;
 use super::families::is_ancestor;
 use super::history::{Action, ChangeLabel, Edit};
 use super::people::{MAIN_KIND, main_name, now};
+use super::tasks::{TaskLink, move_task_links};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Params};
@@ -510,6 +511,7 @@ impl TreeFile {
 
             move_associations(edit, other, keep)?;
             move_labels(edit, other, keep)?;
+            move_task_links(edit, TaskLink::Person, other, keep)?;
             repoint(edit, "tree_setting", "main_person_id", other, keep)?;
             forget_dismissed(edit, other)?;
             forget_not_duplicates(edit, DuplicateKind::Person, other)?;
@@ -621,6 +623,7 @@ impl TreeFile {
             |edit| {
                 repoint(edit, "citation", "source_id", other, keep)?;
                 move_media_links(edit, "source_id", other, keep)?;
+                move_task_links(edit, TaskLink::Source, other, keep)?;
                 edit.update(
                     "source",
                     keep,
