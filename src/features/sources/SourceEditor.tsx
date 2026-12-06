@@ -30,6 +30,7 @@ import { useFormatDate } from "../dates/dateFormat";
 import { MediaStrip } from "../media/MediaStrip";
 import { NoteEditor } from "../notes/NoteEditor";
 import { formatName, useNameFormat } from "../people/names";
+import { useTasks } from "../tasks/useTasks";
 import { useOpenTree } from "../trees/treeContext";
 import type { SourceValue } from "./citationRows";
 import { NamedRefInput, type NamedOption } from "./NamedRefInput";
@@ -87,6 +88,9 @@ function EditorBody({
   const { changed } = useOpenTree();
   const nameFormat = useNameFormat();
   const formatDate = useFormatDate();
+  const { tasks } = useTasks();
+  const taskCount =
+    sourceId === null ? 0 : (tasks ?? []).filter((task) => task.sources.includes(sourceId)).length;
   const [form, setForm] = useState<FormState | null>(() =>
     sourceId === null
       ? {
@@ -317,6 +321,22 @@ function EditorBody({
                 })}
               </List>
             )}
+          </Stack>
+        )}
+
+        {sourceId !== null && tasks !== null && (
+          <Stack gap="xs">
+            <Title order={5}>{t("tasks.title")}</Title>
+            <Group gap="sm">
+              <Text size="sm" c={taskCount === 0 ? "dimmed" : undefined}>
+                {taskCount === 0
+                  ? t("tasks.ofSourceNone")
+                  : t("tasks.ofSource", { count: taskCount })}
+              </Text>
+              <Anchor component={Link} to={`/tasks?source=${sourceId}`} size="sm">
+                {t("tasks.openList")}
+              </Anchor>
+            </Group>
           </Stack>
         )}
 

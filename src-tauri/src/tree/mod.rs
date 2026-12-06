@@ -40,6 +40,7 @@ macro_rules! text_enum {
 }
 
 pub mod associations;
+pub mod calendar;
 pub mod charts;
 pub mod checks;
 pub mod dates;
@@ -54,9 +55,12 @@ pub mod merge;
 pub mod people;
 pub mod places;
 pub mod relationship;
+pub mod reports;
 pub mod sample;
 pub mod schema;
 pub mod sources;
+pub mod statistics;
+pub mod tasks;
 pub mod timeline;
 
 use crate::error::{AppError, AppResult, ErrorCode};

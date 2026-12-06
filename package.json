@@ -1,7 +1,7 @@
 {
   "name": "dzhins",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -35,6 +35,7 @@
     "d3-selection": "^3.0.1",
     "d3-zoom": "^3.0.1",
     "i18next": "^27.2.10",
+    "pdfmake": "^0.3.16",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-easy-crop": "^6.2.5",
@@ -51,6 +52,7 @@
     "@types/d3-selection": "^3.0.13",
     "@types/d3-zoom": "^3.0.9",
     "@types/node": "^26.6.11",
+    "@types/pdfmake": "^0.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

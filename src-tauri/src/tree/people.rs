@@ -15,6 +15,7 @@ use super::places::{place_title, place_titles};
 use super::sources::{
     CitationData, CitationOwner, cleaned_citations, cleaned_note, owner_citations, save_citations,
 };
+use super::tasks::{TaskLink, forget_in_tasks};
 use super::{TreeFile, now_millis};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
@@ -679,6 +680,7 @@ impl TreeFile {
             remove_person_from_families(edit, id)?;
             remove_associations(edit, id)?;
             remove_person_labels(edit, id)?;
+            forget_in_tasks(edit, TaskLink::Person, id)?;
             forget_dismissed(edit, id)?;
             save_events(edit, EventOwner::Person(id), &[])?;
             save_citations(edit, CitationOwner::Person(id), &[])?;

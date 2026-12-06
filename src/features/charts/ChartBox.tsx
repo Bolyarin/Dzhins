@@ -2,11 +2,11 @@ import { memo, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { PersonBrief } from "../../api/families";
 import { mediaUrls } from "../../api/media";
-import { lifespan } from "../families/relatives";
-import { formatName, type NameFormat } from "../people/names";
+import type { NameFormat } from "../people/names";
 import type { BoxSettings } from "../family/boxSettings";
+import { boxContent } from "./boxContent";
 import classes from "./Chart.module.css";
-import { BOX_WIDTH, fitText, type PlacedBox } from "./layout";
+import { BOX_WIDTH, type PlacedBox } from "./layout";
 
 interface ChartBoxProps {
   box: PlacedBox;
@@ -17,9 +17,6 @@ interface ChartBoxProps {
   onOpen: (person: PersonBrief) => void;
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
 }
-
-const AVATAR = 40;
-const PADDING = 12;
 
 /** A person box drawn in SVG for the charts (spec 6.1, 6.11). */
 export const ChartBox = memo(function ChartBox({
@@ -32,28 +29,14 @@ export const ChartBox = memo(function ChartBox({
   onMenu,
 }: ChartBoxProps) {
   const { t } = useTranslation();
-  const { person, height, moreAt } = box;
-  const name = formatName(person.name, nameFormat) || t("people.unnamed");
-  const years = lifespan(person.birth, person.death, t);
-  const color = settings.colors[person.sex];
-  const textX = settings.photo ? PADDING + AVATAR + 10 : PADDING;
-  const textWidth = BOX_WIDTH - textX - PADDING - (box.hasMore && moreAt === "right" ? 10 : 0);
-  const more =
-    moreAt === "right"
-      ? { x: BOX_WIDTH, y: height / 2 }
-      : { x: BOX_WIDTH / 2, y: moreAt === "top" ? 0 : height };
-  const partners = box.partners
-    .map((partner) => partner.name.given || formatName(partner.name, nameFormat))
-    .filter(Boolean)
-    .join(", ");
-  const lines = [
-    settings.years && years ? years : "",
-    settings.birthPlace ? person.birthPlace : "",
-    partners ? `⚭ ${partners}` : "",
-  ].filter(Boolean);
+  const { person, height } = box;
+  const { name, years, nameText, lines, textX, firstLine, avatar, more, color } = boxContent(
+    box,
+    settings,
+    nameFormat,
+    t,
+  );
   const clipId = `clip-${box.key.replace(/[^\w-]/g, "_")}`;
-  const avatarY = (height - AVATAR) / 2;
-  const firstLine = height / 2 - (lines.length * 15) / 2 + 2;
 
   const menuAt = (event: MouseEvent<SVGGElement>) => {
     event.preventDefault();
@@ -99,35 +82,51 @@ export const ChartBox = memo(function ChartBox({
         fill={color}
         opacity={person.deceased ? 0.45 : 1}
       />
-      {settings.photo &&
+      {avatar &&
         (person.photo ? (
           <>
             <clipPath id={clipId}>
-              <circle cx={PADDING + AVATAR / 2} cy={avatarY + AVATAR / 2} r={AVATAR / 2} />
+              <circle
+                cx={avatar.x + avatar.size / 2}
+                cy={avatar.y + avatar.size / 2}
+                r={avatar.size / 2}
+              />
             </clipPath>
             <image
               href={mediaUrls.avatar(person.photo.key, person.photo.crop)}
-              x={PADDING}
-              y={avatarY}
-              width={AVATAR}
-              height={AVATAR}
+              x={avatar.x}
+              y={avatar.y}
+              width={avatar.size}
+              height={avatar.size}
               clipPath={`url(#${clipId})`}
               preserveAspectRatio="xMidYMid slice"
             />
           </>
         ) : (
           <g className={classes.silhouette}>
-            <circle cx={PADDING + AVATAR / 2} cy={avatarY + AVATAR / 2} r={AVATAR / 2} />
-            <circle cx={PADDING + AVATAR / 2} cy={avatarY + 15} r={6} className={classes.head} />
-            <path d={`M${PADDING + 9},${avatarY + 33} a11,9 0 0 1 22,0`} className={classes.head} />
+            <circle
+              cx={avatar.x + avatar.size / 2}
+              cy={avatar.y + avatar.size / 2}
+              r={avatar.size / 2}
+            />
+            <circle
+              cx={avatar.x + avatar.size / 2}
+              cy={avatar.y + 15}
+              r={6}
+              className={classes.head}
+            />
+            <path
+              d={`M${avatar.x + 9},${avatar.y + 33} a11,9 0 0 1 22,0`}
+              className={classes.head}
+            />
           </g>
         ))}
       <text x={textX} y={firstLine} className={classes.name}>
-        {fitText(name, textWidth, 13)}
+        {nameText}
       </text>
       {lines.map((line, index) => (
         <text key={index} x={textX} y={firstLine + 16 + index * 15} className={classes.detail}>
-          {fitText(line, textWidth, 11)}
+          {line}
         </text>
       ))}
       {person.deceased && (

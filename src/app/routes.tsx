@@ -2,8 +2,12 @@ import { Navigate, type RouteObject } from "react-router";
 import { AppLayout } from "../layout/AppLayout";
 import { ChartPage } from "../features/charts/ChartPage";
 import { ChecksPage } from "../features/checks/ChecksPage";
+import { CalendarPage } from "../features/calendar/CalendarPage";
 import { DuplicatesPage } from "../features/duplicates/DuplicatesPage";
 import { RelationshipPage } from "../features/relationship/RelationshipPage";
+import { ReportsPage } from "../features/reports/ReportsPage";
+import { StatisticsPage } from "../features/statistics/StatisticsPage";
+import { TasksPage } from "../features/tasks/TasksPage";
 import { TimelinePage } from "../features/timeline/TimelinePage";
 import { FamilyViewPage } from "../features/family/FamilyViewPage";
 import { HomePage } from "../features/home/HomePage";
@@ -33,9 +37,13 @@ export const routes: RouteObject[] = [
       { path: "places", element: <PlacesPage /> },
       { path: "sources", element: <SourcesPage /> },
       { path: "media", element: <MediaPage /> },
+      { path: "calendar", element: <CalendarPage /> },
+      { path: "statistics", element: <StatisticsPage /> },
       { path: "checks", element: <ChecksPage /> },
       { path: "duplicates", element: <DuplicatesPage /> },
       { path: "relationship", element: <RelationshipPage /> },
+      { path: "reports", element: <ReportsPage /> },
+      { path: "tasks", element: <TasksPage /> },
       { path: "family", element: <FamilyViewPage /> },
       { path: "family/:id", element: <FamilyViewPage /> },
       { path: "ancestors", element: <ChartPage kind="ancestors" /> },

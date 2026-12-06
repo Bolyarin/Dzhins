@@ -119,12 +119,12 @@ describe("the data checks", () => {
     expect(screen.getByRole("textbox", { name: "Най-възрастна майка" })).toHaveValue("55");
   });
 
-  it("say so when there is nothing wrong, and are in the menu after the media", async () => {
+  it("say so when there is nothing wrong, and are in the menu after the views", async () => {
     const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
     backend.addPeople(personData("Иван", "Петров"));
     renderApp("/checks");
     expect(await screen.findByText("Не са открити грешки.")).toBeVisible();
     const links = screen.getAllByRole("link").map((link) => link.textContent);
-    expect(links.indexOf("Проверка за грешки")).toBe(links.indexOf("Медия") + 1);
+    expect(links.indexOf("Проверка за грешки")).toBe(links.indexOf("Статистика") + 1);
   });
 });

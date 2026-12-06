@@ -1,0 +1,56 @@
+/* Statistics (spec 6.16). */
+.tileValue {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.table th,
+.table td {
+  padding: 3px 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.table .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-left: 12px;
+}
+
+.table thead th {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  font-weight: 600;
+}
+
+/* Births by decade: one bar per decade, growing from the left, the count at its tip. */
+.decade {
+  width: 7.5em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bar {
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+  background: var(--mantine-primary-color-filled);
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+}

@@ -31,6 +31,7 @@ import { peopleApi } from "../../api/people";
 import { treesApi, type OpenTree } from "../../api/trees";
 import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
+import { fileNamePart, joinPath } from "./paths";
 
 interface ExportDialogProps {
   tree: OpenTree;
@@ -50,18 +51,6 @@ function Count({ label, value }: { label: string; value: number }) {
       </Text>
     </Stack>
   );
-}
-
-/** The folder separator the path already uses ("\" on Windows). */
-function joinPath(folder: string, file: string): string {
-  if (!folder) return file;
-  const separator = folder.includes("/") && !folder.includes("\\") ? "/" : "\\";
-  return folder.endsWith(separator) ? `${folder}${file}` : `${folder}${separator}${file}`;
-}
-
-/** Leaves out what a file name cannot have. */
-function fileNamePart(text: string): string {
-  return text.replace(/[\\/:*?"<>|]/g, "").trim();
 }
 
 /** The GEDCOM export of the open tree (spec 8.2.1). */

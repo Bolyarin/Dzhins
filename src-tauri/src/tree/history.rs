@@ -85,6 +85,13 @@ pub enum Action {
     MergeSources,
     /// A pair marked "not duplicates"; the subject is the first one's name or title.
     NotDuplicates,
+    /// Research tasks (spec 7.6); the subject is the task's title.
+    AddTask,
+    EditTask,
+    DeleteTask,
+    /// A task marked done and open again.
+    CompleteTask,
+    ReopenTask,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

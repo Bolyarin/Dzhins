@@ -51,7 +51,18 @@ import type {
   SourceSummary,
 } from "../api/sources";
 import type { BackupInfo, BackupSettings, OpenTree, TreeListItem } from "../api/trees";
-import { dayNumber, type DateValue } from "../lib/dates";
+import type { CalendarEntry, CalendarKind } from "../api/calendar";
+import type { Statistics } from "../api/statistics";
+import type { Task, TaskData } from "../api/tasks";
+import type {
+  AncestorEntry,
+  DescendantReport,
+  FamilyReport,
+  ProfileReport,
+  ReportEvent,
+  ReportPerson,
+} from "../api/reports";
+import { dayNumber, julianToGregorian, type DateValue } from "../lib/dates";
 
 export const DEFAULT_FOLDER = "C:\\Users\\me\\Documents\\Dzhins";
 
@@ -197,6 +208,7 @@ interface FakeState {
   repositories: Map<number, StoredRepository>;
   associations: Map<number, StoredAssociation>;
   labels: Map<number, StoredLabel>;
+  tasks: Map<number, Task>;
   dismissedIssues: Set<string>;
   notDuplicates: Set<string>;
 }
@@ -285,12 +297,18 @@ export class FakeBackend {
   /** Other relations (spec 5.7) and labels (spec 5.12), by id. */
   associations = new Map<number, StoredAssociation>();
   labels = new Map<number, StoredLabel>();
+  /** Research tasks (spec 7.6), by id. */
+  tasks = new Map<number, Task>();
   /** What `check_tree` finds (see `addIssue`), and the keys marked "not an error". */
   issues: Issue[] = [];
   dismissedIssues = new Set<string>();
   /** What `duplicates` offers (see `addDuplicates`), and the pairs marked "not duplicates". */
   duplicatePairs: { kind: DuplicateKind; first: number; second: number }[] = [];
   notDuplicates = new Set<string>();
+  /** What `statistics` answers, with the longest-lived people given by id; by default
+   * only the number of people. */
+  statisticsAnswer:
+    (Omit<Statistics, "oldest"> & { oldest: { person: number; years: number }[] }) | null = null;
   /** What `relationship` answers for a pair of people (see `setRelationship`). */
   relationships = new Map<string, Relationship>();
   /** Every merge asked for, with the choices. */
@@ -702,6 +720,205 @@ export class FakeBackend {
   }
 
   /** Like `TreeFile::timeline`. */
+  private reportEvents(events: EventData[]): ReportEvent[] {
+    return events.map((event) => ({
+      kind: event.kind,
+      customKind: event.customKind,
+      date: event.date ? structuredClone(event.date) : null,
+      place: !event.place
+        ? ""
+        : "id" in event.place
+          ? this.placeTitle(event.place.id)
+          : event.place.new,
+      description: event.description,
+    }));
+  }
+
+  /** Like the real reports (spec 7.4), from the fake's own data. */
+  private reportPerson(personId: number, all = false): ReportPerson {
+    const vital = ["birth", "baptism", "death", "burial"];
+    return {
+      person: this.brief(personId),
+      events: this.reportEvents(
+        this.getPerson(personId).events.filter((event) => all || vital.includes(event.kind)),
+      ),
+    };
+  }
+
+  private reportProfile(personId: number): ProfileReport {
+    const person = this.getPerson(personId);
+    const family = this.personFamily(personId);
+    const parents = family.parents
+      .flatMap((couple) => [couple.partner1, couple.partner2])
+      .filter((parent): parent is PersonBrief => parent !== null);
+    return {
+      person: this.reportPerson(personId, true),
+      otherNames: person.otherNames.map((other) => ({
+        kind: other.kind,
+        name: { ...other.name },
+        date: other.date ?? null,
+      })),
+      parents,
+      siblings: family.siblings,
+      couples: family.couples.map((couple) => ({
+        family: couple.id,
+        kind: couple.kind,
+        partner: [couple.partner1, couple.partner2].find((p) => p && p.id !== personId) ?? null,
+        events: this.reportEvents(this.getFamily(couple.id).events),
+        children: couple.children.map((child) => child.person),
+      })),
+      note: person.note,
+      sources: [],
+    };
+  }
+
+  private reportFamily(familyId: number): FamilyReport {
+    const family = this.getFamily(familyId);
+    const partnersOf = (id: number) =>
+      this.couplesOf(id)
+        .map((couple) => (couple.partner1 === id ? couple.partner2 : couple.partner1))
+        .filter((partner): partner is number => partner !== null)
+        .map((partner) => this.brief(partner));
+    return {
+      family: familyId,
+      kind: family.kind,
+      partners: [family.partner1, family.partner2]
+        .filter((id): id is number => id !== null)
+        .map((id) => ({
+          person: this.reportPerson(id),
+          parents: this.ancestors(id, 2).parents.map((parent) => parent.person),
+        })),
+      events: this.reportEvents(family.events),
+      children: this.byBirth(family.children, (child) => child.personId).map((child) => ({
+        person: this.reportPerson(child.personId),
+        relations: [child.relation1, child.relation2],
+        partners: partnersOf(child.personId),
+      })),
+      note: family.note,
+    };
+  }
+
+  private reportAncestors(personId: number, generations: number): AncestorEntry[] {
+    const entries: AncestorEntry[] = [];
+    const walk = (node: AncestorNode, number: number) => {
+      entries.push({ number, person: this.reportPerson(node.person.id) });
+      const [first, second] = node.parents;
+      if (first && second) {
+        walk(first, 2 * number);
+        walk(second, 2 * number + 1);
+      } else if (first) {
+        walk(first, 2 * number + Number(first.person.sex === "female"));
+      }
+    };
+    walk(this.ancestors(personId, generations), 1);
+    return entries.sort((a, b) => a.number - b.number);
+  }
+
+  private reportDescendants(personId: number, left: number): DescendantReport {
+    const couples = this.couplesOf(personId);
+    return {
+      person: this.reportPerson(personId),
+      couples: couples.map((couple) => {
+        const partner = couple.partner1 === personId ? couple.partner2 : couple.partner1;
+        return {
+          family: couple.id,
+          partner: partner === null ? null : this.reportPerson(partner),
+          events: this.reportEvents(couple.events),
+          children:
+            left <= 1
+              ? []
+              : this.byBirth(couple.children, (child) => child.personId).map((child) =>
+                  this.reportDescendants(child.personId, left - 1),
+                ),
+        };
+      }),
+      hasMore: left <= 1 && couples.some((couple) => couple.children.length > 0),
+    };
+  }
+
+  private statistics(): Statistics {
+    const answer = this.statisticsAnswer;
+    if (answer) {
+      return {
+        ...structuredClone(answer),
+        oldest: answer.oldest.map(({ person, years }) => ({ person: this.brief(person), years })),
+      };
+    }
+    const people = this.people.size;
+    return {
+      people,
+      bySex: { male: 0, female: 0, other: 0, unknown: people },
+      living: people,
+      deceased: 0,
+      couples: 0,
+      childrenPerCouple: null,
+      places: 0,
+      sources: 0,
+      media: 0,
+      maleNames: [],
+      femaleNames: [],
+      surnames: [],
+      lifespan: null,
+      maleLifespan: null,
+      femaleLifespan: null,
+      lifespanByCentury: [],
+      oldest: [],
+      birthsByDecade: [],
+    };
+  }
+
+  /** Like the real calendar (spec 6.15), but a person's first exact birth (or death) is
+   * the first in the list, not the earliest. */
+  private calendar(months: number[]): CalendarEntry[] {
+    const newStyle = (date: DateValue | null) => {
+      const start = date?.kind === "plain" ? date.start : undefined;
+      if (!start?.month || !start.day) return null;
+      const part = { year: start.year, month: start.month, day: start.day };
+      return date?.calendar === "julian" ? julianToGregorian(part) : part;
+    };
+    const entries: CalendarEntry[] = [];
+    const add = (event: EventData, people: number[], family: number | null, living: boolean) => {
+      const day = newStyle(event.date);
+      if (!day || !months.includes(day.month) || !event.date) return;
+      entries.push({
+        id: event.id as number,
+        kind: event.kind as CalendarKind,
+        date: structuredClone(event.date),
+        ...day,
+        people: people.map((id) => this.brief(id)),
+        family,
+        living,
+      });
+    };
+    for (const person of this.people.values()) {
+      for (const kind of ["birth", "death"] as const) {
+        const event = person.events.find((e) => e.kind === kind && newStyle(e.date));
+        const living = kind === "birth" && !this.brief(person.id).deceased;
+        if (event) add(event, [person.id], null, living);
+      }
+    }
+    for (const family of this.families.values()) {
+      const partners = [family.partner1, family.partner2].filter((id) => id !== null);
+      const ended = family.events.some((e) => e.kind === "separation" || e.kind === "divorce");
+      const living =
+        partners.length === 2 && !ended && partners.every((id) => !this.brief(id).deceased);
+      for (const event of family.events) {
+        if (event.kind === "civil_marriage" || event.kind === "church_marriage") {
+          add(event, partners, family.id, living);
+        }
+      }
+    }
+    const order: CalendarKind[] = ["birth", "civil_marriage", "church_marriage", "death"];
+    return entries.sort(
+      (a, b) =>
+        a.month - b.month ||
+        a.day - b.day ||
+        order.indexOf(a.kind) - order.indexOf(b.kind) ||
+        a.year - b.year ||
+        a.id - b.id,
+    );
+  }
+
   private timeline(personId: number): Timeline {
     const person = this.getPerson(personId);
     const events = this.timelineEvents(person.events, "own", this.brief(personId));
@@ -1071,6 +1288,7 @@ export class FakeBackend {
       repositories: this.repositories,
       associations: this.associations,
       labels: this.labels,
+      tasks: this.tasks,
       dismissedIssues: this.dismissedIssues,
       notDuplicates: this.notDuplicates,
     });
@@ -1121,6 +1339,9 @@ export class FakeBackend {
               this.associations.delete(key);
             }
           }
+          for (const task of this.tasks.values()) {
+            task.people = task.people.filter((person) => person !== id);
+          }
           this.people.delete(id);
         });
       }
@@ -1167,6 +1388,7 @@ export class FakeBackend {
           this.repositories = state.repositories;
           this.associations = state.associations;
           this.labels = state.labels;
+          this.tasks = state.tasks;
           this.dismissedIssues = state.dismissedIssues;
           this.notDuplicates = state.notDuplicates;
           to.push(change);
@@ -1191,6 +1413,21 @@ export class FakeBackend {
         return this.wholeTree(args.personId as number);
       case "timeline":
         return this.timeline(args.personId as number);
+      case "calendar":
+        return this.calendar(args.months as number[]);
+      case "statistics":
+        return this.statistics();
+      case "report_profile":
+        return this.reportProfile(args.personId as number);
+      case "report_family":
+        return this.reportFamily(args.familyId as number);
+      case "report_ancestors":
+        return this.reportAncestors(args.personId as number, args.generations as number);
+      case "report_descendants":
+        return this.reportDescendants(args.personId as number, args.generations as number);
+      case "save_export":
+      case "open_export":
+        return null;
       case "family_timeline":
         return this.familyTimeline(args.familyId as number);
       case "get_family":
@@ -1279,7 +1516,12 @@ export class FakeBackend {
         const source = this.sources.get(id);
         if (!source) throw { code: "recordNotFound", message: `source ${id}` };
         if (this.citationsOf(id).length > 0) throw { code: "recordInUse", message: "cited" };
-        return this.edit("deleteSource", source.title, () => this.sources.delete(id));
+        return this.edit("deleteSource", source.title, () => {
+          this.sources.delete(id);
+          for (const task of this.tasks.values()) {
+            task.sources = task.sources.filter((other) => other !== id);
+          }
+        });
       }
       case "list_repositories":
         return [...this.repositories.values()].map((repository): RepositorySummary => ({
@@ -1897,6 +2139,82 @@ export class FakeBackend {
     });
   }
 
+  /** Puts research tasks into the open tree (without undo history). Returns their ids. */
+  addTasks(
+    ...tasks: (Partial<TaskData> & { title: string; createdAt?: number; doneAt?: number | null })[]
+  ): number[] {
+    return tasks.map((task) => {
+      const id = this.nextId++;
+      this.tasks.set(id, {
+        description: "",
+        people: [],
+        sources: [],
+        createdAt: Date.now(),
+        doneAt: null,
+        ...structuredClone(task),
+        id,
+      });
+      return id;
+    });
+  }
+
+  private checkTask(data: TaskData): TaskData {
+    const title = data.title.trim();
+    if (!title) throw { code: "invalidInput", message: "the task has no title" };
+    for (const person of data.people) this.getPerson(person);
+    for (const source of data.sources) {
+      if (!this.sources.has(source)) throw { code: "recordNotFound", message: `source ${source}` };
+    }
+    return {
+      title,
+      description: data.description.trim(),
+      people: [...new Set(data.people)],
+      sources: [...new Set(data.sources)],
+    };
+  }
+
+  private getTask(id: number): Task {
+    const task = this.tasks.get(id);
+    if (!task) throw { code: "recordNotFound", message: `task ${id} does not exist` };
+    return task;
+  }
+
+  private handleTasks(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "list_tasks":
+        return [...this.tasks.values()].sort((a, b) => a.id - b.id).map((t) => structuredClone(t));
+      case "create_task": {
+        const data = this.checkTask(args.task as TaskData);
+        let newId = 0;
+        const history = this.edit("addTask", data.title, () => {
+          newId = this.nextId++;
+          this.tasks.set(newId, { ...data, id: newId, createdAt: Date.now(), doneAt: null });
+        });
+        return { value: newId, history };
+      }
+      case "update_task": {
+        const old = this.getTask(id);
+        const data = this.checkTask(args.task as TaskData);
+        return this.edit("editTask", data.title, () => this.tasks.set(id, { ...old, ...data }));
+      }
+      case "set_task_done": {
+        const old = this.getTask(id);
+        const done = args.done as boolean;
+        if ((old.doneAt !== null) === done) return this.historyState();
+        return this.edit(done ? "completeTask" : "reopenTask", old.title, () =>
+          this.tasks.set(id, { ...old, doneAt: done ? Date.now() : null }),
+        );
+      }
+      case "delete_task": {
+        const old = this.getTask(id);
+        return this.edit("deleteTask", old.title, () => this.tasks.delete(id));
+      }
+      default:
+        return this.handleDuplicates(cmd, args);
+    }
+  }
+
   /** Puts other relations into the open tree (without undo history). */
   addAssociations(...associations: AssociationData[]): number[] {
     return associations.map((association) => {
@@ -2027,7 +2345,7 @@ export class FakeBackend {
         });
       }
       default:
-        return this.handleDuplicates(cmd, args);
+        return this.handleTasks(cmd, args);
     }
   }
 

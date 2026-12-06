@@ -10,6 +10,7 @@ use super::events::EventKind;
 use super::history::{Action, ChangeLabel, Edit};
 use super::media::{MediaOwner, unlink_all};
 use super::people::{NameFields, main_name};
+use super::tasks::{TaskLink, forget_in_tasks};
 use super::{TreeFile, trimmed_text};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
@@ -513,6 +514,7 @@ impl TreeFile {
                 ));
             }
             unlink_all(edit, MediaOwner::Source(id))?;
+            forget_in_tasks(edit, TaskLink::Source, id)?;
             edit.delete("source", id)
         })
     }

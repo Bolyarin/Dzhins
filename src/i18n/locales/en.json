@@ -18,9 +18,13 @@
     "places": "Places",
     "sources": "Sources",
     "media": "Media",
+    "calendar": "Calendar",
+    "statistics": "Statistics",
     "checks": "Data checks",
     "duplicates": "Duplicates",
     "relationship": "Relationship",
+    "reports": "Reports",
+    "tasks": "Tasks",
     "settings": "Settings",
     "openTreeFirst": "Open a tree first",
     "treeSettings": "Tree settings"
@@ -863,7 +867,68 @@
     "fit": "Fit to screen",
     "more": "More generations",
     "wholeCount_one": "{{shown, number}} of {{count, number}} person in the tree",
-    "wholeCount_other": "{{shown, number}} of {{count, number}} people in the tree"
+    "wholeCount_other": "{{shown, number}} of {{count, number}} people in the tree",
+    "export": {
+      "button": "Print and export",
+      "dialogTitle": "Print and export the chart",
+      "format": "Format",
+      "formats": {
+        "pdf": "PDF",
+        "png": "PNG",
+        "svg": "SVG"
+      },
+      "pages": "Pages",
+      "modes": {
+        "fit": "On one page",
+        "poster": "Poster in full size",
+        "tiles": "On several pages"
+      },
+      "paper": "Size",
+      "orientation": "Orientation",
+      "orientations": {
+        "portrait": "portrait",
+        "landscape": "landscape"
+      },
+      "scale": "Scale",
+      "withTitle": "With a title",
+      "withTitleHint": "The title at the top, and the tree and the date at the bottom.",
+      "info": {
+        "fit": "1 page {{paper}}, {{orientation}}; the chart is {{percent}}% of its normal size.",
+        "poster": "1 page {{width}} × {{height}} cm.",
+        "posterSmaller": "It is shrunk to {{percent}}%, because a PDF page is at most 5 m.",
+        "tiles_one": "{{count}} page ({{columns}} × {{rows}}, without the empty ones).",
+        "tiles_other": "{{count}} pages ({{columns}} × {{rows}}, without the empty ones).",
+        "tooMany": "There would be {{count}} pages, and at most {{max}} are made. Choose a smaller scale or A3.",
+        "png": "{{width}} × {{height}} pixels.",
+        "pngSmaller": "The scale is reduced to {{scale}}×, so that the picture is not too big.",
+        "svg": "A vector picture; the photos are inside it."
+      },
+      "printHint": "To print, save the PDF, open it and print it from your PDF program.",
+      "save": "Save…",
+      "saved": "Saved to {{path}}.",
+      "open": "Open",
+      "close": "Close",
+      "filter": {
+        "pdf": "PDF document",
+        "png": "PNG picture",
+        "svg": "SVG picture"
+      },
+      "title": {
+        "ancestors": "Ancestors of {{name}}",
+        "descendants": "Descendants of {{name}}",
+        "hourglass": "Ancestors and descendants of {{name}}",
+        "fan": "Ancestors of {{name}}",
+        "whole": "The whole tree of {{name}}"
+      },
+      "file": {
+        "ancestors": "ancestors of {{name}}",
+        "descendants": "descendants of {{name}}",
+        "hourglass": "hourglass of {{name}}",
+        "fan": "fan of {{name}}",
+        "whole": "whole tree of {{name}}"
+      },
+      "pageLabel": "{{title}} · row {{row}}, column {{column}} · page {{page}} of {{pages}}"
+    }
   },
   "backups": {
     "title": "Backups of “{{name}}”",
@@ -988,7 +1053,12 @@
       "mergePeople": "merging {{subject}}",
       "mergePlaces": "merging place {{subject}}",
       "mergeSources": "merging source {{subject}}",
-      "notDuplicates": "“not duplicates” for {{subject}}"
+      "notDuplicates": "“not duplicates” for {{subject}}",
+      "addTask": "adding task {{subject}}",
+      "editTask": "editing task {{subject}}",
+      "deleteTask": "deleting task {{subject}}",
+      "completeTask": "completing task {{subject}}",
+      "reopenTask": "reopening task {{subject}}"
     }
   },
   "errors": {
@@ -1115,6 +1185,204 @@
         "female": "granddaughter",
         "unknown": "grandchild"
       }
+    }
+  },
+  "calendar": {
+    "filters": {
+      "births": "Birthdays",
+      "marriages": "Marriages",
+      "deaths": "Deaths",
+      "livingOnly": "Living only"
+    },
+    "previous": "Previous month",
+    "next": "Next month",
+    "today": "Today",
+    "tomorrow": "tomorrow",
+    "more_one": "+{{count}} more",
+    "more_other": "+{{count}} more",
+    "upcoming_one": "Next {{count}} day",
+    "upcoming_other": "Next {{count}} days",
+    "nothing": "No birthdays or anniversaries.",
+    "nothingUpcoming": "No birthdays or anniversaries in these days.",
+    "and": "and",
+    "round": "milestone",
+    "turns_one": "turns {{count}}",
+    "turns_other": "turns {{count}}",
+    "sinceBirth_one": "born {{count}} year ago",
+    "sinceBirth_other": "born {{count}} years ago",
+    "sinceDeath_one": "died {{count}} year ago",
+    "sinceDeath_other": "died {{count}} years ago",
+    "sinceCivilMarriage_one": "civil marriage {{count}} year ago",
+    "sinceCivilMarriage_other": "civil marriage {{count}} years ago",
+    "sinceChurchMarriage_one": "church wedding {{count}} year ago",
+    "sinceChurchMarriage_other": "church wedding {{count}} years ago"
+  },
+  "statistics": {
+    "overview": "Overview",
+    "people": "People",
+    "men": "men",
+    "women": "women",
+    "otherSex": "other",
+    "unknownSex": "unknown",
+    "living": "Living",
+    "deceased_one": "deceased: {{value}}",
+    "deceased_other": "deceased: {{value}}",
+    "couples": "Couples",
+    "childrenPerCouple": "children per couple: {{value}}",
+    "places": "Places",
+    "sources": "Sources",
+    "media": "Media files",
+    "names": "Most common names",
+    "maleNames": "Male given names",
+    "femaleNames": "Female given names",
+    "surnames": "Surnames",
+    "noNames": "No names.",
+    "lifespan": "Lifespan",
+    "lifespanAll": "Average age at death",
+    "lifespanMale": "Men",
+    "lifespanFemale": "Women",
+    "years": "{{value}} years",
+    "ofPeople_one": "of {{value}} person",
+    "ofPeople_other": "of {{value}} people",
+    "byCentury": "By century of birth",
+    "born": "Born",
+    "averageAge": "Average age",
+    "peopleColumn": "People",
+    "range": "{{from}}–{{to}}",
+    "oldest": "Longest lives",
+    "noLifespan": "Nobody has both a birth and a death date.",
+    "births": "Births by decade",
+    "decade": "Decade",
+    "birthsColumn": "Births",
+    "noBirths": "No dated births."
+  },
+  "reports": {
+    "kind": "Report",
+    "kinds": {
+      "profile": "Profile",
+      "family": "Family group sheet",
+      "ancestors": "Ancestors",
+      "descendants": "Descendants"
+    },
+    "person": "Person",
+    "couple": "Couple",
+    "generations": "Generations",
+    "hideLiving": "Leave out details of living people",
+    "hideLivingHint": "Living people appear by name only.",
+    "save": "Save PDF…",
+    "saved": "The report was saved to {{path}}.",
+    "open": "Open",
+    "noPerson": "Choose a person.",
+    "noCouples": "This person has no couples.",
+    "pdf": "PDF report",
+    "file": {
+      "profile": "{{name}}",
+      "family": "family group sheet of {{name}}",
+      "ancestors": "ancestors of {{name}}",
+      "descendants": "descendants of {{name}}"
+    },
+    "filter": "PDF document",
+    "titles": {
+      "family": "Family group sheet",
+      "ancestors": "Ancestors of {{name}}",
+      "descendants": "Descendants of {{name}}"
+    },
+    "born": "b. {{year}}",
+    "died": "d. {{year}}",
+    "none": "None.",
+    "page": "Page {{page}} of {{pages}}",
+    "livingHidden": "Details of living people are left out.",
+    "otherNames": "Other names",
+    "events": "Events",
+    "event": "Event",
+    "date": "Date",
+    "placeAndDescription": "Place and description",
+    "parents": "Parents",
+    "siblings": "Siblings",
+    "half": {
+      "male": "half-brother",
+      "female": "half-sister",
+      "unknown": "half-sibling"
+    },
+    "with": "With",
+    "withLong": "With",
+    "coupleAlone": "Couple without a partner",
+    "children": "Children",
+    "note": "Note",
+    "sources": "Sources",
+    "parent": {
+      "male": "Father",
+      "female": "Mother",
+      "unknown": "Parent"
+    },
+    "and": "and",
+    "noDates": "No dates.",
+    "coupleEvents": "The couple's events",
+    "name": "Name",
+    "lifeEvents": "Main events",
+    "partners": "Partners",
+    "generationTitles": {
+      "g1": "The person",
+      "g2": "Parents",
+      "g3": "Grandparents",
+      "g4": "Great-grandparents"
+    },
+    "generation": "Generation {{number}}",
+    "unknownPartner": "unknown partner",
+    "more": "There are more descendants."
+  },
+  "tasks": {
+    "title": "Tasks",
+    "new": "New task",
+    "newTitle": "New task",
+    "editTitle": "Task",
+    "status": "Which tasks",
+    "statuses": {
+      "open": "Open ({{count}})",
+      "done": "Done ({{count}})",
+      "all": "All ({{count}})"
+    },
+    "search": "Search the tasks",
+    "searchPlaceholder": "Search titles, descriptions, people and sources",
+    "none": "No tasks yet. Write down here what is left to check or look for.",
+    "noneForPerson": "There are no tasks about this person.",
+    "noneForSource": "There are no tasks about this source.",
+    "noneOpen": "No open tasks.",
+    "noneDone": "No done tasks.",
+    "noMatch": "No tasks match the search.",
+    "forPerson": "Tasks about {{name}}",
+    "forSource": "Tasks about the source “{{title}}”",
+    "showAll": "Show all tasks",
+    "markDone": "Done: {{title}}",
+    "added": "added {{date}}",
+    "completed": "done {{date}}",
+    "fields": {
+      "title": "Title",
+      "titlePlaceholder": "E.g. “Find Ivan’s birth record”",
+      "description": "Description",
+      "people": "People",
+      "addPerson": "Add a person",
+      "sources": "Sources",
+      "sourcesPlaceholder": "Choose sources",
+      "noSources": "No such source"
+    },
+    "titleRequired": "The task needs a title.",
+    "noPeople": "Not about anyone.",
+    "removePerson": "Remove {{name}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "ofSource_one": "1 task about this source",
+    "ofSource_other": "{{count}} tasks about this source",
+    "ofSourceNone": "There are no tasks about this source.",
+    "openList": "Go to the tasks",
+    "profile": {
+      "open": "Open tasks",
+      "noneOpen": "No open tasks.",
+      "done_one": "and 1 done task",
+      "done_other": "and {{count}} done tasks",
+      "add": "Add a task",
+      "all": "All tasks about this person"
     }
   }
 }

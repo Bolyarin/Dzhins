@@ -18,9 +18,13 @@
     "places": "Места",
     "sources": "Източници",
     "media": "Медия",
+    "calendar": "Календар",
+    "statistics": "Статистика",
     "checks": "Проверка за грешки",
     "duplicates": "Дубликати",
     "relationship": "Родство",
+    "reports": "Отчети",
+    "tasks": "Задачи",
     "settings": "Настройки",
     "openTreeFirst": "Първо отвори дърво",
     "treeSettings": "Настройки на дървото"
@@ -863,7 +867,68 @@
     "fit": "Побери в екрана",
     "more": "Има още поколения",
     "wholeCount_one": "{{shown, number}} от {{count, number}} човек в дървото",
-    "wholeCount_other": "{{shown, number}} от {{count, number}} души в дървото"
+    "wholeCount_other": "{{shown, number}} от {{count, number}} души в дървото",
+    "export": {
+      "button": "Печат и експорт",
+      "dialogTitle": "Печат и експорт на диаграмата",
+      "format": "Формат",
+      "formats": {
+        "pdf": "PDF",
+        "png": "PNG",
+        "svg": "SVG"
+      },
+      "pages": "Страници",
+      "modes": {
+        "fit": "На една страница",
+        "poster": "Плакат в реален размер",
+        "tiles": "На няколко страници"
+      },
+      "paper": "Размер",
+      "orientation": "Ориентация",
+      "orientations": {
+        "portrait": "портрет",
+        "landscape": "пейзаж"
+      },
+      "scale": "Мащаб",
+      "withTitle": "Със заглавие",
+      "withTitleHint": "Отгоре заглавието, а отдолу името на дървото и датата.",
+      "info": {
+        "fit": "1 страница {{paper}}, {{orientation}}; диаграмата е {{percent}} % от нормалния си размер.",
+        "poster": "1 страница {{width}} × {{height}} см.",
+        "posterSmaller": "Смалена е до {{percent}} %, защото страница в PDF е най-много 5 м.",
+        "tiles_one": "{{count}} страница ({{columns}} × {{rows}}, без празните).",
+        "tiles_other": "{{count}} страници ({{columns}} × {{rows}}, без празните).",
+        "tooMany": "Страниците биха били {{count}}, а най-много са {{max}}. Изберете по-малък мащаб или A3.",
+        "png": "{{width}} × {{height}} точки.",
+        "pngSmaller": "Мащабът е намален до {{scale}}×, за да не е картинката твърде голяма.",
+        "svg": "Векторна картинка; снимките са вградени."
+      },
+      "printHint": "За печат запишете PDF-а, отворете го и го отпечатайте от програмата за PDF.",
+      "save": "Запази…",
+      "saved": "Записано в {{path}}.",
+      "open": "Отвори",
+      "close": "Затвори",
+      "filter": {
+        "pdf": "PDF документ",
+        "png": "PNG картинка",
+        "svg": "SVG картинка"
+      },
+      "title": {
+        "ancestors": "Предци на {{name}}",
+        "descendants": "Потомци на {{name}}",
+        "hourglass": "Предци и потомци на {{name}}",
+        "fan": "Предци на {{name}}",
+        "whole": "Цялото дърво на {{name}}"
+      },
+      "file": {
+        "ancestors": "предци на {{name}}",
+        "descendants": "потомци на {{name}}",
+        "hourglass": "пясъчен часовник на {{name}}",
+        "fan": "ветрило на {{name}}",
+        "whole": "цялото дърво на {{name}}"
+      },
+      "pageLabel": "{{title}} · ред {{row}}, колона {{column}} · стр. {{page}} от {{pages}}"
+    }
   },
   "backups": {
     "title": "Резервни копия на „{{name}}“",
@@ -988,7 +1053,12 @@
       "mergePeople": "сливане на {{subject}}",
       "mergePlaces": "сливане на място {{subject}}",
       "mergeSources": "сливане на източник {{subject}}",
-      "notDuplicates": "„не са дубликати“ за {{subject}}"
+      "notDuplicates": "„не са дубликати“ за {{subject}}",
+      "addTask": "добавяне на задача {{subject}}",
+      "editTask": "редакция на задача {{subject}}",
+      "deleteTask": "изтриване на задача {{subject}}",
+      "completeTask": "готова задача {{subject}}",
+      "reopenTask": "отваряне на задача {{subject}}"
     }
   },
   "errors": {
@@ -1115,6 +1185,204 @@
         "female": "внучка",
         "unknown": "внуче"
       }
+    }
+  },
+  "calendar": {
+    "filters": {
+      "births": "Рождени дни",
+      "marriages": "Бракове",
+      "deaths": "Смърт",
+      "livingOnly": "Само живите"
+    },
+    "previous": "Предишен месец",
+    "next": "Следващ месец",
+    "today": "Днес",
+    "tomorrow": "утре",
+    "more_one": "+{{count}} още",
+    "more_other": "+{{count}} още",
+    "upcoming_one": "Следващия {{count}} ден",
+    "upcoming_other": "Следващите {{count}} дни",
+    "nothing": "Няма рождени дни и годишнини.",
+    "nothingUpcoming": "Няма рождени дни и годишнини в тези дни.",
+    "and": "и",
+    "round": "юбилей",
+    "turns_one": "навършва {{count}} г.",
+    "turns_other": "навършва {{count}} г.",
+    "sinceBirth_one": "{{count}} г. от рождението",
+    "sinceBirth_other": "{{count}} г. от рождението",
+    "sinceDeath_one": "{{count}} г. от смъртта",
+    "sinceDeath_other": "{{count}} г. от смъртта",
+    "sinceCivilMarriage_one": "{{count}} г. от гражданския брак",
+    "sinceCivilMarriage_other": "{{count}} г. от гражданския брак",
+    "sinceChurchMarriage_one": "{{count}} г. от църковния брак",
+    "sinceChurchMarriage_other": "{{count}} г. от църковния брак"
+  },
+  "statistics": {
+    "overview": "Общо",
+    "people": "Хора",
+    "men": "мъже",
+    "women": "жени",
+    "otherSex": "друг пол",
+    "unknownSex": "неизвестен пол",
+    "living": "Живи",
+    "deceased_one": "починали: {{value}}",
+    "deceased_other": "починали: {{value}}",
+    "couples": "Двойки",
+    "childrenPerCouple": "средно деца на двойка: {{value}}",
+    "places": "Места",
+    "sources": "Източници",
+    "media": "Медийни файлове",
+    "names": "Най-чести имена",
+    "maleNames": "Мъжки имена",
+    "femaleNames": "Женски имена",
+    "surnames": "Фамилии",
+    "noNames": "Няма имена.",
+    "lifespan": "Продължителност на живота",
+    "lifespanAll": "Средна възраст при смърт",
+    "lifespanMale": "Мъже",
+    "lifespanFemale": "Жени",
+    "years": "{{value}} г.",
+    "ofPeople_one": "от {{value}} човек",
+    "ofPeople_other": "от {{value}} души",
+    "byCentury": "По век на раждане",
+    "born": "Родени",
+    "averageAge": "Средна възраст",
+    "peopleColumn": "Хора",
+    "range": "{{from}}–{{to}}",
+    "oldest": "Най-дълголетни",
+    "noLifespan": "Няма хора с дата на раждане и смърт.",
+    "births": "Раждания по десетилетия",
+    "decade": "Десетилетие",
+    "birthsColumn": "Раждания",
+    "noBirths": "Няма раждания с дата."
+  },
+  "reports": {
+    "kind": "Отчет",
+    "kinds": {
+      "profile": "Профил",
+      "family": "Семеен лист",
+      "ancestors": "Предци",
+      "descendants": "Потомци"
+    },
+    "person": "Човек",
+    "couple": "Двойка",
+    "generations": "Поколения",
+    "hideLiving": "Без подробности за живите",
+    "hideLivingHint": "За живите се пише само името.",
+    "save": "Запази PDF…",
+    "saved": "Отчетът е записан в {{path}}.",
+    "open": "Отвори",
+    "noPerson": "Изберете човек.",
+    "noCouples": "Човекът няма двойки.",
+    "pdf": "Отчет в PDF",
+    "file": {
+      "profile": "{{name}}",
+      "family": "семеен лист на {{name}}",
+      "ancestors": "предци на {{name}}",
+      "descendants": "потомци на {{name}}"
+    },
+    "filter": "PDF документ",
+    "titles": {
+      "family": "Семеен лист",
+      "ancestors": "Предци на {{name}}",
+      "descendants": "Потомци на {{name}}"
+    },
+    "born": "р. {{year}}",
+    "died": "поч. {{year}}",
+    "none": "Няма.",
+    "page": "стр. {{page}} от {{pages}}",
+    "livingHidden": "Подробностите за живите не са включени.",
+    "otherNames": "Други имена",
+    "events": "Събития",
+    "event": "Събитие",
+    "date": "Дата",
+    "placeAndDescription": "Място и описание",
+    "parents": "Родители",
+    "siblings": "Братя и сестри",
+    "half": {
+      "male": "полубрат",
+      "female": "полусестра",
+      "unknown": "полубрат или полусестра"
+    },
+    "with": "С",
+    "withLong": "Със",
+    "coupleAlone": "Двойка без партньор",
+    "children": "Деца",
+    "note": "Бележка",
+    "sources": "Източници",
+    "parent": {
+      "male": "Баща",
+      "female": "Майка",
+      "unknown": "Родител"
+    },
+    "and": "и",
+    "noDates": "Няма дати.",
+    "coupleEvents": "Събития на двойката",
+    "name": "Име",
+    "lifeEvents": "Основни събития",
+    "partners": "Партньори",
+    "generationTitles": {
+      "g1": "Човекът",
+      "g2": "Родители",
+      "g3": "Баби и дядовци",
+      "g4": "Прабаби и прадядовци"
+    },
+    "generation": "{{ordinal}} поколение",
+    "unknownPartner": "неизвестен партньор",
+    "more": "Има още потомци."
+  },
+  "tasks": {
+    "title": "Задачи",
+    "new": "Нова задача",
+    "newTitle": "Нова задача",
+    "editTitle": "Задача",
+    "status": "Кои задачи",
+    "statuses": {
+      "open": "Отворени ({{count}})",
+      "done": "Готови ({{count}})",
+      "all": "Всички ({{count}})"
+    },
+    "search": "Търсене в задачите",
+    "searchPlaceholder": "Търси в заглавието, описанието, хората и източниците",
+    "none": "Още няма задачи. Запиши тук какво остава да провериш или да потърсиш.",
+    "noneForPerson": "Няма задачи за този човек.",
+    "noneForSource": "Няма задачи за този източник.",
+    "noneOpen": "Няма отворени задачи.",
+    "noneDone": "Няма готови задачи.",
+    "noMatch": "Няма задачи, които да отговарят на търсенето.",
+    "forPerson": "Задачи за {{name}}",
+    "forSource": "Задачи за източника „{{title}}“",
+    "showAll": "Покажи всички задачи",
+    "markDone": "Готово: {{title}}",
+    "added": "добавена {{date}}",
+    "completed": "готова {{date}}",
+    "fields": {
+      "title": "Заглавие",
+      "titlePlaceholder": "Например „Да се намери актът за раждане на Иван“",
+      "description": "Описание",
+      "people": "Хора",
+      "addPerson": "Добави човек",
+      "sources": "Източници",
+      "sourcesPlaceholder": "Избери източници",
+      "noSources": "Няма такъв източник"
+    },
+    "titleRequired": "Задачата трябва да има заглавие.",
+    "noPeople": "Не е свързана с хора.",
+    "removePerson": "Махни {{name}}",
+    "save": "Запази",
+    "cancel": "Отказ",
+    "delete": "Изтрий",
+    "ofSource_one": "1 задача за този източник",
+    "ofSource_other": "{{count}} задачи за този източник",
+    "ofSourceNone": "Няма задачи за този източник.",
+    "openList": "Към задачите",
+    "profile": {
+      "open": "Отворени задачи",
+      "noneOpen": "Няма отворени задачи.",
+      "done_one": "и 1 готова задача",
+      "done_other": "и {{count}} готови задачи",
+      "add": "Добави задача",
+      "all": "Всички задачи за човека"
     }
   }
 }

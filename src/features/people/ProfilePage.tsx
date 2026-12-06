@@ -18,6 +18,7 @@ import {
   IconAffiliate,
   IconArrowLeft,
   IconCrop,
+  IconFileTypePdf,
   IconPencil,
   IconSitemap,
   IconTrash,
@@ -42,6 +43,7 @@ import { useOwnerMedia } from "../media/useMediaList";
 import { NoteView } from "../notes/NoteView";
 import { usePlaceIndex } from "../places/usePlaceIndex";
 import { AssociationsSection } from "../relations/AssociationsSection";
+import { PersonTasks } from "../tasks/PersonTasks";
 import { LabelBadges, LabelsButton } from "../relations/Labels";
 import { useLabels } from "../relations/useLabels";
 import { useSourceIndex, type SourceIndex } from "../sources/useSourceIndex";
@@ -189,7 +191,15 @@ export function ProfilePage() {
 
   return (
     <Stack gap="lg" maw={960}>
-      {back}
+      <Group justify="space-between">
+        {back}
+        <Anchor component={Link} to={`/reports?kind=profile&person=${person.id}`} size="sm">
+          <Group gap={4}>
+            <IconFileTypePdf size={14} />
+            {t("reports.pdf")}
+          </Group>
+        </Anchor>
+      </Group>
       <Group justify="space-between" align="flex-start" wrap="nowrap">
         <Group gap="md" wrap="nowrap">
           {person.photo ? (
@@ -405,6 +415,10 @@ export function ProfilePage() {
             </Stack>
           )
         )}
+      </Section>
+
+      <Section title={t("tasks.title")}>
+        <PersonTasks personId={person.id} />
       </Section>
 
       {person.note && (
