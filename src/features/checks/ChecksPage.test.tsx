@@ -125,6 +125,6 @@ describe("the data checks", () => {
     renderApp("/checks");
     expect(await screen.findByText("Не са открити грешки.")).toBeVisible();
     const links = screen.getAllByRole("link").map((link) => link.textContent);
-    expect(links.indexOf("Проверка за грешки")).toBe(links.indexOf("Календар") + 1);
+    expect(links.indexOf("Проверка за грешки")).toBe(links.indexOf("Статистика") + 1);
   });
 });

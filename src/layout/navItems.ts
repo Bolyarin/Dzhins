@@ -5,6 +5,7 @@ import {
   IconAffiliate,
   IconBook,
   IconCalendar,
+  IconChartBar,
   IconCopy,
   IconListCheck,
   IconChartArcs,
@@ -31,6 +32,7 @@ export type TreeNavKey =
   | "sources"
   | "media"
   | "calendar"
+  | "statistics"
   | "checks"
   | "duplicates"
   | "relationship"
@@ -60,6 +62,7 @@ export const TREE_NAV_ITEMS: readonly TreeNavItem[] = [
   { key: "sources", path: "/sources", icon: IconBook, step: "1.5" },
   { key: "media", path: "/media", icon: IconPhoto, step: "1.6" },
   { key: "calendar", path: "/calendar", icon: IconCalendar, step: "3.1" },
+  { key: "statistics", path: "/statistics", icon: IconChartBar, step: "3.2" },
   { key: "checks", path: "/checks", icon: IconListCheck, step: "2.6", tool: true },
   { key: "duplicates", path: "/duplicates", icon: IconCopy, step: "2.7", tool: true },
   { key: "relationship", path: "/relationship", icon: IconAffiliate, step: "2.8", tool: true },

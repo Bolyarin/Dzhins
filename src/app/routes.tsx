@@ -5,6 +5,7 @@ import { ChecksPage } from "../features/checks/ChecksPage";
 import { CalendarPage } from "../features/calendar/CalendarPage";
 import { DuplicatesPage } from "../features/duplicates/DuplicatesPage";
 import { RelationshipPage } from "../features/relationship/RelationshipPage";
+import { StatisticsPage } from "../features/statistics/StatisticsPage";
 import { TimelinePage } from "../features/timeline/TimelinePage";
 import { FamilyViewPage } from "../features/family/FamilyViewPage";
 import { HomePage } from "../features/home/HomePage";
@@ -35,6 +36,7 @@ export const routes: RouteObject[] = [
       { path: "sources", element: <SourcesPage /> },
       { path: "media", element: <MediaPage /> },
       { path: "calendar", element: <CalendarPage /> },
+      { path: "statistics", element: <StatisticsPage /> },
       { path: "checks", element: <ChecksPage /> },
       { path: "duplicates", element: <DuplicatesPage /> },
       { path: "relationship", element: <RelationshipPage /> },

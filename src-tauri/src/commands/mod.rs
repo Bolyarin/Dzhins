@@ -14,6 +14,7 @@ pub mod places;
 pub mod relations;
 pub mod relationship;
 pub mod sources;
+pub mod statistics;
 pub mod trees;
 
 use crate::library::Library;

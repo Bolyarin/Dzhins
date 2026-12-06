@@ -120,6 +120,7 @@ pub fn run() {
             commands::duplicates::merge_sources,
             commands::relationship::relationship,
             commands::calendar::calendar,
+            commands::statistics::statistics,
             commands::relations::associations,
             commands::relations::add_association,
             commands::relations::update_association,

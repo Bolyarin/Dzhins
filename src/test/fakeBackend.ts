@@ -52,6 +52,7 @@ import type {
 } from "../api/sources";
 import type { BackupInfo, BackupSettings, OpenTree, TreeListItem } from "../api/trees";
 import type { CalendarEntry, CalendarKind } from "../api/calendar";
+import type { Statistics } from "../api/statistics";
 import { dayNumber, julianToGregorian, type DateValue } from "../lib/dates";
 
 export const DEFAULT_FOLDER = "C:\\Users\\me\\Documents\\Dzhins";
@@ -292,6 +293,10 @@ export class FakeBackend {
   /** What `duplicates` offers (see `addDuplicates`), and the pairs marked "not duplicates". */
   duplicatePairs: { kind: DuplicateKind; first: number; second: number }[] = [];
   notDuplicates = new Set<string>();
+  /** What `statistics` answers, with the longest-lived people given by id; by default
+   * only the number of people. */
+  statisticsAnswer:
+    (Omit<Statistics, "oldest"> & { oldest: { person: number; years: number }[] }) | null = null;
   /** What `relationship` answers for a pair of people (see `setRelationship`). */
   relationships = new Map<string, Relationship>();
   /** Every merge asked for, with the choices. */
@@ -703,6 +708,37 @@ export class FakeBackend {
   }
 
   /** Like `TreeFile::timeline`. */
+  private statistics(): Statistics {
+    const answer = this.statisticsAnswer;
+    if (answer) {
+      return {
+        ...structuredClone(answer),
+        oldest: answer.oldest.map(({ person, years }) => ({ person: this.brief(person), years })),
+      };
+    }
+    const people = this.people.size;
+    return {
+      people,
+      bySex: { male: 0, female: 0, other: 0, unknown: people },
+      living: people,
+      deceased: 0,
+      couples: 0,
+      childrenPerCouple: null,
+      places: 0,
+      sources: 0,
+      media: 0,
+      maleNames: [],
+      femaleNames: [],
+      surnames: [],
+      lifespan: null,
+      maleLifespan: null,
+      femaleLifespan: null,
+      lifespanByCentury: [],
+      oldest: [],
+      birthsByDecade: [],
+    };
+  }
+
   /** Like the real calendar (spec 6.15), but a person's first exact birth (or death) is
    * the first in the list, not the earliest. */
   private calendar(months: number[]): CalendarEntry[] {
@@ -1246,6 +1282,8 @@ export class FakeBackend {
         return this.timeline(args.personId as number);
       case "calendar":
         return this.calendar(args.months as number[]);
+      case "statistics":
+        return this.statistics();
       case "family_timeline":
         return this.familyTimeline(args.familyId as number);
       case "get_family":
