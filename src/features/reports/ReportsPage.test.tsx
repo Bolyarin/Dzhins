@@ -42,9 +42,9 @@ function openTree() {
 
 /** What was saved, with the PDF as text. */
 function savedReports(backend: FakeBackend) {
-  return backend.callsTo("save_report").map(({ path, pdf }) => ({
+  return backend.callsTo("save_export").map(({ path, data }) => ({
     path,
-    start: atob(pdf as string).slice(0, 5),
+    start: atob(data as string).slice(0, 5),
   }));
 }
 
@@ -81,7 +81,7 @@ describe("reports", () => {
 
     await user.click(screen.getByRole("button", { name: "Отвори" }));
     await waitFor(() =>
-      expect(backend.callsTo("open_report")).toEqual([{ path: `${DESKTOP}\\Иван.pdf` }]),
+      expect(backend.callsTo("open_export")).toEqual([{ path: `${DESKTOP}\\Иван.pdf` }]),
     );
   }, 30_000);
 

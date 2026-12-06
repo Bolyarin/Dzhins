@@ -866,7 +866,68 @@
     "fit": "Побери в екрана",
     "more": "Има още поколения",
     "wholeCount_one": "{{shown, number}} от {{count, number}} човек в дървото",
-    "wholeCount_other": "{{shown, number}} от {{count, number}} души в дървото"
+    "wholeCount_other": "{{shown, number}} от {{count, number}} души в дървото",
+    "export": {
+      "button": "Печат и експорт",
+      "dialogTitle": "Печат и експорт на диаграмата",
+      "format": "Формат",
+      "formats": {
+        "pdf": "PDF",
+        "png": "PNG",
+        "svg": "SVG"
+      },
+      "pages": "Страници",
+      "modes": {
+        "fit": "На една страница",
+        "poster": "Плакат в реален размер",
+        "tiles": "На няколко страници"
+      },
+      "paper": "Размер",
+      "orientation": "Ориентация",
+      "orientations": {
+        "portrait": "портрет",
+        "landscape": "пейзаж"
+      },
+      "scale": "Мащаб",
+      "withTitle": "Със заглавие",
+      "withTitleHint": "Отгоре заглавието, а отдолу името на дървото и датата.",
+      "info": {
+        "fit": "1 страница {{paper}}, {{orientation}}; диаграмата е {{percent}} % от нормалния си размер.",
+        "poster": "1 страница {{width}} × {{height}} см.",
+        "posterSmaller": "Смалена е до {{percent}} %, защото страница в PDF е най-много 5 м.",
+        "tiles_one": "{{count}} страница ({{columns}} × {{rows}}, без празните).",
+        "tiles_other": "{{count}} страници ({{columns}} × {{rows}}, без празните).",
+        "tooMany": "Страниците биха били {{count}}, а най-много са {{max}}. Изберете по-малък мащаб или A3.",
+        "png": "{{width}} × {{height}} точки.",
+        "pngSmaller": "Мащабът е намален до {{scale}}×, за да не е картинката твърде голяма.",
+        "svg": "Векторна картинка; снимките са вградени."
+      },
+      "printHint": "За печат запишете PDF-а, отворете го и го отпечатайте от програмата за PDF.",
+      "save": "Запази…",
+      "saved": "Записано в {{path}}.",
+      "open": "Отвори",
+      "close": "Затвори",
+      "filter": {
+        "pdf": "PDF документ",
+        "png": "PNG картинка",
+        "svg": "SVG картинка"
+      },
+      "title": {
+        "ancestors": "Предци на {{name}}",
+        "descendants": "Потомци на {{name}}",
+        "hourglass": "Предци и потомци на {{name}}",
+        "fan": "Предци на {{name}}",
+        "whole": "Цялото дърво на {{name}}"
+      },
+      "file": {
+        "ancestors": "предци на {{name}}",
+        "descendants": "потомци на {{name}}",
+        "hourglass": "пясъчен часовник на {{name}}",
+        "fan": "ветрило на {{name}}",
+        "whole": "цялото дърво на {{name}}"
+      },
+      "pageLabel": "{{title}} · ред {{row}}, колона {{column}} · стр. {{page}} от {{pages}}"
+    }
   },
   "backups": {
     "title": "Резервни копия на „{{name}}“",

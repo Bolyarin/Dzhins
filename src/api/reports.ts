@@ -110,7 +110,4 @@ export const reportsApi = {
     invoke<AncestorEntry[]>("report_ancestors", { personId, generations }),
   descendants: (personId: number, generations: number) =>
     invoke<DescendantReport>("report_descendants", { personId, generations }),
-  /** Writes a PDF (as base64) to a full path ending in ".pdf". */
-  save: (path: string, pdf: string) => invoke<void>("save_report", { path, pdf }),
-  open: (path: string) => invoke<void>("open_report", { path }),
 };

@@ -10,7 +10,7 @@ import {
   Text,
   Tooltip,
 } from "@mantine/core";
-import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react";
+import { IconFocusCentered, IconMinus, IconPlus, IconPrinter } from "@tabler/icons-react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -29,13 +29,15 @@ import { ViewHeader } from "../family/FamilyViewPage";
 import { rememberFocus, useViewFocus } from "../family/focus";
 import { PersonPanel } from "../family/PersonPanel";
 import { usePersonActions } from "../family/usePersonActions";
-import { useNameFormat } from "../people/names";
+import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
 import { useStoredValue } from "../settings/preferences";
 import { GENERATION_CHOICES, generationSettings } from "./generations";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
 import { ChartBox } from "./ChartBox";
+import { ChartExportDialog } from "./ChartExportDialog";
+import type { ExportChart } from "./exportDrawing";
 import { layoutFan } from "./fan";
 import { layoutWhole } from "./whole";
 import { FanPlace } from "./FanPlace";
@@ -182,8 +184,9 @@ function Chart({
   onMissing: () => void;
 }) {
   const { t } = useTranslation();
-  const { revision } = useOpenTree();
+  const { tree, revision } = useOpenTree();
   const settings = useBoxSettings();
+  const [exporting, setExporting] = useState(false);
   const nameFormat = useNameFormat();
   const [data, setData] = useState<{ generations: number; chart: ChartData } | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -233,6 +236,18 @@ function Chart({
     [data],
   );
   const bounds = layout?.bounds ?? fan?.bounds ?? null;
+  const exportChart = useMemo(
+    (): ExportChart | null =>
+      layout ? { kind: "boxes", layout } : fan ? { kind: "fan", fan } : null,
+    [layout, fan],
+  );
+  const focusPerson =
+    layout?.boxes.find((box) => box.person.id === focus)?.person ??
+    fan?.places.find((place) => place.ring === 0)?.person ??
+    null;
+  const focusName = focusPerson
+    ? formatName(focusPerson.name, nameFormat) || t("people.unnamed")
+    : "";
   // The outline of the selected place is drawn again on top of its neighbours.
   const selectedPlace = fan?.places.find((place) => place.person?.id === selected);
 
@@ -430,6 +445,17 @@ function Chart({
           </Text>
         )}
         <Stack gap={4} className={classes.controls}>
+          <Tooltip label={t("charts.export.button")} position="left">
+            <ActionIcon
+              variant="default"
+              size="lg"
+              mb={8}
+              aria-label={t("charts.export.button")}
+              onClick={() => setExporting(true)}
+            >
+              <IconPrinter size={18} />
+            </ActionIcon>
+          </Tooltip>
           <Tooltip label={t("charts.zoomIn")} position="left">
             <ActionIcon
               variant="default"
@@ -467,6 +493,16 @@ function Chart({
         />
       </div>
       {actions.elements}
+      {exportChart && tree && (
+        <ChartExportDialog
+          opened={exporting}
+          onClose={() => setExporting(false)}
+          kind={kind}
+          chart={exportChart}
+          personName={focusName}
+          tree={tree}
+        />
+      )}
     </div>
   );
 }

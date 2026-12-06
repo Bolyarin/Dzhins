@@ -6,6 +6,7 @@
 pub mod calendar;
 pub mod checks;
 pub mod duplicates;
+pub mod exports;
 pub mod families;
 pub mod gedcom;
 pub mod media;

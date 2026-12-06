@@ -1416,8 +1416,8 @@ export class FakeBackend {
         return this.reportAncestors(args.personId as number, args.generations as number);
       case "report_descendants":
         return this.reportDescendants(args.personId as number, args.generations as number);
-      case "save_report":
-      case "open_report":
+      case "save_export":
+      case "open_export":
         return null;
       case "family_timeline":
         return this.familyTimeline(args.familyId as number);

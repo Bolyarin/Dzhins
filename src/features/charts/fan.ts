@@ -144,3 +144,11 @@ export function layoutFan(root: AncestorNode, generations: number): FanLayout {
     bounds: { x: -outer, y: -outer, width: 2 * outer, height: outer + MARGIN },
   };
 }
+
+/** The room along the texts of a place: its width along the arc, or the ring for radial texts. */
+export function fanTextWidth(place: FanPlace): number {
+  if (place.text.kind === "centre") return FAN_CENTRE_RADIUS * 1.6;
+  if (place.text.kind === "radial") return place.text.width;
+  const radius = Math.hypot(place.x, place.y);
+  return radius * (Math.PI / 2 ** place.ring) - 12;
+}

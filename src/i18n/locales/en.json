@@ -866,7 +866,68 @@
     "fit": "Fit to screen",
     "more": "More generations",
     "wholeCount_one": "{{shown, number}} of {{count, number}} person in the tree",
-    "wholeCount_other": "{{shown, number}} of {{count, number}} people in the tree"
+    "wholeCount_other": "{{shown, number}} of {{count, number}} people in the tree",
+    "export": {
+      "button": "Print and export",
+      "dialogTitle": "Print and export the chart",
+      "format": "Format",
+      "formats": {
+        "pdf": "PDF",
+        "png": "PNG",
+        "svg": "SVG"
+      },
+      "pages": "Pages",
+      "modes": {
+        "fit": "On one page",
+        "poster": "Poster in full size",
+        "tiles": "On several pages"
+      },
+      "paper": "Size",
+      "orientation": "Orientation",
+      "orientations": {
+        "portrait": "portrait",
+        "landscape": "landscape"
+      },
+      "scale": "Scale",
+      "withTitle": "With a title",
+      "withTitleHint": "The title at the top, and the tree and the date at the bottom.",
+      "info": {
+        "fit": "1 page {{paper}}, {{orientation}}; the chart is {{percent}}% of its normal size.",
+        "poster": "1 page {{width}} × {{height}} cm.",
+        "posterSmaller": "It is shrunk to {{percent}}%, because a PDF page is at most 5 m.",
+        "tiles_one": "{{count}} page ({{columns}} × {{rows}}, without the empty ones).",
+        "tiles_other": "{{count}} pages ({{columns}} × {{rows}}, without the empty ones).",
+        "tooMany": "There would be {{count}} pages, and at most {{max}} are made. Choose a smaller scale or A3.",
+        "png": "{{width}} × {{height}} pixels.",
+        "pngSmaller": "The scale is reduced to {{scale}}×, so that the picture is not too big.",
+        "svg": "A vector picture; the photos are inside it."
+      },
+      "printHint": "To print, save the PDF, open it and print it from your PDF program.",
+      "save": "Save…",
+      "saved": "Saved to {{path}}.",
+      "open": "Open",
+      "close": "Close",
+      "filter": {
+        "pdf": "PDF document",
+        "png": "PNG picture",
+        "svg": "SVG picture"
+      },
+      "title": {
+        "ancestors": "Ancestors of {{name}}",
+        "descendants": "Descendants of {{name}}",
+        "hourglass": "Ancestors and descendants of {{name}}",
+        "fan": "Ancestors of {{name}}",
+        "whole": "The whole tree of {{name}}"
+      },
+      "file": {
+        "ancestors": "ancestors of {{name}}",
+        "descendants": "descendants of {{name}}",
+        "hourglass": "hourglass of {{name}}",
+        "fan": "fan of {{name}}",
+        "whole": "whole tree of {{name}}"
+      },
+      "pageLabel": "{{title}} · row {{row}}, column {{column}} · page {{page}} of {{pages}}"
+    }
   },
   "backups": {
     "title": "Backups of “{{name}}”",

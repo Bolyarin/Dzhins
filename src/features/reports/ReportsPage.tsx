@@ -20,11 +20,13 @@ import { Navigate, useSearchParams } from "react-router";
 import { pickSaveFile } from "../../api/dialogs";
 import { errorMessage } from "../../api/errors";
 import { familiesApi, type FamilyBrief, type PersonBrief } from "../../api/families";
+import { exportsApi } from "../../api/exports";
 import { mediaUrls } from "../../api/media";
 import { peopleApi } from "../../api/people";
 import { REPORT_KINDS, reportsApi, type ReportKind } from "../../api/reports";
 import type { OpenTree } from "../../api/trees";
 import { useFormatDate } from "../dates/dateFormat";
+import { dataUrlOf } from "../media/dataUrls";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
@@ -47,24 +49,6 @@ const DEFAULT_GENERATIONS: Record<"ancestors" | "descendants", number> = {
 
 const isKind = (value: string | null): value is ReportKind =>
   (REPORT_KINDS as readonly string[]).includes(value ?? "");
-
-/** The profile photo as a data URL, or null if it cannot be read. */
-async function photoData(person: PersonBrief): Promise<string | null> {
-  if (!person.photo) return null;
-  try {
-    const response = await fetch(mediaUrls.avatar(person.photo.key, person.photo.crop));
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
-}
 
 /** PDF reports: profile, family group sheet, ancestors, descendants (spec 7.4). */
 export function ReportsPage() {
@@ -180,7 +164,10 @@ function ReportsForm({ tree }: { tree: OpenTree }) {
         case "profile": {
           const report = await reportsApi.profile(chosen);
           const subject = report.person.person;
-          const photo = hideLiving && !subject.deceased ? null : await photoData(subject);
+          const photo =
+            !subject.photo || (hideLiving && !subject.deceased)
+              ? null
+              : await dataUrlOf(mediaUrls.avatar(subject.photo.key, subject.photo.crop));
           doc = profileDoc(report, { ...ctx, photo });
           break;
         }
@@ -194,7 +181,7 @@ function ReportsForm({ tree }: { tree: OpenTree }) {
           doc = descendantsDoc(await reportsApi.descendants(chosen, generations.descendants), ctx);
           break;
       }
-      await reportsApi.save(path, await pdfBase64(doc));
+      await exportsApi.save(path, await pdfBase64(doc));
       setSaved(path);
     } catch (err) {
       setError(errorMessage(t, err));
@@ -294,7 +281,7 @@ function ReportsForm({ tree }: { tree: OpenTree }) {
         <Alert color="green" icon={<IconCircleCheck size={18} />}>
           <Group justify="space-between" wrap="nowrap">
             <Text size="sm">{t("reports.saved", { path: saved })}</Text>
-            <Button size="xs" variant="default" onClick={() => void reportsApi.open(saved)}>
+            <Button size="xs" variant="default" onClick={() => void exportsApi.open(saved)}>
               {t("reports.open")}
             </Button>
           </Group>

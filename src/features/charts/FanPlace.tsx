@@ -5,7 +5,7 @@ import { lifespan } from "../families/relatives";
 import { formatName, type NameFormat } from "../people/names";
 import type { BoxSettings } from "../family/boxSettings";
 import classes from "./Chart.module.css";
-import { FAN_CENTRE_RADIUS, type FanPlace as Place } from "./fan";
+import { fanTextWidth, type FanPlace as Place } from "./fan";
 import { fitText } from "./layout";
 
 interface FanPlaceProps {
@@ -16,14 +16,6 @@ interface FanPlaceProps {
   onSelect: (person: PersonBrief) => void;
   onOpen: (person: PersonBrief) => void;
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
-}
-
-/** The room along a text: the width of the place for texts along the arc. */
-function textWidth(place: Place): number {
-  if (place.text.kind === "centre") return FAN_CENTRE_RADIUS * 1.6;
-  if (place.text.kind === "radial") return place.text.width;
-  const radius = Math.hypot(place.x, place.y);
-  return radius * (Math.PI / 2 ** place.ring) - 12;
 }
 
 /** A person (or an empty place) on the fan chart (spec 6.12). */
@@ -42,7 +34,7 @@ export const FanPlace = memo(function FanPlace({
 
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
   const years = lifespan(person.birth, person.death, t);
-  const width = textWidth(place);
+  const width = fanTextWidth(place);
   const nameSize = place.ring === 0 ? 14 : 12;
   const texts =
     place.lines >= 2 && years
