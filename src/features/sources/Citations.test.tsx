@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PersonData } from "../../api/people";
 import { FakeBackend, eventData, personData, sourceData, treeItem } from "../../test/fakeBackend";
+import { fill } from "../../test/fill";
 import { renderApp } from "../../test/renderApp";
 
 function openTree(...people: PersonData[]) {
@@ -34,13 +35,13 @@ describe("citations and notes in the person form", () => {
     await user.click(birth.getByRole("button", { name: "Източници" }));
     await user.click(birth.getByRole("button", { name: "Добави източник" }));
     const citation = within(birth.getByRole("group", { name: "Цитат" }));
-    await user.type(citation.getByRole("textbox", { name: "Източник" }), "Кръщелно свидетелство");
+    await fill(user, citation.getByRole("textbox", { name: "Източник" }), "Кръщелно свидетелство");
     expect(citation.getByText("Нов източник. Ще се добави при запис.")).toBeVisible();
-    await user.type(citation.getByRole("textbox", { name: "Страница" }), "№ 7");
+    await fill(user, citation.getByRole("textbox", { name: "Страница" }), "№ 7");
     await user.click(citation.getByLabelText("Надеждност"));
     await user.click(await screen.findByRole("option", { name: "първичен източник" }));
     await user.click(citation.getByRole("button", { name: "Още: дата и бележка" }));
-    await user.type(citation.getByRole("textbox", { name: "Бележка" }), "кръстник Петко");
+    await fill(user, citation.getByRole("textbox", { name: "Бележка" }), "кръстник Петко");
     await user.click(dialog.getByRole("button", { name: "Запази" }));
 
     await waitFor(() => expect(backend.callsTo("update_person")).toHaveLength(1));
@@ -69,7 +70,8 @@ describe("citations and notes in the person form", () => {
       dialog.getAllByRole("button", { name: "Добави източник" }).at(-1) as HTMLElement,
     );
     let citations = dialog.getAllByRole("group", { name: "Цитат" });
-    await user.type(
+    await fill(
+      user,
       within(citations[0] as HTMLElement).getByRole("textbox", { name: "Източник" }),
       "razhdan",
     );
@@ -77,7 +79,8 @@ describe("citations and notes in the person form", () => {
     await user.clear(
       within(citations[0] as HTMLElement).getByRole("textbox", { name: "Източник" }),
     );
-    await user.type(
+    await fill(
+      user,
       within(citations[0] as HTMLElement).getByRole("textbox", { name: "Източник" }),
       "регистър",
     );
@@ -86,7 +89,8 @@ describe("citations and notes in the person form", () => {
     await user.click(dialog.getByRole("button", { name: "Източници на името" }));
     await user.click(dialog.getAllByRole("button", { name: "Добави източник" })[0] as HTMLElement);
     citations = dialog.getAllByRole("group", { name: "Цитат" });
-    await user.type(
+    await fill(
+      user,
       within(citations[0] as HTMLElement).getByRole("textbox", { name: "Източник" }),
       "Регистър за ражданията",
     );
