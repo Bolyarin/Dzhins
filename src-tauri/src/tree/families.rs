@@ -912,7 +912,7 @@ fn already_related(message: &str) -> AppError {
 mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::events::{EventKind, PlaceRef};
     use crate::tree::people::tests::{new_tree, person};
 
@@ -1502,5 +1502,34 @@ mod tests {
         stranger.family_id = Some(couple);
         let error = tree.add_relative(other, stranger).unwrap_err();
         assert_eq!(error.code, ErrorCode::RecordNotFound);
+    }
+
+    fn born_at(given: &str, time: Option<&str>) -> PersonData {
+        let mut data = person(given, "");
+        data.events = vec![EventData {
+            date: Some(date(DateKind::Plain, on(1920, 3, 5))),
+            time: time.map(String::from),
+            ..EventData::new(EventKind::Birth)
+        }];
+        data
+    }
+
+    #[test]
+    fn twins_go_by_the_time_of_birth() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();
+        for (given, time) in [
+            ("Без час", None),
+            ("Втори", Some("14:45")),
+            ("Първи", Some("09:30")),
+            ("Също без час", None),
+        ] {
+            add(&mut tree, ivan, RelativeKind::Child, born_at(given, time));
+        }
+        let family = tree.person_family(ivan).unwrap();
+        assert_eq!(
+            children(&family.couples[0]),
+            vec!["Първи", "Втори", "Без час", "Също без час"]
+        );
     }
 }

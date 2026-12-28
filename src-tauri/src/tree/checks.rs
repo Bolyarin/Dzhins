@@ -828,7 +828,7 @@ impl TreeFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::dates::{Calendar, DateKind, day_number};
     use crate::tree::events::EventData;
     use crate::tree::families::{ChildData, FamilyData, FamilyKind};
@@ -1084,5 +1084,63 @@ mod tests {
         assert_eq!(date(DateKind::After, year(1890)).bounds().1, None);
         assert_eq!(whole_years(last.unwrap(), first.unwrap()), 0);
         assert_eq!(whole_years(first.unwrap() + 400, first.unwrap()), -1);
+    }
+
+    #[test]
+    fn a_birth_registered_before_it_happened_is_found() {
+        let day = |month, day| date(DateKind::Plain, on(1890, month, day));
+        let text = DateValue {
+            kind: DateKind::Text,
+            start: None,
+            text: "преди войната".into(),
+            ..day(1, 1)
+        };
+        for (registered, found) in [
+            (day(3, 4), true),
+            (date(DateKind::Before, on(1890, 3, 5)), true),
+            (day(3, 5), false),
+            (day(4, 12), false),
+            // Can still be the same day or later.
+            (date(DateKind::About, on(1890, 3, 1)), false),
+            (date(DateKind::Plain, year(1890)), false),
+            (text, false),
+        ] {
+            let (_dir, mut tree) = new_tree();
+            let mut data = person("Иван", "");
+            data.events = vec![EventData {
+                registered: Some(registered.clone()),
+                ..event(EventKind::Birth, day(3, 5))
+            }];
+            tree.create_person(data).unwrap();
+            let issues = tree.check_tree(CheckSettings::default()).unwrap();
+            assert_eq!(issues.len(), usize::from(found), "{registered:?}");
+            if found {
+                assert_eq!(issues[0].kind, IssueKind::RegisteredBeforeBirth);
+                assert_eq!(issues[0].event.as_ref().unwrap().kind, EventKind::Birth);
+                assert_eq!(issues[0].compared, Some(registered));
+            }
+        }
+    }
+
+    #[test]
+    fn a_marriage_with_both_rites_gives_one_finding() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = life("Иван", Sex::Male, Some(1880), Some(1910));
+        let ivan = tree.create_person(ivan).unwrap();
+        let maria = life("Мария", Sex::Female, Some(1885), None);
+        let maria = tree.create_person(maria).unwrap();
+        let both = EventData {
+            both_rites: true,
+            ..in_year(EventKind::CivilMarriage, 1920)
+        };
+        couple(&mut tree, [ivan, maria], vec![both], &[]);
+        let issues: Vec<Issue> = tree
+            .check_tree(CheckSettings::default())
+            .unwrap()
+            .into_iter()
+            .filter(|issue| issue.kind == IssueKind::CoupleEventAfterDeath)
+            .collect();
+        assert_eq!(issues.len(), 1);
+        assert!(issues[0].event.as_ref().unwrap().both_rites);
     }
 }

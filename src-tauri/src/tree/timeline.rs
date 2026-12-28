@@ -302,7 +302,7 @@ impl TreeFile {
 mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::events::EventData;
     use crate::tree::families::{ChildRelation, NewRelative, RelativeKind, RelativeRef};
     use crate::tree::people::tests::{new_tree, person};
@@ -449,5 +449,58 @@ mod tests {
             crate::error::ErrorCode::RecordNotFound
         );
         assert!(tree.family_timeline(9999).is_err());
+    }
+
+    #[test]
+    fn events_of_a_day_go_by_time_and_a_marriage_with_both_rites_is_one() {
+        use EventKind::*;
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree
+            .create_person(life("Иван", Sex::Male, 1890, None))
+            .unwrap();
+        let on_day = |kind, time: Option<&str>| EventData {
+            date: Some(date(DateKind::Plain, on(1920, 3, 5))),
+            time: time.map(String::from),
+            ..EventData::new(kind)
+        };
+        add(
+            &mut tree,
+            ivan,
+            RelativeKind::Partner,
+            life("Елена", Sex::Female, 1895, None),
+        );
+        for (given, time) in [("Втори", Some("14:45")), ("Първи", Some("09:30"))] {
+            let mut twin = person(given, "");
+            twin.events = vec![EventData {
+                registered: Some(date(DateKind::Plain, year(1921))),
+                ..on_day(Birth, time)
+            }];
+            add(&mut tree, ivan, RelativeKind::Child, twin);
+        }
+        let couple = couples_by_date(&tree.conn, ivan).unwrap()[0];
+        let mut family = tree.get_family(couple).unwrap().data;
+        family.events = vec![EventData {
+            both_rites: true,
+            ..on_day(CivilMarriage, Some("08:00"))
+        }];
+        tree.update_family(couple, family).unwrap();
+
+        let timeline = tree.timeline(ivan).unwrap();
+        let day: Vec<_> = timeline.events[2..]
+            .iter()
+            .map(|e| (e.kind, e.time.as_deref().unwrap(), e.both_rites))
+            .collect();
+        assert_eq!(
+            day,
+            vec![
+                (CivilMarriage, "08:00", true),
+                (Birth, "09:30", false),
+                (Birth, "14:45", false),
+            ]
+        );
+        assert_eq!(
+            timeline.events[3].registered,
+            Some(date(DateKind::Plain, year(1921)))
+        );
     }
 }

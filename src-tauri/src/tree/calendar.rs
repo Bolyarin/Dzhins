@@ -329,4 +329,37 @@ mod tests {
             ErrorCode::InvalidInput
         );
     }
+
+    #[test]
+    fn a_marriage_with_both_rites_is_one_entry_and_a_birthday_is_the_day_of_birth() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree
+            .create_person(born(
+                "Иван",
+                vec![EventData {
+                    registered: Some(exact(1990, 3, 12)),
+                    ..event(EventKind::Birth, exact(1990, 3, 5))
+                }],
+            ))
+            .unwrap();
+        let (_, couple) = partner(&mut tree, ivan, born("Елена", Vec::new()));
+        let both = EventData {
+            both_rites: true,
+            ..event(EventKind::ChurchMarriage, exact(2015, 3, 14))
+        };
+        marry(&mut tree, couple, vec![both]);
+        let days: Vec<_> = tree
+            .calendar(&[3])
+            .unwrap()
+            .iter()
+            .map(|entry| (entry.kind, entry.day, entry.both_rites))
+            .collect();
+        assert_eq!(
+            days,
+            vec![
+                (EventKind::Birth, 5, false),
+                (EventKind::ChurchMarriage, 14, true)
+            ]
+        );
+    }
 }

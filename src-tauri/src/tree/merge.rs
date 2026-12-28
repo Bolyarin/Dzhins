@@ -658,7 +658,7 @@ impl TreeFile {
 mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::events::{EventData, EventKind, PlaceRef};
     use crate::tree::people::tests::{new_tree, person};
     use crate::tree::people::{OtherNameKind, PersonData, Sex};
@@ -994,5 +994,47 @@ mod tests {
             1
         );
         assert!(tree.get_source(second).is_err());
+    }
+
+    #[test]
+    fn merged_people_and_couples_keep_the_details_of_their_events() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(person("Иван", "Петров")).unwrap();
+        let mut other = person("Иван", "Петров");
+        other.events = vec![EventData {
+            date: Some(date(DateKind::Plain, on(1890, 3, 5))),
+            time: Some("14:30".into()),
+            registered: Some(date(DateKind::Plain, year(1891))),
+            ..EventData::new(EventKind::Birth)
+        }];
+        let other = tree.create_person(other).unwrap();
+        let maria = tree.create_person(person("Мария", "Петрова")).unwrap();
+        tree.conn
+            .execute_batch(&format!(
+                "INSERT INTO family (id, partner1_id, partner2_id)
+                     VALUES (1, {ivan}, {maria}), (2, {other}, {maria});"
+            ))
+            .unwrap();
+        let mut couple = tree.get_family(2).unwrap().data;
+        couple.events = vec![EventData {
+            both_rites: true,
+            ..in_year(EventKind::CivilMarriage, 1912)
+        }];
+        tree.update_family(2, couple).unwrap();
+
+        let keep_birth = PersonMerge {
+            birth: MergeBoth::Other,
+            ..all_keep()
+        };
+        tree.merge_people(ivan, other, keep_birth).unwrap();
+        let birth = &tree.get_person(ivan).unwrap().data.events[0];
+        assert_eq!(birth.time.as_deref(), Some("14:30"));
+        assert_eq!(birth.registered, Some(date(DateKind::Plain, year(1891))));
+        assert!(tree.get_family(1).unwrap().data.events[0].both_rites);
+
+        tree.undo().unwrap();
+        assert!(tree.get_family(2).unwrap().data.events[0].both_rites);
+        let birth = &tree.get_person(other).unwrap().data.events[0];
+        assert_eq!(birth.time.as_deref(), Some("14:30"));
     }
 }

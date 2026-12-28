@@ -420,7 +420,7 @@ impl TreeFile {
 mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::families::{NewRelative, RelativeKind, RelativeRef};
     use crate::tree::people::PersonData;
     use crate::tree::people::tests::{new_tree, person};
@@ -643,5 +643,26 @@ mod tests {
             "Васил"
         );
         assert!(tree.report_descendants(9999, 3).is_err());
+    }
+
+    #[test]
+    fn a_profile_has_the_details_of_the_events() {
+        let (_dir, mut tree, [ivan, _, _, _, couple, ..]) = family_tree();
+        let registered = Some(date(DateKind::Plain, year(1891)));
+        let mut data = tree.get_person(ivan).unwrap().data;
+        data.events[0].date = Some(date(DateKind::Plain, on(1890, 3, 5)));
+        data.events[0].time = Some("14:30".into());
+        data.events[0].registered = registered.clone();
+        tree.update_person(ivan, data).unwrap();
+        let mut family = tree.get_family(couple).unwrap().data;
+        family.events[0].both_rites = true;
+        tree.update_family(couple, family).unwrap();
+
+        let report = tree.report_profile(ivan).unwrap();
+        let birth = &report.person.events[0];
+        assert_eq!(birth.time.as_deref(), Some("14:30"));
+        assert_eq!(birth.registered, registered);
+        assert_eq!(report.couples[0].events.len(), 1);
+        assert!(report.couples[0].events[0].both_rites);
     }
 }

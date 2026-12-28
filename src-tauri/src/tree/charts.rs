@@ -290,7 +290,7 @@ fn descendant_node(conn: &Connection, person: i64, left: u32) -> AppResult<Desce
 mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::events::{EventData, EventKind};
     use crate::tree::families::{NewRelative, RelativeKind, RelativeRef};
     use crate::tree::people::PersonData;
@@ -615,5 +615,30 @@ mod tests {
         let (_dir, tree) = new_tree();
         assert!(tree.ancestors(7, 4).is_err());
         assert!(tree.descendants(7, 4).is_err());
+    }
+
+    fn born_at(given: &str, time: Option<&str>) -> PersonData {
+        let mut data = person(given, "");
+        data.events = vec![EventData {
+            date: Some(date(DateKind::Plain, on(1920, 3, 5))),
+            time: time.map(String::from),
+            ..EventData::new(EventKind::Birth)
+        }];
+        data
+    }
+
+    #[test]
+    fn twins_go_by_the_time_of_birth() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree.create_person(born("Иван", Sex::Male, 1890)).unwrap();
+        let ids: Vec<i64> = [None, Some("14:45"), Some("09:30"), None]
+            .into_iter()
+            .map(|time| add(&mut tree, ivan, RelativeKind::Child, born_at("Дете", time)))
+            .collect();
+        let whole = tree.whole_tree(ivan).unwrap();
+        assert_eq!(
+            whole.families[0].children,
+            vec![ids[2], ids[1], ids[0], ids[3]]
+        );
     }
 }
