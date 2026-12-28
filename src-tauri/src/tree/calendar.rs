@@ -18,6 +18,8 @@ pub struct CalendarEntry {
     pub id: i64,
     /// Birth, death, civil or church marriage.
     pub kind: EventKind,
+    /// A marriage that is both civil and church: one entry.
+    pub both_rites: bool,
     /// The date as entered (an old-style date stays old style).
     pub date: DateValue,
     /// The new-style date of the event.
@@ -87,10 +89,10 @@ impl TreeFile {
         }
         let conn = &self.conn;
         let mut stmt = conn.prepare_cached(
-            "SELECT id, kind, date, person_id, family_id FROM event
+            "SELECT id, kind, date, person_id, family_id, both_rites FROM event
              WHERE kind IN ('birth', 'death', 'civil_marriage', 'church_marriage')
                AND date IS NOT NULL
-             ORDER BY date_sort, id",
+             ORDER BY date_sort, time IS NULL, time, id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -99,6 +101,7 @@ impl TreeFile {
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<i64>>(3)?,
                 row.get::<_, Option<i64>>(4)?,
+                row.get::<_, bool>(5)?,
             ))
         })?;
 
@@ -107,7 +110,7 @@ impl TreeFile {
         let mut briefs = HashMap::new();
         let mut entries = Vec::new();
         for row in rows {
-            let (id, kind, date, person, family) = row?;
+            let (id, kind, date, person, family, both_rites) = row?;
             let kind = EventKind::parse(&kind)?;
             let Some(date) = date_from_column(date)? else {
                 continue;
@@ -148,6 +151,7 @@ impl TreeFile {
             entries.push(CalendarEntry {
                 id,
                 kind,
+                both_rites,
                 date,
                 year,
                 month,
@@ -183,14 +187,8 @@ mod tests {
 
     fn event(kind: EventKind, date: DateValue) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 
@@ -329,6 +327,39 @@ mod tests {
         assert_eq!(
             tree.calendar(&[13]).unwrap_err().code,
             ErrorCode::InvalidInput
+        );
+    }
+
+    #[test]
+    fn a_marriage_with_both_rites_is_one_entry_and_a_birthday_is_the_day_of_birth() {
+        let (_dir, mut tree) = new_tree();
+        let ivan = tree
+            .create_person(born(
+                "Иван",
+                vec![EventData {
+                    registered: Some(exact(1990, 3, 12)),
+                    ..event(EventKind::Birth, exact(1990, 3, 5))
+                }],
+            ))
+            .unwrap();
+        let (_, couple) = partner(&mut tree, ivan, born("Елена", Vec::new()));
+        let both = EventData {
+            both_rites: true,
+            ..event(EventKind::ChurchMarriage, exact(2015, 3, 14))
+        };
+        marry(&mut tree, couple, vec![both]);
+        let days: Vec<_> = tree
+            .calendar(&[3])
+            .unwrap()
+            .iter()
+            .map(|entry| (entry.kind, entry.day, entry.both_rites))
+            .collect();
+        assert_eq!(
+            days,
+            vec![
+                (EventKind::Birth, 5, false),
+                (EventKind::ChurchMarriage, 14, true)
+            ]
         );
     }
 }

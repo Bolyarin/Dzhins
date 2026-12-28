@@ -23,6 +23,12 @@ pub struct ReportEvent {
     pub kind: EventKind,
     pub custom_kind: String,
     pub date: Option<DateValue>,
+    /// "HH:MM" of an exact date.
+    pub time: Option<String>,
+    /// When a birth was registered.
+    pub registered: Option<DateValue>,
+    /// A marriage that is both civil and church.
+    pub both_rites: bool,
     /// "Баня, Пловдив, България", or "".
     pub place: String,
     pub description: String,
@@ -161,6 +167,9 @@ fn report_event(conn: &Connection, event: &EventData) -> AppResult<ReportEvent> 
         kind: event.kind,
         custom_kind: event.custom_kind.clone(),
         date: event.date.clone(),
+        time: event.time.clone(),
+        registered: event.registered.clone(),
+        both_rites: event.both_rites,
         place,
         description: event.description.clone(),
     })
@@ -411,21 +420,16 @@ impl TreeFile {
 mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
-    use crate::tree::dates::tests::{date, year};
+    use crate::tree::dates::tests::{date, on, year};
     use crate::tree::families::{NewRelative, RelativeKind, RelativeRef};
     use crate::tree::people::PersonData;
     use crate::tree::people::tests::{new_tree, person};
 
     fn event(kind: EventKind, in_year: i32, place: Option<&str>) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(in_year))),
             place: place.map(|p| PlaceRef::New(p.to_string())),
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 
@@ -639,5 +643,26 @@ mod tests {
             "Васил"
         );
         assert!(tree.report_descendants(9999, 3).is_err());
+    }
+
+    #[test]
+    fn a_profile_has_the_details_of_the_events() {
+        let (_dir, mut tree, [ivan, _, _, _, couple, ..]) = family_tree();
+        let registered = Some(date(DateKind::Plain, year(1891)));
+        let mut data = tree.get_person(ivan).unwrap().data;
+        data.events[0].date = Some(date(DateKind::Plain, on(1890, 3, 5)));
+        data.events[0].time = Some("14:30".into());
+        data.events[0].registered = registered.clone();
+        tree.update_person(ivan, data).unwrap();
+        let mut family = tree.get_family(couple).unwrap().data;
+        family.events[0].both_rites = true;
+        tree.update_family(couple, family).unwrap();
+
+        let report = tree.report_profile(ivan).unwrap();
+        let birth = &report.person.events[0];
+        assert_eq!(birth.time.as_deref(), Some("14:30"));
+        assert_eq!(birth.registered, registered);
+        assert_eq!(report.couples[0].events.len(), 1);
+        assert!(report.couples[0].events[0].both_rites);
     }
 }

@@ -244,6 +244,8 @@ pub struct Person {
 pub struct EventSummary {
     pub date: Option<DateValue>,
     pub sort_day: Option<i64>,
+    /// "HH:MM" of an exact date.
+    pub time: Option<String>,
     /// The full name of the place ("Баня, Пловдив, България"); "" without a place.
     pub place: String,
 }
@@ -314,14 +316,14 @@ fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64,
     // used, and every brief of one person would read all the events (whole tree, 6.13).
     let mut stmt = match person {
         None => conn.prepare_cached(
-            "SELECT person_id, kind, date, date_sort, place_id FROM event
+            "SELECT person_id, kind, date, date_sort, place_id, time FROM event
              WHERE person_id IS NOT NULL AND kind IN ('birth', 'baptism', 'death', 'burial')
-             ORDER BY person_id, date_sort IS NULL, date_sort, id",
+             ORDER BY person_id, date_sort IS NULL, date_sort, time IS NULL, time, id",
         )?,
         Some(_) => conn.prepare_cached(
-            "SELECT person_id, kind, date, date_sort, place_id FROM event
+            "SELECT person_id, kind, date, date_sort, place_id, time FROM event
              WHERE person_id = ?1 AND kind IN ('birth', 'baptism', 'death', 'burial')
-             ORDER BY date_sort IS NULL, date_sort, id",
+             ORDER BY date_sort IS NULL, date_sort, time IS NULL, time, id",
         )?,
     };
     let params: Vec<i64> = person.into_iter().collect();
@@ -332,17 +334,19 @@ fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64,
             row.get::<_, Option<String>>(2)?,
             row.get::<_, Option<i64>>(3)?,
             row.get::<_, Option<i64>>(4)?,
+            row.get::<_, Option<String>>(5)?,
         ))
     })?;
     let mut people: HashMap<i64, LifeEvents> = HashMap::new();
     for row in rows {
-        let (person_id, kind, date, sort_day, place_id) = row?;
+        let (person_id, kind, date, sort_day, place_id, time) = row?;
         let life = people.entry(person_id).or_default();
         let kind = EventKind::parse(&kind)?;
-        let summary = |date| -> AppResult<EventSummary> {
+        let summary = |date, time| -> AppResult<EventSummary> {
             Ok(EventSummary {
                 date: date_from_column(date)?,
                 sort_day,
+                time,
                 place: place_id.map(title).transpose()?.unwrap_or_default(),
             })
         };
@@ -352,13 +356,13 @@ fn life_events(conn: &Connection, person: Option<i64>) -> AppResult<HashMap<i64,
                     life.born_on = sort_day;
                 }
                 if kind == EventKind::Birth && life.birth.is_none() {
-                    life.birth = Some(summary(date)?);
+                    life.birth = Some(summary(date, time)?);
                 }
             }
             _ => {
                 life.died = true;
                 if kind == EventKind::Death && life.death.is_none() {
-                    life.death = Some(summary(date)?);
+                    life.death = Some(summary(date, time)?);
                 }
             }
         }
@@ -1148,14 +1152,9 @@ pub(crate) mod tests {
 
     fn event(kind: EventKind, date: Option<DateValue>, place: Option<PlaceRef>) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date,
             place,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

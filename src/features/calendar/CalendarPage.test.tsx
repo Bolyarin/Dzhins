@@ -82,6 +82,23 @@ describe("the calendar", () => {
     expect(rows.at(-1)).toContain("Мара Петрова — навършва 76 г.");
   });
 
+  it("has one anniversary for a marriage with both rites", async () => {
+    const { backend, ids } = openTree();
+    backend.addFamilies(
+      familyData(ids.georgi as number, null, [], {
+        events: [{ ...eventData("civil_marriage", on(1919, 3, 20)), bothRites: true }],
+      }),
+    );
+    renderApp("/calendar");
+
+    const next = await screen.findByRole("list", { name: "Следващите 30 дни" });
+    // The day is a list item too, with its entries inside.
+    const rows = texts(next).filter((row) => /^Георги.*брак/.test(row));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("107 г. от гражданския и църковния брак");
+    expect(rows[0]).toContain("Граждански и църковен брак: 20 март 1919");
+  });
+
   it("moves between months and shows the chosen day", async () => {
     const user = userEvent.setup();
     openTree();

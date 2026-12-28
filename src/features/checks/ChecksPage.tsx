@@ -32,6 +32,7 @@ import { errorMessage } from "../../api/errors";
 import type { PersonBrief } from "../../api/families";
 import { compareText } from "../../lib/collation";
 import { useFormatDate } from "../dates/dateFormat";
+import { eventLabel } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
@@ -146,13 +147,8 @@ export function ChecksPage() {
   const message = (issue: Issue): ReactNode => {
     const sex = issue.person.sex;
     const event = issue.event;
-    const eventName = event
-      ? event.kind === "other" && event.customKind
-        ? event.customKind
-        : t(`eventKinds.${event.kind}`)
-      : "";
     const text = t(`checks.messages.${messageKey(issue.kind)}`, {
-      event: eventName,
+      event: event ? eventLabel(t, event) : "",
       date: event ? formatDate(event.date) : "",
       compared: formatDate(issue.compared),
       years: issue.years ?? 0,

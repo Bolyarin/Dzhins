@@ -105,6 +105,30 @@ describe("the timeline", () => {
     expect(screen.queryByRole("checkbox", { name: "Събития на роднините" })).toBeNull();
   });
 
+  it("shows the time, when a birth was registered and one marriage with both rites", async () => {
+    const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
+    const [ivan] = backend.addPeople(
+      personData("Иван", "Петров", {
+        events: [
+          { ...eventData("birth", on(1890, 3, 5)), time: "14:30", registered: on(1891, 4, 12) },
+        ],
+      }),
+    ) as [number];
+    backend.addFamilies(
+      familyData(ivan, null, [], {
+        events: [{ ...eventData("church_marriage", on(1919, 9, 14)), bothRites: true }],
+      }),
+    );
+    renderApp(`/timeline/${ivan}`);
+
+    await waitFor(async () =>
+      expect((await items()).filter((row) => row.includes("брак"))).toHaveLength(1),
+    );
+    const rows = (await items()).join("\n");
+    expect(rows).toContain("5 март 1890, 14:30 (записан 12 апр. 1891)");
+    expect(rows).toContain("Граждански и църковен брак");
+  });
+
   it("is in the menu after the whole tree", async () => {
     openTree();
     renderApp("/timeline");

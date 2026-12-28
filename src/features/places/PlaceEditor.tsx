@@ -34,6 +34,7 @@ import { DateInput } from "../dates/DateInput";
 import { MediaStrip } from "../media/MediaStrip";
 import { NoteEditor } from "../notes/NoteEditor";
 import { dateToText, textToDate, useFormatDate } from "../dates/dateFormat";
+import { eventLabel } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { useOpenTree } from "../trees/treeContext";
 import { placeAndDescendants, type PlaceIndex } from "./placeIndex";
@@ -415,9 +416,7 @@ function EditorBody({
                       use.names
                         .map((name) => formatName(name, nameFormat) || t("people.unnamed"))
                         .join(t("relatives.and")),
-                      use.kind === "other" && use.customKind
-                        ? use.customKind
-                        : t(`eventKinds.${use.kind}`),
+                      eventLabel(t, use),
                       format(use.date),
                     ]
                       .filter((part) => part !== "")

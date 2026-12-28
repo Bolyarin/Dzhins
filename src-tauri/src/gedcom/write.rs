@@ -429,12 +429,24 @@ impl Writer<'_> {
     // Events
 
     fn event(&mut self, event: &XEvent) {
+        self.event_as(event, event.kind);
+        // A marriage that is both civil and church is two MARR (spec 8.2.2).
+        if event.both_rites {
+            match event.kind {
+                EventKind::CivilMarriage => self.event_as(event, EventKind::ChurchMarriage),
+                EventKind::ChurchMarriage => self.event_as(event, EventKind::CivilMarriage),
+                _ => {}
+            }
+        }
+    }
+
+    fn event_as(&mut self, event: &XEvent, kind: EventKind) {
         use EventKind as E;
         let description = event.description.trim();
         let bare = event.date.is_none() && event.place.is_none();
         let yes = if bare { "Y" } else { "" };
         // (tag, value, TYPE)
-        let (tag, value, typed): (&str, String, String) = match event.kind {
+        let (tag, value, typed): (&str, String, String) = match kind {
             E::Birth => ("BIRT", yes.into(), description.into()),
             E::Baptism => ("BAPM", yes.into(), description.into()),
             E::Death => ("DEAT", yes.into(), description.into()),
@@ -446,7 +458,7 @@ impl Writer<'_> {
             E::Engagement => ("ENGA", yes.into(), description.into()),
             E::Divorce => ("DIV", yes.into(), description.into()),
             E::CivilMarriage | E::ChurchMarriage => {
-                let marker = if event.kind == E::CivilMarriage {
+                let marker = if kind == E::CivilMarriage {
                     "Civil"
                 } else {
                     "Religious"
@@ -459,7 +471,7 @@ impl Writer<'_> {
                 ("MARR", yes.into(), typed)
             }
             E::Migration | E::Military | E::Award | E::Separation | E::Other => {
-                let name = match event.kind {
+                let name = match kind {
                     E::Other if !event.custom_kind.trim().is_empty() => {
                         event.custom_kind.trim().to_string()
                     }
@@ -475,11 +487,22 @@ impl Writer<'_> {
         self.some(2, "TYPE", &typed);
         if let Some(date) = &event.date {
             self.date(2, "DATE", date);
+            // 5.5.1 has no TIME here, but the programs read it (spec 8.2.2).
+            if let Some(time) = &event.time {
+                self.line(3, "TIME", time);
+            }
+        }
+        if let Some(date) = &event.registered {
+            self.date(2, "_REGDATE", date);
         }
         if let Some(place) = &event.place {
             self.place(2, "PLAC", place);
         }
         self.note(2, &event.note);
+        // For the programs that do not know _REGDATE.
+        if let Some(date) = &event.registered {
+            self.some(2, "NOTE", &registered_note(date, self.bulgarian));
+        }
         self.citations(2, &event.citations);
         for &item in &event.media {
             if item < self.media_paths.len() {
@@ -672,6 +695,24 @@ impl Writer<'_> {
         self.some(1, "_DESC", &media.description);
         self.note(1, &media.note);
     }
+}
+
+/// The note that says in words when a birth was registered. The import drops a note with
+/// the same text (spec 8.1.2). The brackets are left out of a free text as in the `DATE`
+/// of 5.5.1, so that both versions give the same note.
+pub(super) fn registered_note(date: &DateValue, bulgarian: bool) -> String {
+    let (value, phrase) = dates::format(date, Dialect::V7);
+    let text = phrase.map_or(value, |phrase| phrase.replace(['(', ')'], ""));
+    let text = text.trim();
+    if text.is_empty() {
+        return String::new();
+    }
+    let label = if bulgarian {
+        "записан на"
+    } else {
+        "registered on"
+    };
+    format!("{label} {text}")
 }
 
 /// The value of a `NAME`: "Д-р Иван Петров /Желев/ мл.".

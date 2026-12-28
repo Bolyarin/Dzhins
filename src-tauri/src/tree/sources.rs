@@ -349,6 +349,7 @@ pub struct CitationUse {
     /// For a cited event: its kind and date.
     pub event_kind: Option<EventKind>,
     pub event_custom_kind: String,
+    pub event_both_rites: bool,
     pub event_date: Option<DateValue>,
 }
 
@@ -674,6 +675,7 @@ fn source_usage(conn: &Connection, source: i64) -> AppResult<Vec<CitationUse>> {
             name_kind: None,
             event_kind: None,
             event_custom_kind: String::new(),
+            event_both_rites: false,
             event_date: None,
         };
         match owners {
@@ -695,8 +697,8 @@ fn source_usage(conn: &Connection, source: i64) -> AppResult<Vec<CitationUse>> {
             }
             [_, _, Some(event), _] => {
                 used.record = CitedRecord::Event;
-                let (person, family, kind, custom_kind, date) = conn.query_row(
-                    "SELECT person_id, family_id, kind, custom_kind, date FROM event WHERE id = ?1",
+                let (person, family, kind, custom_kind, date, both_rites) = conn.query_row(
+                    "SELECT person_id, family_id, kind, custom_kind, date, both_rites FROM event WHERE id = ?1",
                     [event],
                     |row| {
                         Ok((
@@ -705,11 +707,13 @@ fn source_usage(conn: &Connection, source: i64) -> AppResult<Vec<CitationUse>> {
                             row.get::<_, String>(2)?,
                             row.get::<_, String>(3)?,
                             row.get::<_, Option<String>>(4)?,
+row.get::<_, bool>(5)?,
                         ))
                     },
                 )?;
                 used.event_kind = Some(EventKind::parse(&kind)?);
                 used.event_custom_kind = custom_kind;
+                used.event_both_rites = both_rites;
                 used.event_date = date_from_column(date)?;
                 match (person, family) {
                     (Some(person), _) => {
@@ -783,14 +787,9 @@ mod tests {
 
     fn birth(citations: Vec<CitationData>) -> EventData {
         EventData {
-            id: None,
-            kind: EventKind::Birth,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(1890))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
             citations,
+            ..EventData::new(EventKind::Birth)
         }
     }
 

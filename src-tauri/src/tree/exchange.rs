@@ -14,7 +14,7 @@ use super::associations::AssociationRole;
 use super::dates::{
     DateKind, DateValue, MAX_DATE_TEXT_CHARS, date_from_column, date_values, lifespan_cutoff, today,
 };
-use super::events::{EventKind, MAX_DESCRIPTION_CHARS};
+use super::events::{EventKind, MAX_DESCRIPTION_CHARS, is_exact_day, is_marriage, is_time};
 use super::families::{ChildRelation, FamilyKind};
 use super::history::Edit;
 use super::media::{CROP_SCALE, Crop, MAX_FILE_NAME_CHARS, MediaKind, MediaOwner, insert_link};
@@ -130,6 +130,12 @@ pub struct XEvent {
     pub kind: EventKind,
     pub custom_kind: String,
     pub date: Option<DateValue>,
+    /// "HH:MM", only with an exact date.
+    pub time: Option<String>,
+    /// When a birth was registered.
+    pub registered: Option<DateValue>,
+    /// A marriage that is both civil and church.
+    pub both_rites: bool,
     pub place: Option<XPlace>,
     pub description: String,
     pub note: String,
@@ -143,6 +149,9 @@ impl XEvent {
             kind,
             custom_kind: String::new(),
             date: None,
+            time: None,
+            registered: None,
+            both_rites: false,
             place: None,
             description: String::new(),
             note: String::new(),
@@ -510,8 +519,9 @@ impl<'conn> Reader<'conn> {
         }
 
         let mut stmt = conn.prepare(
-            "SELECT id, person_id, family_id, kind, custom_kind, date, place_id, description, note
-             FROM event ORDER BY date_sort IS NULL, date_sort, id",
+            "SELECT id, person_id, family_id, kind, custom_kind, date, place_id, description, note,
+                    time, registered, both_rites
+             FROM event ORDER BY date_sort IS NULL, date_sort, time IS NULL, time, id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -524,13 +534,21 @@ impl<'conn> Reader<'conn> {
                 row.get::<_, Option<i64>>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, String>(8)?,
+                (
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, bool>(11)?,
+                ),
             ))
         })?;
         let mut events = Vec::new();
         for row in rows {
             events.push(row?);
         }
-        for (id, person, family, kind, custom_kind, date, place, description, note) in events {
+        for (id, person, family, kind, custom_kind, date, place, description, note, details) in
+            events
+        {
+            let (time, registered, both_rites) = details;
             let owner = match (person, family) {
                 (Some(person), _) => ("person_id", person),
                 (None, Some(family)) => ("family_id", family),
@@ -540,6 +558,9 @@ impl<'conn> Reader<'conn> {
                 kind: EventKind::parse(&kind)?,
                 custom_kind,
                 date: date_from_column(date)?,
+                time,
+                registered: date_from_column(registered)?,
+                both_rites,
                 place: self.place(place),
                 description,
                 note,
@@ -1035,7 +1056,17 @@ impl Writer {
             (EventKind::Other, event.kind.as_str().to_string())
         };
         let place = self.place(edit, event.place.as_ref())?;
-        let [date, date_sort] = date_values(checked_date(event.date.as_ref()).as_ref())?;
+        // The same rules as `EventData::cleaned`, but a wrong value is only left out.
+        let date = checked_date(event.date.as_ref());
+        let time = event
+            .time
+            .clone()
+            .filter(|time| is_exact_day(date.as_ref()) && is_time(time));
+        let registered =
+            checked_date(event.registered.as_ref()).filter(|_| kind == EventKind::Birth);
+        let both_rites = event.both_rites && is_marriage(kind);
+        let [date, date_sort] = date_values(date.as_ref())?;
+        let [registered, _] = date_values(registered.as_ref())?;
         let id = edit.insert(
             "event",
             &[
@@ -1044,6 +1075,9 @@ impl Writer {
                 ("custom_kind", text(&custom_kind, MAX_FIELD_CHARS)),
                 ("date", date),
                 ("date_sort", date_sort),
+                ("time", time.into()),
+                ("registered", registered),
+                ("both_rites", both_rites.into()),
                 ("place_id", place.into()),
                 (
                     "description",

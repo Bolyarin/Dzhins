@@ -8,6 +8,7 @@ import type { EventKind } from "./people";
 export const ISSUE_KINDS = [
   "deathBeforeBirth",
   "eventBeforeBirth",
+  "registeredBeforeBirth",
   "eventAfterDeath",
   "tooOld",
   "livingTooOld",
@@ -46,6 +47,8 @@ export interface IssueEvent {
   id: number;
   kind: EventKind;
   customKind: string;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
   date: DateValue;
 }
 
@@ -57,7 +60,7 @@ export interface Issue {
   /** The child, the parent or the partner it is about. */
   other: PersonBrief | null;
   event: IssueEvent | null;
-  /** The birth or death date the event is compared with. */
+  /** The date the event is compared with: a birth, a death or when it was registered. */
   compared: DateValue | null;
   years: number | null;
   dismissed: boolean;

@@ -315,7 +315,15 @@
     "customKindPlaceholder": "e.g. Godparent",
     "date": "Date",
     "place": "Place",
-    "description": "Description"
+    "description": "Description",
+    "time": "Time",
+    "timePlaceholder": "HH:MM",
+    "timeInvalid": "Enter a time from 00:00 to 23:59, e.g. 09:30.",
+    "timeCleared": "The time will be cleared on save, because the date is not exact.",
+    "registered": "Registered on",
+    "registeredOn": "registered {{date}}",
+    "bothRites": "both civil and church",
+    "bothRitesKind": "Civil and church marriage"
   },
   "eventKinds": {
     "birth": "Birth",
@@ -578,6 +586,7 @@
     "kinds": {
       "deathBeforeBirth": "Death before birth",
       "eventBeforeBirth": "Event before birth",
+      "registeredBeforeBirth": "Registered before birth",
       "eventAfterDeath": "Event after death",
       "tooOld": "Life over {{years}} years",
       "livingTooOld": "Marked living, born over {{years}} years ago",
@@ -596,6 +605,9 @@
     "messages": {
       "deathBeforeBirth": "Death ({{date}}) before birth ({{compared}})",
       "eventBeforeBirth": "{{event}} ({{date}}) before birth ({{compared}})",
+      "registeredBeforeBirth": "Registered ({{compared}}) before birth ({{date}})",
+      "registeredBeforeBirth_male": "Registered ({{compared}}) before birth ({{date}})",
+      "registeredBeforeBirth_female": "Registered ({{compared}}) before birth ({{date}})",
       "eventAfterDeath": "{{event}} ({{date}}) after death ({{compared}})",
       "tooOld": "Lives to {{years}} years ({{compared}} – {{date}})",
       "livingTooOld": "Marked living, but born {{years}} years ago ({{compared}})",
@@ -1218,7 +1230,9 @@
     "sinceCivilMarriage_one": "civil marriage {{count}} year ago",
     "sinceCivilMarriage_other": "civil marriage {{count}} years ago",
     "sinceChurchMarriage_one": "church wedding {{count}} year ago",
-    "sinceChurchMarriage_other": "church wedding {{count}} years ago"
+    "sinceChurchMarriage_other": "church wedding {{count}} years ago",
+    "sinceBothMarriages_one": "civil and church marriage {{count}} year ago",
+    "sinceBothMarriages_other": "civil and church marriage {{count}} years ago"
   },
   "statistics": {
     "overview": "Overview",

@@ -47,6 +47,7 @@ import { LabelBadges, LabelsButton } from "../relations/Labels";
 import { useLabels } from "../relations/useLabels";
 import { useSourceIndex, type SourceIndex } from "../sources/useSourceIndex";
 import { useOpenTree } from "../trees/treeContext";
+import { eventDateText, eventLabel } from "./eventText";
 import { formatName, useNameFormat } from "./names";
 import { PersonEditor, type EditorTab } from "./PersonEditor";
 
@@ -150,8 +151,6 @@ export function ProfilePage() {
   const facts = [lifespan(birth, death, t), person.sex === "unknown" ? "" : t(`sex.${person.sex}`)]
     .filter(Boolean)
     .join(" · ");
-  const eventLabel = (event: EventData) =>
-    event.kind === "other" && event.customKind ? event.customKind : t(`eventKinds.${event.kind}`);
   const placeTitle = (event: EventData) =>
     event.place && "id" in event.place ? (places?.byId.get(event.place.id)?.title ?? "") : "";
 
@@ -172,7 +171,7 @@ export function ProfilePage() {
     ),
     ...person.events.flatMap((event) =>
       event.citations.map((citation) => ({
-        about: [eventLabel(event), formatDate(event.date)].filter(Boolean).join(" · "),
+        about: [eventLabel(t, event), formatDate(event.date)].filter(Boolean).join(" · "),
         citation,
       })),
     ),
@@ -302,15 +301,17 @@ export function ProfilePage() {
                 withBorder
                 p="sm"
                 role="article"
-                aria-label={eventLabel(event)}
+                aria-label={eventLabel(t, event)}
               >
                 <Stack gap={4}>
                   <Group gap="sm" wrap="nowrap" align="baseline">
                     <Text fw={600} size="sm" miw={140}>
-                      {eventLabel(event)}
+                      {eventLabel(t, event)}
                     </Text>
                     <Stack gap={0}>
-                      {event.date && <Text size="sm">{formatDate(event.date, true)}</Text>}
+                      {(event.date || event.registered) && (
+                        <Text size="sm">{eventDateText(t, formatDate, event, true)}</Text>
+                      )}
                       {placeTitle(event) && (
                         <Text size="sm" c="dimmed">
                           {placeTitle(event)}
@@ -324,7 +325,7 @@ export function ProfilePage() {
                     <MediaStrip
                       owner={{ event: event.id }}
                       media={mediaOf({ event: event.id }) ?? []}
-                      label={eventLabel(event)}
+                      label={eventLabel(t, event)}
                       compact
                     />
                   )}

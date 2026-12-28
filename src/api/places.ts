@@ -53,6 +53,8 @@ export interface PlaceUse {
   names: NameFields[];
   kind: EventKind;
   customKind: string;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
   date: DateValue | null;
 }
 

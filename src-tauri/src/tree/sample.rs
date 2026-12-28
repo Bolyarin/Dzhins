@@ -204,16 +204,11 @@ fn sample_event(
     place_percent: usize,
 ) -> EventData {
     EventData {
-        id: None,
-        kind,
-        custom_kind: String::new(),
         date: rng.chance(95).then(|| sample_date(rng, year)),
         place: rng
             .chance(place_percent)
             .then(|| PlaceRef::Id(*rng.pick(places))),
-        description: String::new(),
-        note: String::new(),
-        citations: Vec::new(),
+        ..EventData::new(kind)
     }
 }
 

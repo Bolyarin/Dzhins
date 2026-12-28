@@ -29,6 +29,7 @@ import {
 } from "../../api/relations";
 import { useFormatDate } from "../dates/dateFormat";
 import { linkLabel } from "../media/linkLabels";
+import { eventLabel } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
@@ -71,9 +72,7 @@ export function AssociationsSection({ personId }: { personId: number }) {
   const eventText = (association: Association) => {
     const event = association.event;
     if (!event) return "";
-    const kind =
-      event.kind === "other" && event.customKind ? event.customKind : t(`eventKinds.${event.kind}`);
-    return [kind, formatDate(event.date)].filter(Boolean).join(", ");
+    return [eventLabel(t, event), formatDate(event.date)].filter(Boolean).join(", ");
   };
 
   const remove = async (association: Association) => {

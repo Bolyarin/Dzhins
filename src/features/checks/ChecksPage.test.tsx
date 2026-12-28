@@ -18,17 +18,17 @@ function openTree() {
     personData("Стоянка", "Илиева", { sex: "female" }),
   ) as number[];
   backend.addIssue("deathBeforeBirth", stoyan as number, {
-    event: { id: 1, kind: "death", customKind: "", date: on(1850) },
+    event: { id: 1, kind: "death", customKind: "", bothRites: false, date: on(1850) },
     compared: on(1890),
   });
   backend.addIssue("motherTooOld", maria as number, {
     otherId: anna as number,
-    event: { id: 2, kind: "birth", customKind: "", date: on(1948) },
+    event: { id: 2, kind: "birth", customKind: "", bothRites: false, date: on(1948) },
     years: 58,
   });
   backend.addIssue("marriedTooYoung", georgi as number, {
     otherId: stoyanka as number,
-    event: { id: 3, kind: "civil_marriage", customKind: "", date: on(1912) },
+    event: { id: 3, kind: "civil_marriage", customKind: "", bothRites: false, date: on(1912) },
     years: 12,
   });
   return { backend, maria: maria as number };
@@ -117,6 +117,25 @@ describe("the data checks", () => {
     await user.click(screen.getByRole("button", { name: "По подразбиране" }));
     expect(await group("Майка над 55 години")).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Най-възрастна майка" })).toHaveValue("55");
+  });
+
+  it("find a birth registered before it happened, and name a marriage with both rites", async () => {
+    const { backend, maria } = openTree();
+    backend.addIssue("registeredBeforeBirth", maria, {
+      event: { id: 4, kind: "birth", customKind: "", bothRites: false, date: on(1890) },
+      compared: on(1889),
+    });
+    backend.addIssue("futureEvent", maria, {
+      event: { id: 5, kind: "civil_marriage", customKind: "", bothRites: true, date: on(2190) },
+    });
+    renderApp("/checks");
+
+    expect(await group("Записан преди раждането")).toHaveTextContent(
+      "Мария Петрова — Записана (1889) преди раждането (1890)",
+    );
+    expect(await group("Събитие в бъдещето")).toHaveTextContent(
+      "Мария Петрова — Граждански и църковен брак (2190) е в бъдещето",
+    );
   });
 
   it("say so when there is nothing wrong, and are in the menu after the views", async () => {

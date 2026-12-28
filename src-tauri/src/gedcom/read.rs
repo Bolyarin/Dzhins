@@ -6,10 +6,10 @@
 
 use super::dates;
 use super::lines::Node;
-use super::write::kind_label;
+use super::write::{kind_label, registered_note};
 use crate::tree::associations::AssociationRole;
 use crate::tree::dates::DateValue;
-use crate::tree::events::EventKind;
+use crate::tree::events::{EventKind, is_exact_day, is_time};
 use crate::tree::exchange::{
     TreeData, XAssociation, XChild, XCitation, XEvent, XFamily, XMedia, XName, XPerson, XPhoto,
     XPlace, XRepository, XSource,
@@ -681,6 +681,8 @@ impl<'a> Reader<'a> {
         let mut family = XFamily::default();
         let mut notes = Vec::new();
         let mut unknown = Vec::new();
+        // The events, and whether TYPE says which marriage it is.
+        let mut events: Vec<(XEvent, bool)> = Vec::new();
         let mut kind = None;
         for child in &record.children {
             match child.tag.as_str() {
@@ -745,13 +747,15 @@ impl<'a> Reader<'a> {
                 tag if IGNORED.contains(&tag) => {}
                 tag => match family_event(tag, child.value_of("TYPE")) {
                     Some(kind) => {
-                        let event = self.event(child, kind, true);
-                        family.events.push(event);
+                        let head = child.value_of("TYPE").split(';').next();
+                        let marked = head.is_some_and(is_marriage_marker);
+                        events.push((self.event(child, kind, true), marked));
                     }
                     None => unknown_lines(child, "", &mut unknown),
                 },
             }
         }
+        family.events = fold_marriages(events);
         if family.events.iter().any(|event| {
             matches!(
                 event.kind,
@@ -847,7 +851,20 @@ impl<'a> Reader<'a> {
                         description.push(child.value.trim().to_string());
                     }
                 }
-                "DATE" => event.date = self.date(child),
+                "DATE" => {
+                    event.date = self.date(child);
+                    event.time = None;
+                    if let Some(node) = child.child("TIME") {
+                        event.time =
+                            time(&node.value).filter(|_| is_exact_day(event.date.as_ref()));
+                        if event.time.is_none() {
+                            unknown_lines(node, "DATE", &mut unknown);
+                        }
+                    }
+                }
+                "_REGDATE" if kind == EventKind::Birth && event.registered.is_none() => {
+                    event.registered = self.date(child);
+                }
                 "PLAC" => event.place = self.place(child, &mut unknown),
                 "ADDR" => {
                     let address = address(child);
@@ -875,6 +892,16 @@ impl<'a> Reader<'a> {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("; ");
+        // The export says it in a note too: not the user's (spec 8.2.2).
+        if let Some(date) = &event.registered {
+            let generated = [true, false].map(|bulgarian| registered_note(date, bulgarian));
+            if let Some(at) = notes
+                .iter()
+                .rposition(|note| generated.iter().any(|text| text == note.trim()))
+            {
+                notes.remove(at);
+            }
+        }
         event.note = self.note_html(&notes, &unknown);
         event
     }
@@ -1372,6 +1399,68 @@ fn is_marriage_marker(head: &str) -> bool {
     )
 }
 
+/// A civil and a church marriage that are equal in everything else, both with a `TYPE`
+/// that says so (`true`), are one marriage with both rites (spec 8.1.2). Not when there
+/// is more than one of either: it is not clear which belong together.
+fn fold_marriages(events: Vec<(XEvent, bool)>) -> Vec<XEvent> {
+    use EventKind::{ChurchMarriage, CivilMarriage};
+    let marked = |kind: EventKind, like: &XEvent| -> Vec<usize> {
+        events
+            .iter()
+            .enumerate()
+            .filter(|(_, (event, marked))| {
+                *marked
+                    && event.kind == kind
+                    && *event
+                        == XEvent {
+                            kind,
+                            ..like.clone()
+                        }
+            })
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let mut both = Vec::new();
+    let mut dropped = Vec::new();
+    for (index, (event, is_marked)) in events.iter().enumerate() {
+        if !*is_marked || event.kind != CivilMarriage {
+            continue;
+        }
+        if let ([_], [church]) = (
+            &marked(CivilMarriage, event)[..],
+            &marked(ChurchMarriage, event)[..],
+        ) {
+            both.push(index.min(*church));
+            dropped.push(index.max(*church));
+        }
+    }
+    events
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| !dropped.contains(index))
+        .map(|(index, (mut event, _))| {
+            event.both_rites = both.contains(&index);
+            event
+        })
+        .collect()
+}
+
+/// A `TIME` ("14:30", "9:05:12.5Z") as "HH:MM"; the seconds are not kept.
+fn time(value: &str) -> Option<String> {
+    let value = value.trim().trim_end_matches(['Z', 'z']);
+    let mut parts = value.splitn(3, ':');
+    let (hour, minute) = (parts.next().filter(|h| !h.is_empty())?, parts.next()?);
+    if let Some(seconds) = parts.next() {
+        let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
+        let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        if whole.len() != 2 || !digits(whole) || whole > "59" || !digits(fraction) {
+            return None;
+        }
+    }
+    let time = format!("{hour:0>2}:{minute}");
+    is_time(&time).then_some(time)
+}
+
 /// An app kind by its name in Bulgarian or English ("Военна служба", "Military service"),
 /// if it fits a person (`couple` false) or a couple.
 fn kind_by_name(name: &str, couple: bool) -> Option<EventKind> {
@@ -1737,6 +1826,131 @@ mod tests {
         assert_eq!(parsed.warnings.len(), 1);
         assert_eq!(parsed.warnings[0].kind, WarningKind::Date);
         assert_eq!(parsed.warnings[0].text, "около войната");
+    }
+
+    fn birth(lines: &str) -> XEvent {
+        let parsed = read_text(
+            &format!("0 @I1@ INDI\n1 NAME Иван /Петров/\n1 BIRT\n{lines}0 TRLR\n"),
+            false,
+        );
+        parsed.data.people[0].events[0].clone()
+    }
+
+    #[test]
+    fn event_times() {
+        for (value, expected) in [
+            ("14:30", "14:30"),
+            ("9:05", "09:05"),
+            ("23:59:59", "23:59"),
+            ("00:00:00.125Z", "00:00"),
+            ("7:15Z", "07:15"),
+        ] {
+            let event = birth(&format!("2 DATE 5 MAR 1890\n3 TIME {value}\n"));
+            assert_eq!(event.time.as_deref(), Some(expected), "{value}");
+            assert_eq!(event.note, "", "{value}");
+        }
+        for value in [
+            "24:00", "14:60", "14", "14:3", ":30", "2 pm", "14:30:7", "14:30:99",
+        ] {
+            let event = birth(&format!("2 DATE 5 MAR 1890\n3 TIME {value}\n"));
+            assert_eq!(event.time, None, "{value}");
+            assert!(
+                event.note.contains(&format!("DATE › TIME {value}")),
+                "{value}: {}",
+                event.note
+            );
+        }
+        // Only an exact date has a time.
+        for date in ["MAR 1890", "ABT 5 MAR 1890", "(в неделя)"] {
+            let event = birth(&format!("2 DATE {date}\n3 TIME 14:30\n"));
+            assert_eq!(event.time, None, "{date}");
+            assert!(event.note.contains("DATE › TIME 14:30"), "{date}");
+        }
+    }
+
+    #[test]
+    fn birth_registration() {
+        // The note is known in both languages and wherever it stands.
+        for label in ["записан на", "registered on"] {
+            let event = birth(&format!(
+                "2 NOTE {label} 12 APR 1891\n2 NOTE Роден у дома\n2 _REGDATE 12 APR 1891\n"
+            ));
+            assert_eq!(event.registered, dates::parse("12 APR 1891"));
+            assert_eq!(event.date, None);
+            assert_eq!(event.note, "<p>Роден у дома</p>");
+        }
+        // Changed by another program, it is a note like the others.
+        let event = birth("2 _REGDATE 12 APR 1891\n2 NOTE записан на 13 APR 1891\n");
+        assert_eq!(event.note, "<p>записан на 13 APR 1891</p>");
+        // The user's own note with the same words stays.
+        let event = birth("2 _REGDATE 1891\n2 NOTE записан на 1891\n2 NOTE записан на 1891\n");
+        assert_eq!(event.note, "<p>записан на 1891</p>");
+        // A second one, or one of another event, is imported data.
+        let event = birth("2 _REGDATE 1891\n2 _REGDATE 1892\n");
+        assert_eq!(event.registered, dates::parse("1891"));
+        assert!(event.note.contains("_REGDATE 1892"));
+        let parsed = read_text(
+            "0 @I1@ INDI\n1 NAME Иван /Петров/\n1 DEAT\n2 _REGDATE 1950\n0 TRLR\n",
+            false,
+        );
+        let death = &parsed.data.people[0].events[0];
+        assert_eq!(death.registered, None);
+        assert!(death.note.contains("_REGDATE 1950"));
+    }
+
+    #[test]
+    fn a_civil_and_a_church_marriage_as_one() {
+        let couple = |events: &str| {
+            let parsed = read_text(
+                &format!(
+                    "0 @I1@ INDI\n1 NAME Иван /Петров/\n0 @I2@ INDI\n1 NAME Мария /Петрова/\n0 @S1@ SOUR\n1 TITL Регистър\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n{events}0 TRLR\n"
+                ),
+                false,
+            );
+            parsed.data.families[0].events.clone()
+        };
+        let same = "2 DATE 1 MAY 1912\n3 TIME 11:00\n2 PLAC Баня\n2 NOTE Голяма сватба\n2 SOUR @S1@\n3 PAGE 5\n";
+        let civil = format!("1 MARR\n2 TYPE Civil; в храма\n{same}");
+        let church = format!("1 MARR\n2 TYPE Religious; в храма\n{same}");
+
+        let events = couple(&format!("{church}1 DIV\n{civil}"));
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].kind, EventKind::ChurchMarriage, "the first one's");
+        assert!(events[0].both_rites);
+        assert_eq!(events[0].description, "в храма");
+        assert_eq!(events[0].citations.len(), 1);
+        assert!(!events[1].both_rites);
+        assert_eq!(
+            couple("1 MARR Y\n2 TYPE civil\n1 MARR Y\n2 TYPE church\n").len(),
+            1
+        );
+
+        // Any difference keeps two events.
+        for (from, to) in [
+            ("1 MAY", "2 MAY"),
+            ("11:00", "12:00"),
+            ("Баня", "Пловдив"),
+            ("в храма", "в селото"),
+            ("Голяма", "Малка"),
+            ("PAGE 5", "PAGE 6"),
+            ("2 TYPE Religious; в храма\n", ""),
+            ("2 TYPE Religious; в храма\n", "2 TYPE сватба\n"),
+            ("2 SOUR @S1@", "2 OBJE\n3 FILE a.png\n2 SOUR @S1@"),
+        ] {
+            let other = church.replace(from, to);
+            assert_ne!(other, church, "{from}");
+            let events = couple(&format!("{civil}{other}"));
+            assert_eq!(events.len(), 2, "{from} -> {to}");
+            assert!(events.iter().all(|event| !event.both_rites));
+        }
+        // Without a TYPE the kind is only a guess, also when nothing else differs.
+        let bare = couple("1 MARR\n2 TYPE Civil\n2 DATE 1912\n1 MARR\n2 DATE 1912\n");
+        assert_eq!(bare.len(), 2);
+        assert!(bare.iter().all(|event| !event.both_rites));
+        // Three candidates: it is not clear which two belong together.
+        let events = couple(&format!("{civil}{church}{church}"));
+        assert_eq!(events.len(), 3);
+        assert!(events.iter().all(|event| !event.both_rites));
     }
 
     #[test]

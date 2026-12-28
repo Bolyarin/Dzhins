@@ -47,6 +47,7 @@ pub struct AssociationEvent {
     pub id: i64,
     pub kind: EventKind,
     pub custom_kind: String,
+    pub both_rites: bool,
     pub date: Option<DateValue>,
 }
 
@@ -148,20 +149,22 @@ fn association_row(conn: &Connection, id: i64) -> AppResult<Option<AssociationDa
 }
 
 fn describe_event(conn: &Connection, id: i64) -> AppResult<Option<AssociationEvent>> {
-    conn.prepare_cached("SELECT kind, custom_kind, date FROM event WHERE id = ?1")?
+    conn.prepare_cached("SELECT kind, custom_kind, date, both_rites FROM event WHERE id = ?1")?
         .query_row([id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, bool>(3)?,
             ))
         })
         .optional()?
-        .map(|(kind, custom_kind, date)| {
+        .map(|(kind, custom_kind, date, both_rites)| {
             Ok(AssociationEvent {
                 id,
                 kind: EventKind::parse(&kind)?,
                 custom_kind,
+                both_rites,
                 date: date_from_column(date)?,
             })
         })
@@ -281,14 +284,8 @@ mod tests {
         let (_dir, mut tree) = new_tree();
         let mut ivan_data = person("Иван", "Иванов");
         ivan_data.events.push(EventData {
-            id: None,
-            kind: EventKind::Baptism,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(1890))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(EventKind::Baptism)
         });
         let ivan = tree.create_person(ivan_data).unwrap();
         let petar = tree.create_person(person("Петър", "Петров")).unwrap();
@@ -344,14 +341,7 @@ mod tests {
         let ivan = tree.create_person(person("Иван", "Иванов")).unwrap();
         let mut maria_data = person("Мария", "Иванова");
         maria_data.events.push(EventData {
-            id: None,
-            kind: EventKind::Birth,
-            custom_kind: String::new(),
-            date: None,
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(EventKind::Birth)
         });
         let maria = tree.create_person(maria_data).unwrap();
         let her_birth = tree.get_person(maria).unwrap().data.events[0].id.unwrap();

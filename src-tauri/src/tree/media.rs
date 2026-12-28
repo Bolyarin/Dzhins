@@ -684,6 +684,7 @@ pub struct LinkInfo {
     /// For an event: its kind and date.
     pub event_kind: Option<EventKind>,
     pub event_custom_kind: String,
+    pub event_both_rites: bool,
     pub event_date: Option<DateValue>,
     /// For a source or a place: its title ("Баня, Пловдив, България").
     pub title: String,
@@ -1566,6 +1567,7 @@ fn describe_links(conn: &Connection, owners: &[MediaOwner]) -> AppResult<Vec<Lin
                 names: Vec::new(),
                 event_kind: None,
                 event_custom_kind: String::new(),
+                event_both_rites: false,
                 event_date: None,
                 title: String::new(),
             };
@@ -1576,8 +1578,8 @@ fn describe_links(conn: &Connection, owners: &[MediaOwner]) -> AppResult<Vec<Lin
                 }
                 MediaOwner::Family(id) => couple(&mut info, id)?,
                 MediaOwner::Event(id) => {
-                    let (person, family, kind, custom_kind, date) = conn.query_row(
-                        "SELECT person_id, family_id, kind, custom_kind, date FROM event
+                    let (person, family, kind, custom_kind, date, both_rites) = conn.query_row(
+                        "SELECT person_id, family_id, kind, custom_kind, date, both_rites FROM event
                          WHERE id = ?1",
                         [id],
                         |row| {
@@ -1587,11 +1589,13 @@ fn describe_links(conn: &Connection, owners: &[MediaOwner]) -> AppResult<Vec<Lin
                                 row.get::<_, String>(2)?,
                                 row.get::<_, String>(3)?,
                                 row.get::<_, Option<String>>(4)?,
+row.get::<_, bool>(5)?,
                             ))
                         },
                     )?;
                     info.event_kind = Some(EventKind::parse(&kind)?);
                     info.event_custom_kind = custom_kind;
+                    info.event_both_rites = both_rites;
                     info.event_date = date_from_column(date)?;
                     match (person, family) {
                         (Some(person), _) => {
@@ -1703,14 +1707,8 @@ mod tests {
 
     fn birth() -> EventData {
         EventData {
-            id: None,
-            kind: EventKind::Birth,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(1890))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(EventKind::Birth)
         }
     }
 

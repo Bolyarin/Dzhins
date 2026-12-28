@@ -520,14 +520,8 @@ mod tests {
         data.sex = sex;
         data.events = in_year
             .map(|in_year| EventData {
-                id: None,
-                kind: EventKind::Birth,
-                custom_kind: String::new(),
                 date: Some(date(DateKind::Plain, year(in_year))),
-                place: None,
-                description: String::new(),
-                note: String::new(),
-                citations: Vec::new(),
+                ..EventData::new(EventKind::Birth)
             })
             .into_iter()
             .collect();

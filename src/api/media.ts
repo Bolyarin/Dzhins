@@ -84,6 +84,7 @@ export interface LinkInfo {
   names: NameFields[];
   eventKind: EventKind | null;
   eventCustomKind: string;
+  eventBothRites: boolean;
   eventDate: DateValue | null;
   /** For a source or a place. */
   title: string;
