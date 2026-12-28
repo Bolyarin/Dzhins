@@ -98,6 +98,32 @@ describe("printing and exporting a chart", () => {
     );
   }, 60_000);
 
+  it("does not show who is selected", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+    const region = await screen.findByRole("region", { name: "Предци" });
+    const save = async () => {
+      await user.click(screen.getByRole("button", { name: "Печат и експорт" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.click(dialog.getByRole("radio", { name: "SVG" }));
+      backend.dialogResult = `${DESKTOP}\\предци.svg`;
+      const before = saved(backend).length;
+      await user.click(dialog.getByRole("button", { name: "Запази…" }));
+      await waitFor(() => expect(saved(backend)).toHaveLength(before + 1));
+      await user.click(dialog.getByRole("button", { name: "Затвори" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      return saved(backend)[before]?.text;
+    };
+
+    const centreSelected = await save();
+    expect(centreSelected).toContain('stroke="#12b886" stroke-width="3"');
+    const maria = within(region).getByRole("button", { name: /Мария Петрова/ });
+    await user.click(maria);
+    expect(maria).toHaveAttribute("data-selected");
+    expect(await save()).toBe(centreSelected);
+  }, 30_000);
+
   it("names the fan after its own chart and can leave out the title", async () => {
     const user = userEvent.setup();
     const { backend, ids } = openTree();

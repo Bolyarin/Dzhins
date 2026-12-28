@@ -5,12 +5,15 @@ import { mediaUrls } from "../../api/media";
 import type { NameFormat } from "../people/names";
 import type { BoxSettings } from "../family/boxSettings";
 import { boxContent } from "./boxContent";
+import { CentreBadge } from "./CentreBadge";
 import classes from "./Chart.module.css";
-import { BOX_WIDTH, type PlacedBox } from "./layout";
+import { BOX_WIDTH, centreFrame, type PlacedBox } from "./layout";
 
 interface ChartBoxProps {
   box: PlacedBox;
   selected: boolean;
+  /** The person in the centre of the chart. */
+  central: boolean;
   settings: BoxSettings;
   nameFormat: NameFormat;
   onSelect: (person: PersonBrief) => void;
@@ -22,6 +25,7 @@ interface ChartBoxProps {
 export const ChartBox = memo(function ChartBox({
   box,
   selected,
+  central,
   settings,
   nameFormat,
   onSelect,
@@ -36,6 +40,7 @@ export const ChartBox = memo(function ChartBox({
     nameFormat,
     t,
   );
+  const label = [name, years].filter(Boolean).join(", ");
   const clipId = `clip-${box.key.replace(/[^\w-]/g, "_")}`;
 
   const menuAt = (event: MouseEvent<SVGGElement>) => {
@@ -63,9 +68,10 @@ export const ChartBox = memo(function ChartBox({
       transform={`translate(${box.x},${box.y})`}
       className={classes.box}
       data-selected={selected || undefined}
+      data-central={central || undefined}
       role="button"
       tabIndex={0}
-      aria-label={[name, years].filter(Boolean).join(", ")}
+      aria-label={central ? t("familyView.centreAria", { label }) : label}
       aria-pressed={selected}
       onClick={() => onSelect(person)}
       onDoubleClick={() => onOpen(person)}
@@ -73,6 +79,7 @@ export const ChartBox = memo(function ChartBox({
       onKeyDown={keys}
     >
       <title>{[name, years, person.birthPlace].filter(Boolean).join("\n")}</title>
+      {central && <rect {...centreFrame(height)} className={classes.centreFrame} />}
       <rect className={classes.boxBody} width={BOX_WIDTH} height={height} rx={10} />
       <rect
         width={BOX_WIDTH - 16}
@@ -142,6 +149,7 @@ export const ChartBox = memo(function ChartBox({
           </text>
         </g>
       )}
+      {central && <CentreBadge x={12} y={-9} />}
     </g>
   );
 });

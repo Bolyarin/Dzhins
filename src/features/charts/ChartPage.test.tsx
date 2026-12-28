@@ -50,7 +50,7 @@ describe("the ancestor chart", () => {
 
     await waitFor(async () =>
       expect(await boxes("Предци")).toEqual([
-        "Иван Петров, р. 1890",
+        "Иван Петров, р. 1890, в центъра",
         "Георги Петров, р. 1860",
         "Мария Петрова, р. 1865",
         "Стоян Петров, р. 1830",
@@ -78,7 +78,10 @@ describe("the ancestor chart", () => {
 
     await user.dblClick(within(region).getByRole("button", { name: /Георги Петров/ }));
     await waitFor(async () =>
-      expect(await boxes("Предци")).toEqual(["Георги Петров, р. 1860", "Стоян Петров, р. 1830"]),
+      expect(await boxes("Предци")).toEqual([
+        "Георги Петров, р. 1860, в центъра",
+        "Стоян Петров, р. 1830",
+      ]),
     );
 
     fireEvent.contextMenu(
@@ -125,7 +128,7 @@ describe("the descendant chart", () => {
 
     await waitFor(async () =>
       expect(await boxes("Потомци")).toEqual([
-        "Иван Петров, р. 1890",
+        "Иван Петров, р. 1890, в центъра",
         "Анна Петрова, р. 1920",
         "Петър Петров, р. 1925",
         "Борис Петров, р. 1935",
@@ -146,7 +149,7 @@ describe("the descendant chart", () => {
       const labels = within(regions.at(-1) as HTMLElement)
         .getAllByRole("button")
         .map((box) => box.getAttribute("aria-label"));
-      expect(labels[0]).toBe("Георги Петров, р. 1860");
+      expect(labels[0]).toBe("Георги Петров, р. 1860, в центъра");
     });
   });
 });
@@ -161,7 +164,7 @@ describe("switching charts", () => {
     await user.click(screen.getByRole("link", { name: "Потомци" }));
     await waitFor(async () =>
       expect(await boxes("Потомци")).toEqual([
-        "Георги Петров, р. 1860",
+        "Георги Петров, р. 1860, в центъра",
         "Иван Петров, р. 1890",
         "Анна Петрова, р. 1920",
         "Петър Петров, р. 1925",
@@ -207,7 +210,7 @@ describe("the hourglass", () => {
 
     await waitFor(async () =>
       expect(await boxes("Пясъчен часовник")).toEqual([
-        "Иван Петров, р. 1890",
+        "Иван Петров, р. 1890, в центъра",
         "Анна Петрова, р. 1920",
         "Петър Петров, р. 1925",
         "Борис Петров, р. 1935",
@@ -240,7 +243,7 @@ describe("the fan chart", () => {
 
     await waitFor(async () =>
       expect(await boxes("Ветрило")).toEqual([
-        "Иван Петров, р. 1890",
+        "Иван Петров, р. 1890, в центъра",
         "Георги Петров, р. 1860",
         "Стоян Петров, р. 1830",
         "Мария Петрова, р. 1865",
@@ -253,7 +256,10 @@ describe("the fan chart", () => {
     expect(await screen.findByRole("complementary", { name: "Мария Петрова" })).toBeInTheDocument();
     await user.dblClick(within(region).getByRole("button", { name: /Георги Петров/ }));
     await waitFor(async () =>
-      expect(await boxes("Ветрило")).toEqual(["Георги Петров, р. 1860", "Стоян Петров, р. 1830"]),
+      expect(await boxes("Ветрило")).toEqual([
+        "Георги Петров, р. 1860, в центъра",
+        "Стоян Петров, р. 1830",
+      ]),
     );
 
     fireEvent.contextMenu(
@@ -268,7 +274,9 @@ describe("the fan chart", () => {
     renderApp(`/descendants/${ids.maria}`);
     await waitFor(async () => expect(await boxes("Потомци")).not.toHaveLength(0));
     await user.click(screen.getByRole("link", { name: "Ветрило" }));
-    await waitFor(async () => expect((await boxes("Ветрило"))[0]).toBe("Мария Петрова, р. 1865"));
+    await waitFor(async () =>
+      expect((await boxes("Ветрило"))[0]).toBe("Мария Петрова, р. 1865, в центъра"),
+    );
     const links = screen.getAllByRole("link").map((link) => link.textContent);
     expect(links.indexOf("Пясъчен часовник")).toBe(links.indexOf("Потомци") + 1);
     expect(links.indexOf("Ветрило")).toBe(links.indexOf("Потомци") + 2);
@@ -303,5 +311,43 @@ describe("the whole tree", () => {
     // In the menu after the fan chart.
     const links = screen.getAllByRole("link").map((link) => link.textContent);
     expect(links.indexOf("Цялото дърво")).toBe(links.indexOf("Ветрило") + 1);
+  });
+});
+
+describe("the person in the centre", () => {
+  const central = (region: HTMLElement) => region.querySelectorAll("[data-central]");
+  const selected = (region: HTMLElement) => region.querySelectorAll("[data-selected]");
+
+  it.each([
+    ["ancestors", "Предци"],
+    ["descendants", "Потомци"],
+    ["hourglass", "Пясъчен часовник"],
+    ["whole", "Цялото дърво"],
+    ["fan", "Ветрило"],
+  ])("has its own mark in the chart %s, whoever is selected", async (path, name) => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/${path}/${ids.georgi}`);
+
+    const region = await chart(name);
+    const georgi = await within(region).findByRole("button", {
+      name: "Георги Петров, р. 1860, в центъра",
+    });
+    // At the start the person in the centre is the selected one too.
+    expect([...central(region)]).toEqual([georgi]);
+    expect([...selected(region)]).toEqual([georgi]);
+    expect(within(region).getAllByText("ЦЕНТЪР")).toHaveLength(1);
+
+    const other = within(region)
+      .getAllByRole("button")
+      .find((box) => box !== georgi) as HTMLElement;
+    await user.click(other);
+    expect([...central(region)]).toEqual([georgi]);
+    expect([...selected(region)]).toEqual([other]);
+    expect(within(region).getAllByText("ЦЕНТЪР")).toHaveLength(1);
+
+    // The header names the centre, not the selected person.
+    const label = screen.getByText("В центъра:");
+    expect(label.parentElement).toHaveTextContent("В центъра:Георги Петров· р. 1860");
   });
 });

@@ -243,6 +243,11 @@ export function layoutHourglass(ancestors: AncestorNode, descendants: Descendant
   return withBounds(boxes, links, DESCENDANT_BOX_HEIGHT);
 }
 
+/** The 3 px frame around the box of the person in the centre, in the box's coordinates. */
+export function centreFrame(height: number) {
+  return { x: -1.5, y: -1.5, width: BOX_WIDTH + 3, height: height + 3, rx: 11.5 };
+}
+
 /** The scale and offset that fit the bounds into a viewport, never above 1. */
 export function fitTransform(
   bounds: ChartLayout["bounds"],

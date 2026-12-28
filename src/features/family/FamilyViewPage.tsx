@@ -1,5 +1,6 @@
 import {
   Alert,
+  Box,
   Button,
   Center,
   Group,
@@ -10,7 +11,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconPlus } from "@tabler/icons-react";
+import { IconCrosshair, IconPlus } from "@tabler/icons-react";
 import type { TFunction } from "i18next";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,7 +30,7 @@ import { relationNote } from "../families/relatives";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
 import { PersonPicker } from "../people/PersonPicker";
-import type { PeopleIndex } from "../people/usePeopleIndex";
+import type { PeopleIndex, PersonOption } from "../people/usePeopleIndex";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./FamilyView.module.css";
 import { rememberFocus, useViewFocus } from "./focus";
@@ -64,7 +65,7 @@ export function FamilyViewPage() {
 
   return (
     <Stack gap="md">
-      <ViewHeader title={t("nav.family")} people={people} base="/family" />
+      <ViewHeader title={t("nav.family")} people={people} base="/family" centre={focus} />
 
       {focus === null ? (
         <Paper withBorder p="xl">
@@ -99,25 +100,33 @@ export function FamilyViewPage() {
   );
 }
 
-/** The title of a view with "Go to person" (spec 6.10, 6.11). */
+/** The title of a view with the person in the centre and "Go to person" (spec 6.1). */
 export function ViewHeader({
   title,
   people,
   base,
+  centre,
   children,
 }: {
   title: string;
   people: PeopleIndex | null;
   /** Where a chosen person opens: `${base}/${id}`. */
   base: string;
+  /** The person in the centre, null in an empty tree; without it there is no such line. */
+  centre?: number | "loading" | null;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   return (
     <Group justify="space-between" align="flex-end" wrap="nowrap">
-      <Title order={2}>{title}</Title>
-      <Group gap="sm" align="flex-end" wrap="nowrap">
+      <Box miw={0}>
+        <Title order={2}>{title}</Title>
+        {centre != null && (
+          <CentreLine person={centre === "loading" ? undefined : people?.byId.get(centre)} />
+        )}
+      </Box>
+      <Group gap="sm" align="flex-end" wrap="nowrap" flex="none">
         {children}
         {people && people.options.length > 0 && (
           <div className={classes.goTo}>
@@ -130,6 +139,38 @@ export function ViewHeader({
           </div>
         )}
       </Group>
+    </Group>
+  );
+}
+
+/** "В центъра: Иван Петров · р. 1948"; an empty line while the person is not known. */
+function CentreLine({ person }: { person: PersonOption | undefined }) {
+  const { t } = useTranslation();
+  return (
+    <Group gap={6} wrap="nowrap" className={classes.centreLine}>
+      {person && (
+        <>
+          <IconCrosshair size={16} className={classes.centreIcon} aria-hidden />
+          <Text span inherit c="dimmed">
+            {t("familyView.centreLabel")}
+          </Text>
+          <Text
+            span
+            inherit
+            fw={600}
+            truncate="end"
+            title={person.name}
+            className={classes.centreName}
+          >
+            {person.name}
+          </Text>
+          {person.years && (
+            <Text span inherit c="dimmed">
+              {`· ${person.years}`}
+            </Text>
+          )}
+        </>
+      )}
     </Group>
   );
 }
