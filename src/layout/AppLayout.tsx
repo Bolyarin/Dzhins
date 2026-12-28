@@ -35,6 +35,8 @@ import { HistoryButtons } from "../features/trees/HistoryButtons";
 import { useOpenTree } from "../features/trees/treeContext";
 import { useTreeFileOpening } from "../features/trees/useTreeFileOpening";
 import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
+import { backParent } from "./backParent";
+import { BackButton } from "./BackButton";
 import { TREE_NAV_ITEMS } from "./navItems";
 import { useAppShortcuts } from "./useAppShortcuts";
 
@@ -43,6 +45,7 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const { tree } = useOpenTree();
   const treeOpen = tree !== null;
+  const backTo = backParent(pathname, treeOpen);
   const [exporting, setExporting] = useState(false);
   useAppShortcuts({ treeOpen, onExport: () => setExporting(true) });
   useTreeFileOpening();
@@ -140,6 +143,7 @@ export function AppLayout() {
       </AppShell.Navbar>
 
       <AppShell.Main>
+        {backTo !== undefined && <BackButton parent={backTo} />}
         <Outlet />
       </AppShell.Main>
       {exporting && tree && <ExportDialog tree={tree} onClose={() => setExporting(false)} />}

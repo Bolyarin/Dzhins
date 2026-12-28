@@ -65,6 +65,26 @@ async function openProfile(name: string) {
 }
 
 describe("profile", () => {
+  it("has Back, which goes to the people list when the profile was opened first", async () => {
+    const user = userEvent.setup();
+    const { ivan } = openTree();
+    renderApp(`/people/${ivan}`);
+    expect(await screen.findByRole("heading", { name: "Иван Петров", level: 2 })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Назад" }));
+    expect(await screen.findByRole("cell", { name: "Иван Петров" })).toBeVisible();
+  });
+
+  it("goes back to the page it came from", async () => {
+    const user = userEvent.setup();
+    openTree();
+    renderApp("/people");
+    expect(await openProfile("Иван Петров")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Назад" }));
+    expect(await screen.findByRole("cell", { name: "Георги Петров" })).toBeVisible();
+  });
+
   it("opens from the list and shows names, events, family, sources and the note", async () => {
     openTree();
     renderApp("/people");

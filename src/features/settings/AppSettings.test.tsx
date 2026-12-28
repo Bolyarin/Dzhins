@@ -7,6 +7,16 @@ import { generationSettings } from "../charts/generations";
 import { treeFolderSetting } from "../trees/treeFolder";
 
 describe("app settings", () => {
+  it("has Back to the start screen when no tree is open, and menu views have none", async () => {
+    const user = userEvent.setup();
+    new FakeBackend([]).install();
+    renderApp("/settings");
+
+    await user.click(await screen.findByRole("button", { name: "Назад" }));
+    await user.click(await screen.findByRole("button", { name: "Ново дърво" }));
+    expect(screen.queryByRole("button", { name: "Назад" })).not.toBeInTheDocument();
+  });
+
   it("set how many generations the charts show", async () => {
     const user = userEvent.setup();
     new FakeBackend([]).install();

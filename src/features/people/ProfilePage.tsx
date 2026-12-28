@@ -16,7 +16,6 @@ import {
 } from "@mantine/core";
 import {
   IconAffiliate,
-  IconArrowLeft,
   IconCrop,
   IconFileTypePdf,
   IconPencil,
@@ -112,19 +111,9 @@ export function ProfilePage() {
     return <Navigate to="/people" replace />;
   }
 
-  const back = (
-    <Anchor component={Link} to="/people" size="sm">
-      <Group gap={4}>
-        <IconArrowLeft size={14} />
-        {t("profile.back")}
-      </Group>
-    </Anchor>
-  );
-
   if (error !== null) {
     return (
       <Stack>
-        {back}
         <Alert color="red" role="alert">
           {errorMessage(t, error)}
         </Alert>
@@ -191,8 +180,7 @@ export function ProfilePage() {
 
   return (
     <Stack gap="lg" maw={960}>
-      <Group justify="space-between">
-        {back}
+      <Group justify="flex-end">
         <Anchor component={Link} to={`/reports?kind=profile&person=${person.id}`} size="sm">
           <Group gap={4}>
             <IconFileTypePdf size={14} />

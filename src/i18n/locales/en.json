@@ -5,6 +5,7 @@
     "windowTitle": "{{tree}} — Dzhins"
   },
   "nav": {
+    "back": "Back",
     "trees": "Trees",
     "treeSection": "Tree",
     "family": "Family view",
@@ -450,7 +451,6 @@
     }
   },
   "profile": {
-    "back": "All people",
     "edit": "Edit",
     "editFamily": "Family",
     "noSources": "No sources entered.",
