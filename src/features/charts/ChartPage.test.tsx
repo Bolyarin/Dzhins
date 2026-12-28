@@ -88,6 +88,23 @@ describe("the ancestor chart", () => {
     expect(await screen.findByRole("dialog", { name: "Нов роднина" })).toBeInTheDocument();
   });
 
+  it("offers the centre button in the panel only for a person who is not in the centre", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+
+    const region = await chart("Предци");
+    const ivanPanel = await screen.findByRole("complementary", { name: "Иван Петров" });
+    expect(within(ivanPanel).getByRole("link", { name: "Профил" })).toBeInTheDocument();
+    expect(within(ivanPanel).queryByRole("button", { name: "В центъра" })).not.toBeInTheDocument();
+
+    await user.click(await within(region).findByRole("button", { name: /Мария Петрова/ }));
+    const mariaPanel = await screen.findByRole("complementary", { name: "Мария Петрова" });
+    expect(
+      await within(mariaPanel).findByRole("button", { name: "В центъра" }),
+    ).toBeInTheDocument();
+  });
+
   it("zooms and fits without losing the boxes", async () => {
     const user = userEvent.setup();
     const { ids } = openTree();
