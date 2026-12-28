@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { CENTRE_BADGE_COLOR } from "../../app/theme";
 import classes from "./Chart.module.css";
 
 const HEIGHT = 18;
@@ -23,7 +24,7 @@ export function CentreBadge({
       transform={`translate(${anchor === "middle" ? x - width / 2 : x},${y})`}
       aria-hidden
     >
-      <rect width={width} height={HEIGHT} rx={HEIGHT / 2} />
+      <rect width={width} height={HEIGHT} rx={HEIGHT / 2} style={{ fill: CENTRE_BADGE_COLOR }} />
       {/* The crosshair icon of "В центъра" (IconCrosshair). */}
       <path
         transform="translate(7,3) scale(0.5)"

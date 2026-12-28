@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { FakeBackend, eventData, familyData, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
+import { CENTRE_BADGE_COLOR } from "../../app/theme";
 
 /**
  * Стоян ← Георги + Мария ← Иван; Иван + Елена → Петър and Анна; Иван + Вера → Борис.
@@ -337,6 +338,8 @@ describe("the person in the centre", () => {
     expect([...central(region)]).toEqual([georgi]);
     expect([...selected(region)]).toEqual([georgi]);
     expect(within(region).getAllByText("ЦЕНТЪР")).toHaveLength(1);
+    const badge = within(region).getByText("ЦЕНТЪР").parentElement?.querySelector("rect");
+    expect(badge?.getAttribute("style")).toContain(CENTRE_BADGE_COLOR);
 
     const other = within(region)
       .getAllByRole("button")

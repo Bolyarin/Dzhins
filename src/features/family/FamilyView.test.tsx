@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FakeBackend, eventData, familyData, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
 import { DEFAULT_BOX_SETTINGS, parseBoxSettings } from "./boxSettings";
+import { CENTRE_BADGE_COLOR } from "../../app/theme";
 
 /**
  * Георги and Мария with two children, Иван and Петър; Иван married Елена and they have
@@ -114,6 +115,8 @@ describe("the family view", () => {
     expect(ivan).toHaveAttribute("data-selected");
     expect(within(ivan).getByText("Център")).toBeInTheDocument();
     await waitFor(() => expect(header()).toHaveTextContent("В центъра:Иван Петров· 1890–1950"));
+    const badge = within(ivan).getByText("Център").closest(".mantine-Badge-root");
+    expect(badge?.getAttribute("style")).toContain(CENTRE_BADGE_COLOR);
 
     // A click moves only the selection.
     await user.click(georgi);
