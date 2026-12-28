@@ -1121,6 +1121,138 @@ mod tests {
         assert_eq!(after.people[4].sex, Sex::Unknown);
     }
 
+    /// Births with a time and a registration date, and marriages with both rites.
+    fn event_details() -> TreeData {
+        let born = |date: Option<DateValue>, time: Option<&str>, registered: DateValue| {
+            let mut birth = event(EventKind::Birth);
+            birth.date = date;
+            birth.time = time.map(String::from);
+            birth.registered = Some(registered);
+            XPerson {
+                name: name("Иван", "Петров", "Желев"),
+                sex: Sex::Male,
+                events: vec![birth],
+                ..XPerson::default()
+            }
+        };
+        let exact = |year, month, day| date(DateKind::Plain, year, Some(month), Some(day));
+        let julian = |date| DateValue {
+            calendar: Calendar::Julian,
+            ..date
+        };
+        let mut people = vec![
+            born(Some(exact(1890, 3, 5)), Some("14:30"), exact(1891, 4, 12)),
+            born(
+                Some(julian(exact(1890, 2, 21))),
+                Some("00:05"),
+                julian(exact(1890, 3, 1)),
+            ),
+            born(None, None, text_date("по време на войната")),
+        ];
+        people[0].events[0].note = "<p>Роден у дома.</p>".into();
+        let couple = |partner1, partner2, marriage| XFamily {
+            kind: FamilyKind::Marriage,
+            partner1: Some(partner1),
+            partner2: Some(partner2),
+            events: vec![marriage],
+            ..XFamily::default()
+        };
+        let mut wedding = event(EventKind::CivilMarriage);
+        wedding.both_rites = true;
+        wedding.date = Some(exact(1912, 5, 1));
+        wedding.time = Some("11:00".into());
+        wedding.place = place("с. Баня, обл. Пловдив, България");
+        wedding.description = "голяма сватба".into();
+        wedding.note = "<p>С оркестър.</p>".into();
+        wedding.citations = vec![citation(0)];
+        let mut undated = event(EventKind::ChurchMarriage);
+        undated.both_rites = true;
+        TreeData {
+            people,
+            families: vec![couple(0, 1, wedding), couple(0, 2, undated)],
+            sources: vec![XSource {
+                title: "Регистър".into(),
+                ..XSource::default()
+            }],
+            ..TreeData::default()
+        }
+    }
+
+    #[test]
+    fn time_registration_and_both_rites_round_trip() {
+        for format in [ExportFormat::Gedcom551, ExportFormat::Gedcom7] {
+            for (language, notes) in [("bg", true), ("en", true), ("bg", false)] {
+                let dir = TempDir::new().unwrap();
+                let mut original = TreeFile::create(&dir.path().join("а.dzhins")).unwrap();
+                original.write_data(&event_details()).unwrap();
+                let target = dir.path().join("изнесено.ged");
+                let options = ExportOptions {
+                    notes,
+                    language: language.into(),
+                    ..options(format)
+                };
+                export(&original, &target, &options).unwrap();
+                let (copy, report) = import(
+                    &target,
+                    &dir.path().join("копие.dzhins"),
+                    &ImportOptions {
+                        encoding: None,
+                        split_patronymic: false,
+                        language: "bg".into(),
+                    },
+                )
+                .unwrap();
+                assert_eq!(report.warnings, Vec::new());
+                let mut before = original.read_data().unwrap();
+                if !notes {
+                    before.people[0].events[0].note.clear();
+                    before.families[0].events[0].note.clear();
+                    before.families[0].events[0].citations[0].note.clear();
+                }
+                assert_eq!(before, copy.read_data().unwrap(), "{format:?} {language}");
+                original.close().unwrap();
+                copy.close().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn time_registration_and_both_rites_as_lines() {
+        let dir = TempDir::new().unwrap();
+        let mut tree = TreeFile::create(&dir.path().join("а.dzhins")).unwrap();
+        tree.write_data(&event_details()).unwrap();
+        let text = |format, language: &str| {
+            let target = dir.path().join("изнесено.ged");
+            let options = ExportOptions {
+                language: language.into(),
+                ..options(format)
+            };
+            export(&tree, &target, &options).unwrap();
+            fs::read_to_string(&target).unwrap().replace("\r\n", "\n")
+        };
+        for format in [ExportFormat::Gedcom551, ExportFormat::Gedcom7] {
+            let bg = text(format, "bg");
+            assert!(bg.contains(
+                "1 BIRT\n2 DATE 5 MAR 1890\n3 TIME 14:30\n2 _REGDATE 12 APR 1891\n2 NOTE Роден у дома.\n2 NOTE записан на 12 APR 1891\n"
+            ));
+            assert!(bg.contains("2 NOTE записан на JULIAN 1 MAR 1890\n"));
+            assert!(bg.contains("2 NOTE записан на по време на войната\n"));
+            for marker in ["Civil", "Religious"] {
+                assert!(bg.contains(&format!(
+                    "1 MARR\n2 TYPE {marker}; голяма сватба\n2 DATE 1 MAY 1912\n3 TIME 11:00\n2 PLAC с. Баня, обл. Пловдив, България\n2 NOTE С оркестър.\n2 SOUR @S1@\n"
+                )));
+            }
+            assert!(bg.contains("1 MARR Y\n2 TYPE Religious\n1 MARR Y\n2 TYPE Civil\n"));
+            assert!(text(format, "en").contains("2 NOTE registered on 12 APR 1891\n"));
+        }
+        assert!(text(ExportFormat::Gedcom551, "bg").contains("2 _REGDATE (по време на войната)\n"));
+        assert!(
+            text(ExportFormat::Gedcom7, "bg")
+                .contains("2 _REGDATE\n3 PHRASE по време на войната\n")
+        );
+        tree.close().unwrap();
+    }
+
     #[test]
     fn ged_without_files_points_to_media_paths() {
         let dir = TempDir::new().unwrap();

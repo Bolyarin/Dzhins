@@ -126,7 +126,7 @@ pub struct EventData {
 }
 
 /// Whether the date is an exact day, so that a time can go with it.
-pub(super) fn is_exact_day(date: Option<&DateValue>) -> bool {
+pub fn is_exact_day(date: Option<&DateValue>) -> bool {
     date.is_some_and(|date| {
         date.kind == DateKind::Plain && date.start.is_some_and(|start| start.day.is_some())
     })
