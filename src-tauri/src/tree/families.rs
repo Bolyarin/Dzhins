@@ -54,6 +54,16 @@ text_enum!(
     }
 );
 
+text_enum!(
+    /// Where a sibling stands by birth, seen from the person; unknown when one of the
+    /// two has no birth date.
+    SiblingPosition {
+        Older = "older",
+        Younger = "younger",
+        Unknown = "unknown",
+    }
+);
+
 fn biological() -> ChildRelation {
     ChildRelation::Biological
 }
@@ -179,6 +189,8 @@ pub struct SiblingBrief {
     pub person: PersonBrief,
     /// Shares only one parent: a child of another couple of the father or the mother.
     pub half: bool,
+    /// Follows the order of the siblings: the older ones first, the unknown ones last.
+    pub position: SiblingPosition,
 }
 
 /// The relatives of one person, for the family section (spec 6.4).
@@ -359,12 +371,17 @@ impl TreeFile {
             }
         }
         sort_by_birth(conn, &mut siblings, |&(person, _)| (person, person))?;
+        let own_birth = birth_moment(conn, person_id)?;
         let siblings = siblings
             .into_iter()
             .map(|(id, half)| {
                 Ok(SiblingBrief {
                     person: person_brief(conn, id)?,
                     half,
+                    position: sibling_position(
+                        (birth_moment(conn, id)?, id),
+                        (own_birth.clone(), person_id),
+                    ),
                 })
             })
             .collect::<AppResult<_>>()?;
@@ -783,8 +800,25 @@ pub(super) fn birth_order(birth: Option<(i64, Option<String>)>) -> BirthOrder {
     }
 }
 
+/// The sort day and the time of a birth.
+type BirthMoment = (i64, Option<String>);
+
+/// Compares a sibling with the person (birth and id) by the key of `sort_by_birth`.
+fn sibling_position(
+    (sibling_birth, sibling): (Option<BirthMoment>, i64),
+    (own_birth, person): (Option<BirthMoment>, i64),
+) -> SiblingPosition {
+    if sibling_birth.is_none() || own_birth.is_none() {
+        SiblingPosition::Unknown
+    } else if (birth_order(sibling_birth), sibling) < (birth_order(own_birth), person) {
+        SiblingPosition::Older
+    } else {
+        SiblingPosition::Younger
+    }
+}
+
 /// The sort day and the time of a person's (first dated) birth.
-fn birth_moment(conn: &Connection, person: i64) -> AppResult<Option<(i64, Option<String>)>> {
+fn birth_moment(conn: &Connection, person: i64) -> AppResult<Option<BirthMoment>> {
     Ok(conn
         .prepare_cached(
             "SELECT date_sort, time FROM event
@@ -1530,6 +1564,56 @@ mod tests {
         assert_eq!(
             children(&family.couples[0]),
             vec!["Първи", "Втори", "Без час", "Също без час"]
+        );
+
+        // Seen from one of them, the others are older or younger in the same order.
+        let untimed = family.couples[0].children[2].person.id;
+        assert_eq!(
+            siblings(&tree, untimed),
+            named(&[
+                ("Първи", SiblingPosition::Older),
+                ("Втори", SiblingPosition::Older),
+                ("Също без час", SiblingPosition::Younger),
+            ])
+        );
+    }
+
+    fn siblings(tree: &TreeFile, person: i64) -> Vec<(String, SiblingPosition)> {
+        tree.person_family(person)
+            .unwrap()
+            .siblings
+            .into_iter()
+            .map(|s| (s.person.name.given, s.position))
+            .collect()
+    }
+
+    fn named(rows: &[(&str, SiblingPosition)]) -> Vec<(String, SiblingPosition)> {
+        rows.iter().map(|&(name, at)| (name.into(), at)).collect()
+    }
+
+    #[test]
+    fn siblings_are_older_younger_or_of_unknown_position() {
+        use SiblingPosition::{Older, Unknown, Younger};
+        let (_dir, mut tree) = new_tree();
+        let father = tree.create_person(born("Георги", Sex::Male, 1860)).unwrap();
+        let mut ids = Vec::new();
+        for data in [
+            born("Иван", Sex::Male, 1890),
+            person("Без дата", ""),
+            born("Петър", Sex::Male, 1893),
+            born("Мария", Sex::Female, 1887),
+        ] {
+            ids.push(add(&mut tree, father, RelativeKind::Child, data));
+        }
+
+        assert_eq!(
+            siblings(&tree, ids[0]),
+            named(&[("Мария", Older), ("Петър", Younger), ("Без дата", Unknown)])
+        );
+        // Without a birth date of the person nobody is older or younger.
+        assert_eq!(
+            siblings(&tree, ids[1]),
+            named(&[("Мария", Unknown), ("Иван", Unknown), ("Петър", Unknown)])
         );
     }
 }

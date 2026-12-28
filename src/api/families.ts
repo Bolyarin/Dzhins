@@ -78,6 +78,8 @@ export interface SiblingBrief {
   person: PersonBrief;
   /** A child of another couple of the father or the mother. */
   half: boolean;
+  /** By birth, seen from the person; unknown when one of the two has no birth date. */
+  position: "older" | "younger" | "unknown";
 }
 
 /** The relatives of one person (spec 6.4). */
