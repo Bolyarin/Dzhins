@@ -2,6 +2,7 @@ import { Badge, Text, UnstyledButton } from "@mantine/core";
 import { IconCrosshair, IconPlus } from "@tabler/icons-react";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { CENTRE_BADGE_COLOR } from "../../app/theme";
 import type { PersonBrief } from "../../api/families";
 import { PersonAvatar } from "../media/PersonAvatar";
 import { formatName, useNameFormat } from "../people/names";
@@ -79,6 +80,7 @@ export function PersonBox({
         <Badge
           size="sm"
           variant="filled"
+          color={CENTRE_BADGE_COLOR}
           className={classes.centreBadge}
           leftSection={<IconCrosshair size={12} />}
           aria-hidden

@@ -110,10 +110,6 @@
   pointer-events: none;
 }
 
-.centreBadge rect {
-  fill: var(--mantine-primary-color-filled);
-}
-
 .centreBadge path {
   fill: none;
   stroke: #fff;
