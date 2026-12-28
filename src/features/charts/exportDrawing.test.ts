@@ -76,6 +76,7 @@ function options(extra: Partial<DrawingOptions> = {}): DrawingOptions {
     t: i18n.t,
     settings: DEFAULT_BOX_SETTINGS,
     nameFormat: "givenSurname",
+    centre: 1,
     photos: new Map(),
     marriageSign: "⚭",
     title: null,
@@ -166,6 +167,19 @@ describe("chart export drawing", () => {
     expect(svg).toContain(">Иван Петров</text>");
     expect(svg).toContain(">Георги Петров</text>");
     expect(svg).toContain('stroke-dasharray="4 3"');
+  });
+
+  it("frames the person in the centre, in the boxes and in the fan", () => {
+    const accents = (svg: string) => svg.match(/#12b886/g) ?? [];
+    const framed = svgOf(exportDrawing(ancestors, options({ centre: 2 })));
+    expect(framed.match(/stroke="#12b886" stroke-width="3"/g)).toHaveLength(1);
+    const line = framed.split("\n").find((each) => each.includes("#12b886"));
+    expect(line).toContain(">Георги Петров</text>");
+    // Nobody in the centre: no frame, and no other marks in that colour.
+    expect(accents(svgOf(exportDrawing(ancestors, options({ centre: 99 }))))).toHaveLength(0);
+
+    const fan: ExportChart = { kind: "fan", fan: layoutFan(ancestor(ivan, [ancestor(georgi)]), 3) };
+    expect(accents(svgOf(exportDrawing(fan, options())))).toHaveLength(1);
   });
 
   it("escapes text for XML", () => {

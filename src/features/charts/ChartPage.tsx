@@ -35,10 +35,11 @@ import { useStoredValue } from "../settings/preferences";
 import { GENERATION_CHOICES, generationSettings } from "./generations";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
+import { CentreBadge } from "./CentreBadge";
 import { ChartBox } from "./ChartBox";
 import { ChartExportDialog } from "./ChartExportDialog";
 import type { ExportChart } from "./exportDrawing";
-import { layoutFan } from "./fan";
+import { FAN_CENTRE_FRAME, layoutFan } from "./fan";
 import { layoutWhole } from "./whole";
 import { FanPlace } from "./FanPlace";
 import {
@@ -120,7 +121,12 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
 
   return (
     <Stack gap="md">
-      <ViewHeader title={t(`nav.${kind}`)} people={people} base={`/${kind}`}>
+      <ViewHeader
+        title={t(`nav.${kind}`)}
+        people={people}
+        base={`/${kind}`}
+        centre={known ? focus : "loading"}
+      >
         {kind !== "whole" && generationPicker}
       </ViewHeader>
       {!known ? (
@@ -422,6 +428,12 @@ function Chart({
               />
             ))}
             {selectedPlace && <path d={selectedPlace.path} className={classes.fanSelection} />}
+            {fan && (
+              <>
+                <path d={FAN_CENTRE_FRAME} className={classes.centreFrame} />
+                <CentreBadge x={0} y={-79} anchor="middle" />
+              </>
+            )}
             {shown?.links.map((link) => (
               <path key={link.key} d={link.path} className={classes.link} />
             ))}
@@ -430,6 +442,7 @@ function Chart({
                 key={box.key}
                 box={box}
                 selected={box.person.id === selected}
+                central={box.person.id === focus}
                 settings={settings}
                 nameFormat={nameFormat}
                 onSelect={onSelect}
@@ -499,6 +512,7 @@ function Chart({
           onClose={() => setExporting(false)}
           kind={kind}
           chart={exportChart}
+          centre={focus}
           personName={focusName}
           tree={tree}
         />

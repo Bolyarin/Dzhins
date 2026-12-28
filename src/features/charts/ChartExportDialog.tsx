@@ -56,6 +56,8 @@ export interface ChartExportDialogProps {
   onClose: () => void;
   kind: ChartKind;
   chart: ExportChart;
+  /** The person in the centre. */
+  centre: number;
   /** The person the chart is of, as the settings write names. */
   personName: string;
   tree: OpenTree;
@@ -67,6 +69,7 @@ export function ChartExportDialog({
   onClose,
   kind,
   chart,
+  centre,
   personName,
   tree,
 }: ChartExportDialogProps) {
@@ -102,6 +105,7 @@ export function ChartExportDialog({
       t,
       settings,
       nameFormat,
+      centre,
       photos,
       marriageSign,
       title: withTitle ? { title, footer: `${tree.name} · ${today}` } : null,

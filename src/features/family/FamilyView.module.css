@@ -1,3 +1,23 @@
+/* As high as its text, also while the person is not known yet. */
+.centreLine {
+  height: 22px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.centreLine > * {
+  flex: none;
+}
+
+.centreLine > .centreName {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.centreIcon {
+  color: var(--mantine-primary-color-filled);
+}
+
 .goTo {
   width: 320px;
 }

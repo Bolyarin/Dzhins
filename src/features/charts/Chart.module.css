@@ -34,7 +34,8 @@
 .svg[data-detail="boxes"] text,
 .svg[data-detail="boxes"] image,
 .svg[data-detail="boxes"] .silhouette,
-.svg[data-detail="boxes"] .more {
+.svg[data-detail="boxes"] .more,
+.svg[data-detail="boxes"] .centreBadge path {
   display: none;
 }
 
@@ -66,10 +67,66 @@
   stroke: var(--mantine-color-dimmed);
 }
 
-.box[data-selected] .boxBody,
+.box[data-central] .boxBody {
+  stroke: var(--mantine-primary-color-filled);
+}
+
+.box[data-selected] .boxBody {
+  fill: color-mix(in srgb, var(--mantine-primary-color-filled) 12%, var(--mantine-color-body));
+  stroke: var(--mantine-primary-color-filled);
+  stroke-width: 1.5px;
+}
+
 .box:focus-visible .boxBody {
   stroke: var(--mantine-primary-color-filled);
   stroke-width: 2px;
+}
+
+/* The frame of the centre would hide the focus on the box itself. */
+.box[data-central]:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 5px;
+}
+
+/* The person in the centre (spec 6.1). */
+.centreFrame {
+  fill: none;
+  stroke: var(--mantine-primary-color-filled);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+/* Zoomed far out the frame keeps its size on the screen, to find the centre in a big
+   tree. The box covers the inner half of it, so there it is twice as thick. */
+.svg[data-detail="boxes"] .centreFrame {
+  vector-effect: non-scaling-stroke;
+}
+
+.svg[data-detail="boxes"] .box .centreFrame {
+  stroke-width: 6px;
+}
+
+.centreBadge {
+  pointer-events: none;
+}
+
+.centreBadge rect {
+  fill: var(--mantine-primary-color-filled);
+}
+
+.centreBadge path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.centreBadge text {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+  fill: #fff;
 }
 
 .silhouette circle:first-child {

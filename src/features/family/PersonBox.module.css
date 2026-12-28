@@ -1,4 +1,5 @@
 .box {
+  --strip: var(--box-color);
   position: relative;
   display: flex;
   align-items: center;
@@ -7,13 +8,14 @@
   min-height: 72px;
   padding: 12px 12px 10px;
   border: 1px solid var(--mantine-color-default-border);
-  border-top: 4px solid var(--box-color);
+  border-top: 4px solid var(--strip);
   border-radius: var(--mantine-radius-md);
   background: var(--mantine-color-body);
   text-align: left;
   transition:
     box-shadow 120ms ease,
-    border-color 120ms ease;
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 
 .box:hover {
@@ -21,18 +23,42 @@
 }
 
 .box[data-deceased] {
-  border-top-color: color-mix(in srgb, var(--box-color) 45%, var(--mantine-color-body));
+  --strip: color-mix(in srgb, var(--box-color) 45%, var(--mantine-color-body));
 }
 
 .box[data-selected] {
   border-color: var(--mantine-primary-color-filled);
-  border-top-color: var(--box-color);
-  box-shadow: 0 0 0 1px var(--mantine-primary-color-filled);
+  border-top-color: var(--strip);
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 12%,
+    var(--mantine-color-body)
+  );
 }
 
 .box[data-central] {
+  --ring: 0 0 0 2px var(--mantine-primary-color-filled);
   width: 240px;
   min-height: 84px;
+  border-color: var(--mantine-primary-color-filled);
+  border-top-color: var(--strip);
+  box-shadow: var(--ring);
+}
+
+.box[data-central]:hover {
+  box-shadow: var(--ring), var(--mantine-shadow-sm);
+}
+
+/* Apart from the frame, so that the two do not look like one. */
+.box[data-central]:focus-visible {
+  outline-offset: 5px;
+}
+
+.centreBadge {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  pointer-events: none;
 }
 
 .box[data-central] .name {

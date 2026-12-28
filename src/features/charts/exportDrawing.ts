@@ -4,9 +4,10 @@ import { lifespan } from "../families/relatives";
 import type { BoxSettings } from "../family/boxSettings";
 import { formatName, type NameFormat } from "../people/names";
 import { boxContent } from "./boxContent";
-import { fanTextWidth, type FanLayout, type FanPlace } from "./fan";
+import { FAN_CENTRE_FRAME, fanTextWidth, type FanLayout, type FanPlace } from "./fan";
 import {
   BOX_WIDTH,
+  centreFrame,
   fitText,
   overlaps,
   type Area,
@@ -24,8 +25,10 @@ export const INK = {
   text: "#212529",
   dimmed: "#868e96",
   silhouette: "#f1f3f5",
+  accent: "#12b886",
 } as const;
 
+const ACCENT_FRAME = `fill="none" stroke="${INK.accent}" stroke-width="3"`;
 const FONT = "Roboto, 'Segoe UI', Arial, sans-serif";
 /** Room around the chart, and for the title above and the tree and date below it. */
 const MARGIN = 32;
@@ -37,6 +40,8 @@ export interface DrawingOptions {
   t: TFunction;
   settings: BoxSettings;
   nameFormat: NameFormat;
+  /** The person in the centre, whose box has a frame. */
+  centre: number;
   /** Profile photos as data URLs, by their avatar URL; a missing one is a silhouette. */
   photos: ReadonlyMap<string, string>;
   /** Before the partners: "⚭", or "∞" in a PDF, whose font (Roboto) has no "⚭". */
@@ -101,17 +106,25 @@ export function photoUrl(box: PlacedBox): string | null {
   return photo ? mediaUrls.avatar(photo.key, photo.crop) : null;
 }
 
-/** A person box as in the chart (spec 6.1), without the marks of selection. */
+/** A person box as in the chart (spec 6.1), without the marks of selection and the badge. */
 function boxMarkup(box: PlacedBox, index: number, options: DrawingOptions): string {
   const { settings, nameFormat, t, photos, marriageSign } = options;
   const content = boxContent(box, settings, nameFormat, t, marriageSign);
   const { person, height } = box;
-  const parts = [
-    `<rect width="${BOX_WIDTH}" height="${height}" rx="10" fill="${INK.paper}" stroke="${INK.border}"/>`,
+  const parts: string[] = [];
+  const central = person.id === options.centre;
+  if (central) {
+    const frame = centreFrame(height);
+    parts.push(
+      `<rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="${frame.rx}" ${ACCENT_FRAME}/>`,
+    );
+  }
+  parts.push(
+    `<rect width="${BOX_WIDTH}" height="${height}" rx="10" fill="${INK.paper}" stroke="${central ? INK.accent : INK.border}"/>`,
     `<rect x="8" width="${BOX_WIDTH - 16}" height="4" rx="2" fill="${content.color}"${
       person.deceased ? ` opacity="0.45"` : ""
     }/>`,
-  ];
+  );
   const avatar = content.avatar;
   if (avatar) {
     const [cx, cy, r] = [avatar.x + avatar.size / 2, avatar.y + avatar.size / 2, avatar.size / 2];
@@ -222,6 +235,7 @@ export function exportDrawing(chart: ExportChart, options: DrawingOptions): Draw
       y1: bounds.y + bounds.height,
     };
     for (const place of chart.fan.places) pieces.push({ area, markup: fanMarkup(place, options) });
+    pieces.push({ area, markup: `<path d="${FAN_CENTRE_FRAME}" ${ACCENT_FRAME}/>` });
   }
 
   const page: Piece[] = [];

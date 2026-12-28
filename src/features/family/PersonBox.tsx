@@ -1,5 +1,5 @@
-import { Text, UnstyledButton } from "@mantine/core";
-import { IconPlus } from "@tabler/icons-react";
+import { Badge, Text, UnstyledButton } from "@mantine/core";
+import { IconCrosshair, IconPlus } from "@tabler/icons-react";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { PersonBrief } from "../../api/families";
@@ -26,6 +26,7 @@ interface PersonBoxProps {
 /**
  * A person in a view (spec 6.1): profile photo, name, years and, if chosen, the birth
  * place, with a colour stripe by sex. Deceased people have a paler stripe and a "†".
+ * The person in the centre has a thick frame and a badge, the selected one a tint.
  */
 export function PersonBox({
   person,
@@ -41,6 +42,7 @@ export function PersonBox({
   const nameFormat = useNameFormat();
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
   const years = lifespan(person.birth, person.death, t);
+  const label = [name, years].filter(Boolean).join(", ");
 
   const menuAt = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -66,13 +68,24 @@ export function PersonBox({
       data-central={central || undefined}
       data-deceased={person.deceased || undefined}
       style={{ "--box-color": settings.colors[person.sex] } as CSSProperties}
-      aria-label={[name, years].filter(Boolean).join(", ")}
+      aria-label={central ? t("familyView.centreAria", { label }) : label}
       aria-pressed={selected}
       onClick={() => onSelect(person)}
       onDoubleClick={() => onOpen(person)}
       onContextMenu={menuAt}
       onKeyDown={keys}
     >
+      {central && (
+        <Badge
+          size="sm"
+          variant="filled"
+          className={classes.centreBadge}
+          leftSection={<IconCrosshair size={12} />}
+          aria-hidden
+        >
+          {t("familyView.centreBadge")}
+        </Badge>
+      )}
       {settings.photo && <PersonAvatar photo={person.photo} name={name} size={44} />}
       <div className={classes.text}>
         <Text fw={600} size="sm" lineClamp={2} className={classes.name}>

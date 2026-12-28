@@ -3,6 +3,8 @@ import type { ChartLayout } from "./layout";
 
 /** The radius of the half disc of the person in the middle. */
 export const FAN_CENTRE_RADIUS = 100;
+/** The frame of the person in the middle, inside the edge, where a selection is drawn. */
+export const FAN_CENTRE_FRAME = centreFramePath(FAN_CENTRE_RADIUS - 6, 5);
 /** The rings of the first generations, with the texts along the arc. */
 const NEAR_RING_WIDTH = 80;
 /** The rings further out, with the texts along the radius (names need the room). */
@@ -58,6 +60,12 @@ function point(radius: number, angle: number): [number, number] {
 
 function round(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** A half disc cut off at `base` above its middle. */
+function centreFramePath(radius: number, base: number): string {
+  const x = round(Math.sqrt(radius ** 2 - base ** 2));
+  return `M${-x},${-base}A${radius},${radius} 0 0 1 ${x},${-base}Z`;
 }
 
 /** The path of a part of a ring between two angles. */

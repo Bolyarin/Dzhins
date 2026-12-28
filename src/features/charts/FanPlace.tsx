@@ -34,8 +34,10 @@ export const FanPlace = memo(function FanPlace({
 
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
   const years = lifespan(person.birth, person.death, t);
+  const label = [name, years].filter(Boolean).join(", ");
+  const central = place.ring === 0;
   const width = fanTextWidth(place);
-  const nameSize = place.ring === 0 ? 14 : 12;
+  const nameSize = central ? 14 : 12;
   const texts =
     place.lines >= 2 && years
       ? [
@@ -71,9 +73,10 @@ export const FanPlace = memo(function FanPlace({
     <g
       className={classes.fanPlace}
       data-selected={selected || undefined}
+      data-central={central || undefined}
       role="button"
       tabIndex={0}
-      aria-label={[name, years].filter(Boolean).join(", ")}
+      aria-label={central ? t("familyView.centreAria", { label }) : label}
       aria-pressed={selected}
       onClick={() => onSelect(person)}
       onDoubleClick={() => onOpen(person)}

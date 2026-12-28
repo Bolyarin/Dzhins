@@ -59,11 +59,14 @@ describe("the family view", () => {
       "Георги Петров, р. 1860",
       "Мария Петрова, р. 1865",
     ]);
-    expect(await boxNames("Двойка")).toEqual(["Елена Петрова, р. 1895", "Иван Петров, 1890–1950"]);
+    expect(await boxNames("Двойка")).toEqual([
+      "Елена Петрова, р. 1895",
+      "Иван Петров, 1890–1950, в центъра",
+    ]);
     expect(await boxNames("Деца")).toEqual(["Стоян Петров, р. 1920"]);
     expect(within(await chart()).getByText("брак · 1919")).toBeInTheDocument();
     // Иван died: his box has the cross.
-    const ivan = (await group("Двойка")).getByRole("button", { name: "Иван Петров, 1890–1950" });
+    const ivan = (await group("Двойка")).getByRole("button", { name: /Иван Петров, 1890–1950/ });
     expect(within(ivan).getByText("†")).toBeInTheDocument();
   });
 
@@ -97,6 +100,36 @@ describe("the family view", () => {
     );
     expect(await boxNames("Деца")).toEqual([]);
     expect((await group("Деца")).getByRole("button", { name: "Добави дете" })).toBeInTheDocument();
+  });
+
+  it("marks the person in the centre apart from the selected one", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/family/${ids.ivan}`);
+
+    const ivan = (await group("Двойка")).getByRole("button", { name: /Иван Петров/ });
+    const georgi = (await group("Родители")).getByRole("button", { name: /Георги Петров/ });
+    const header = () => screen.getByText("В центъра:").parentElement;
+    expect(ivan).toHaveAttribute("data-central");
+    expect(ivan).toHaveAttribute("data-selected");
+    expect(within(ivan).getByText("Център")).toBeInTheDocument();
+    await waitFor(() => expect(header()).toHaveTextContent("В центъра:Иван Петров· 1890–1950"));
+
+    // A click moves only the selection.
+    await user.click(georgi);
+    expect(georgi).toHaveAttribute("data-selected");
+    expect(georgi).not.toHaveAttribute("data-central");
+    expect(within(georgi).queryByText("Център")).toBeNull();
+    expect(ivan).toHaveAttribute("data-central");
+    expect(ivan).not.toHaveAttribute("data-selected");
+    expect(within(ivan).getByText("Център")).toBeInTheDocument();
+    expect(header()).toHaveTextContent("Иван Петров");
+
+    await user.dblClick(georgi);
+    await waitFor(() => expect(header()).toHaveTextContent("Георги Петров"));
+    expect(
+      await screen.findByRole("button", { name: "Георги Петров, р. 1860, в центъра" }),
+    ).toHaveAttribute("data-central");
   });
 
   it("starts from the main person, chosen from the right-click menu", async () => {
@@ -144,12 +177,12 @@ describe("the family view", () => {
       }),
     );
     await waitFor(async () =>
-      expect(await boxNames("Двойка")).toEqual(["Елена Петрова", "Иван Петров"]),
+      expect(await boxNames("Двойка")).toEqual(["Елена Петрова", "Иван Петров, в центъра"]),
     );
     expect(await boxNames("Деца")).toEqual(["Петър Петров"]);
 
     // A father from the right-click menu.
-    fireEvent.contextMenu((await group("Двойка")).getByRole("button", { name: "Иван Петров" }));
+    fireEvent.contextMenu((await group("Двойка")).getByRole("button", { name: /Иван Петров/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Добави баща" }));
     const fatherDialog = within(await screen.findByRole("dialog", { name: "Нов роднина" }));
     await user.type(fatherDialog.getByRole("textbox", { name: "Име" }), "Георги");
@@ -168,7 +201,10 @@ describe("the family view", () => {
     await user.type(screen.getByRole("textbox", { name: "Отиди на човек" }), "vera");
     await user.click(await screen.findByRole("option", { name: /Вера Иванова/ }));
     await waitFor(async () =>
-      expect(await boxNames("Двойка")).toEqual(["Вера Иванова", "Иван Петров, 1890–1950"]),
+      expect(await boxNames("Двойка")).toEqual([
+        "Вера Иванова, в центъра",
+        "Иван Петров, 1890–1950",
+      ]),
     );
   });
 
@@ -177,6 +213,7 @@ describe("the family view", () => {
     renderApp("/family");
     expect(await screen.findByText("В дървото още няма хора.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Добави първия човек" })).toBeInTheDocument();
+    expect(screen.queryByText("В центъра:")).toBeNull();
   });
 
   it("the profile leads to the family view", async () => {
@@ -205,7 +242,7 @@ describe("person box settings", () => {
     renderApp(`/family/${ids.ivan}`);
     await waitFor(() =>
       expect(
-        screen.getAllByRole("button", { name: "Иван Петров, 1890–1950" })[0],
+        screen.getAllByRole("button", { name: /Иван Петров, 1890–1950/ })[0],
       ).not.toHaveTextContent("1890–1950"),
     );
 
