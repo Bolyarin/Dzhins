@@ -772,11 +772,27 @@ fn parents_of(conn: &Connection, person: i64) -> AppResult<Vec<i64>> {
     Ok(parents)
 }
 
-/// The sort day of a person's (first dated) birth.
-fn birth_day(conn: &Connection, person: i64) -> AppResult<Option<i64>> {
+/// Where a birth goes among others: by day and time, those without a time after the
+/// timed ones of the day and those without a date last.
+pub(super) type BirthOrder = (bool, i64, bool, String);
+
+pub(super) fn birth_order(birth: Option<(i64, Option<String>)>) -> BirthOrder {
+    match birth {
+        None => (true, 0, true, String::new()),
+        Some((day, time)) => (false, day, time.is_none(), time.unwrap_or_default()),
+    }
+}
+
+/// The sort day and the time of a person's (first dated) birth.
+fn birth_moment(conn: &Connection, person: i64) -> AppResult<Option<(i64, Option<String>)>> {
     Ok(conn
-        .prepare_cached("SELECT min(date_sort) FROM event WHERE person_id = ?1 AND kind = 'birth'")?
-        .query_row([person], |row| row.get(0))?)
+        .prepare_cached(
+            "SELECT date_sort, time FROM event
+             WHERE person_id = ?1 AND kind = 'birth' AND date_sort IS NOT NULL
+             ORDER BY date_sort, time IS NULL, time, id LIMIT 1",
+        )?
+        .query_row([person], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?)
 }
 
 /// The sort day of a couple's first dated event.
@@ -795,9 +811,9 @@ pub(super) fn sort_by_birth<T>(
     let mut keyed = Vec::with_capacity(items.len());
     for item in items.drain(..) {
         let (person, order) = key(&item);
-        keyed.push((birth_day(conn, person)?, order, item));
+        keyed.push((birth_order(birth_moment(conn, person)?), order, item));
     }
-    keyed.sort_by_key(|(day, order, _)| (day.is_none(), *day, *order));
+    keyed.sort_by(|(a, first, _), (b, second, _)| (a, first).cmp(&(b, second)));
     items.extend(keyed.into_iter().map(|(_, _, item)| item));
     Ok(())
 }
@@ -837,7 +853,7 @@ fn family_brief(conn: &Connection, id: i64) -> AppResult<FamilyBrief> {
     let date = conn
         .prepare_cached(
             "SELECT date FROM event WHERE family_id = ?1 AND date_sort IS NOT NULL
-             ORDER BY date_sort, id LIMIT 1",
+             ORDER BY date_sort, time IS NULL, time, id LIMIT 1",
         )?
         .query_row([id], |row| row.get::<_, Option<String>>(0))
         .optional()?
@@ -909,14 +925,8 @@ mod tests {
 
     fn event(kind: EventKind, in_year: i32) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(in_year))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

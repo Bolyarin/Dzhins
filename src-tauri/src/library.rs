@@ -733,11 +733,17 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("Старо.dzhins");
         {
-            // A tree as step 1.6 made it (schema 6).
+            // A tree as v0.3.0 made it (schema 13).
             let mut conn = rusqlite::Connection::open(&path).unwrap();
             conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")
                 .unwrap();
-            crate::tree::schema::migrate(&mut conn, &crate::tree::schema::MIGRATIONS[..6]).unwrap();
+            crate::tree::schema::migrate(&mut conn, &crate::tree::schema::MIGRATIONS[..13])
+                .unwrap();
+            conn.execute_batch(
+                "INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);
+                 INSERT INTO event (id, person_id, kind, description) VALUES (1, 1, 'birth', 'о');",
+            )
+            .unwrap();
             conn.pragma_update(None, "application_id", crate::tree::APPLICATION_ID)
                 .unwrap();
         }
@@ -751,10 +757,18 @@ mod tests {
         let version: u32 = old
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 6, "the copy keeps the old format");
+        assert_eq!(version, 13, "the copy keeps the old format");
 
         // Opening again (already upgraded) makes no more copies.
         lib.close().unwrap();
+        let new = rusqlite::Connection::open(&path).unwrap();
+        let (description, both): (String, bool) = new
+            .query_row("SELECT description, both_rites FROM event", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((description.as_str(), both), ("о", false));
+        drop(new);
         lib.open(&path).unwrap();
         assert_eq!(lib.list_backups(&path).unwrap().len(), 1);
     }

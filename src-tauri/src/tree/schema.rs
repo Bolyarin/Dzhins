@@ -68,6 +68,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 13,
         sql: include_str!("migrations/0013_tasks.sql"),
     },
+    Migration {
+        version: 14,
+        sql: include_str!("migrations/0014_event_details.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -358,6 +362,79 @@ mod tests {
                 []
             )
             .is_err()
+        );
+    }
+
+    /// Every row of a table, column by column, for the given columns.
+    fn rows(conn: &Connection, table: &str, columns: &str) -> Vec<Vec<rusqlite::types::Value>> {
+        let mut stmt = conn
+            .prepare(&format!("SELECT {columns} FROM {table} ORDER BY id"))
+            .unwrap();
+        let count = stmt.column_count();
+        stmt.query_map([], |row| (0..count).map(|index| row.get(index)).collect())
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_version_13_file_keeps_everything_and_gets_event_details() {
+        // v0.3.0 writes schema 13.
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut conn, &MIGRATIONS[..13]).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0), (2, 0, 0);
+             INSERT INTO family (id, kind, partner1_id, partner2_id) VALUES (1, 'marriage', 1, 2);
+             INSERT INTO event (id, person_id, kind, date, date_sort, description, note)
+             VALUES (1, 1, 'birth',
+                     '{"kind":"plain","start":{"year":1890,"month":3,"day":5}}', 2411432,
+                     'близнак', '<p>б</p>');
+             INSERT INTO event (id, family_id, kind) VALUES (2, 1, 'church_marriage');
+             INSERT INTO source (id, title) VALUES (1, 'S');
+             INSERT INTO citation (id, source_id, event_id) VALUES (1, 1, 1), (2, 1, 2);
+             INSERT INTO media_file (id, sha256, size, mime) VALUES (1, x'00', 0, 'image/png');
+             INSERT INTO media (id, file_id, kind, file_name, added_at)
+             VALUES (1, 1, 'photo', 'a.png', 0);
+             INSERT INTO media_link (id, media_id, event_id) VALUES (1, 1, 1), (2, 1, 2);
+             INSERT INTO association (id, person_id, associate_id, role, event_id)
+             VALUES (1, 1, 2, 'friend', 1), (2, 2, 1, 'friend', 2);"#,
+        )
+        .unwrap();
+        let event_columns = "id, person_id, family_id, kind, custom_kind, date, date_sort,
+             place_id, description, note";
+        let read = |conn: &Connection| {
+            let mut all = vec![rows(conn, "event", event_columns)];
+            for table in [
+                "person",
+                "family",
+                "citation",
+                "media",
+                "media_link",
+                "association",
+            ] {
+                all.push(rows(conn, table, "*"));
+            }
+            all
+        };
+        let before = read(&conn);
+
+        assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 13);
+        assert_eq!(read(&conn), before);
+        use rusqlite::types::Value::{Integer, Null};
+        assert_eq!(
+            rows(&conn, "event", "time, registered, both_rites"),
+            vec![vec![Null, Null, Integer(0)]; 2]
+        );
+        let broken: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+        assert!(
+            conn.execute("UPDATE event SET both_rites = 2 WHERE id = 2", [])
+                .is_err()
         );
     }
 

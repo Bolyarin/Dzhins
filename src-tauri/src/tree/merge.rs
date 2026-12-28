@@ -668,14 +668,8 @@ mod tests {
 
     fn in_year(kind: EventKind, in_year: i32) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(in_year))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

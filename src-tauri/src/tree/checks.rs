@@ -26,6 +26,7 @@ text_enum!(
     IssueKind {
         DeathBeforeBirth = "deathBeforeBirth",
         EventBeforeBirth = "eventBeforeBirth",
+        RegisteredBeforeBirth = "registeredBeforeBirth",
         EventAfterDeath = "eventAfterDeath",
         TooOld = "tooOld",
         LivingTooOld = "livingTooOld",
@@ -92,6 +93,7 @@ pub struct IssueEvent {
     pub id: i64,
     pub kind: EventKind,
     pub custom_kind: String,
+    pub both_rites: bool,
     pub date: DateValue,
 }
 
@@ -107,7 +109,7 @@ pub struct Issue {
     pub other: Option<PersonBrief>,
     /// The event that is wrong (for the ages: the one the age is at).
     pub event: Option<IssueEvent>,
-    /// The date the event is compared with: a birth or a death.
+    /// The date the event is compared with: a birth, a death or a registration.
     pub compared: Option<DateValue>,
     /// An age, in whole years.
     pub years: Option<i64>,
@@ -119,6 +121,9 @@ struct Dated {
     id: i64,
     kind: EventKind,
     custom_kind: String,
+    both_rites: bool,
+    /// When a birth was registered.
+    registered: Option<DateValue>,
     date: DateValue,
     /// The sort day: the age shown is counted from it.
     day: i64,
@@ -127,6 +132,13 @@ struct Dated {
 }
 
 impl Dated {
+    /// The registration of the birth, if certainly before it.
+    fn registered_before(&self) -> Option<&DateValue> {
+        let registered = self.registered.as_ref()?;
+        matches!((registered.bounds().1, self.first), (Some(a), Some(b)) if a < b)
+            .then_some(registered)
+    }
+
     /// Certainly before the other.
     fn before(&self, other: &Dated) -> bool {
         matches!((self.last, other.first), (Some(a), Some(b)) if a < b)
@@ -137,6 +149,7 @@ impl Dated {
             id: self.id,
             kind: self.kind,
             custom_kind: self.custom_kind.clone(),
+            both_rites: self.both_rites,
             date: self.date.clone(),
         }
     }
@@ -259,8 +272,10 @@ impl Data {
         let mut events = Vec::new();
         let mut family_events: HashMap<i64, Vec<usize>> = HashMap::new();
         let mut stmt = conn.prepare(
-            "SELECT id, person_id, family_id, kind, custom_kind, date, date_sort FROM event
-             WHERE date_sort IS NOT NULL ORDER BY date_sort, id",
+            "SELECT id, person_id, family_id, kind, custom_kind, date, date_sort, both_rites,
+                    registered
+             FROM event
+             WHERE date_sort IS NOT NULL ORDER BY date_sort, time IS NULL, time, id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -271,10 +286,12 @@ impl Data {
                 row.get::<_, String>(4)?,
                 row.get::<_, Option<String>>(5)?,
                 row.get::<_, i64>(6)?,
+                row.get::<_, bool>(7)?,
+                row.get::<_, Option<String>>(8)?,
             ))
         })?;
         for row in rows {
-            let (id, person, family, kind, custom_kind, date, day) = row?;
+            let (id, person, family, kind, custom_kind, date, day, both_rites, registered) = row?;
             let Some(date) = date_from_column(date)? else {
                 continue;
             };
@@ -285,6 +302,8 @@ impl Data {
                 id,
                 kind,
                 custom_kind,
+                both_rites,
+                registered: date_from_column(registered)?,
                 date,
                 day,
                 first,
@@ -390,7 +409,15 @@ fn check_person(
         .filter_map(|&index| data.events.get(index))
     {
         match event.kind {
-            EventKind::Birth | EventKind::Death => {}
+            EventKind::Birth => {
+                if let Some(registered) = event.registered_before() {
+                    found.push(Found {
+                        compared: Some(registered.clone()),
+                        ..Found::new(IssueKind::RegisteredBeforeBirth, id).event(event)
+                    });
+                }
+            }
+            EventKind::Death => {}
             _ => {
                 if let Some(birth) = birth.filter(|birth| event.before(birth)) {
                     found.push(
@@ -810,14 +837,8 @@ mod tests {
 
     fn event(kind: EventKind, date: DateValue) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

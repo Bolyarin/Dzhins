@@ -18,6 +18,8 @@ pub struct CalendarEntry {
     pub id: i64,
     /// Birth, death, civil or church marriage.
     pub kind: EventKind,
+    /// A marriage that is both civil and church: one entry.
+    pub both_rites: bool,
     /// The date as entered (an old-style date stays old style).
     pub date: DateValue,
     /// The new-style date of the event.
@@ -87,10 +89,10 @@ impl TreeFile {
         }
         let conn = &self.conn;
         let mut stmt = conn.prepare_cached(
-            "SELECT id, kind, date, person_id, family_id FROM event
+            "SELECT id, kind, date, person_id, family_id, both_rites FROM event
              WHERE kind IN ('birth', 'death', 'civil_marriage', 'church_marriage')
                AND date IS NOT NULL
-             ORDER BY date_sort, id",
+             ORDER BY date_sort, time IS NULL, time, id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -99,6 +101,7 @@ impl TreeFile {
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<i64>>(3)?,
                 row.get::<_, Option<i64>>(4)?,
+                row.get::<_, bool>(5)?,
             ))
         })?;
 
@@ -107,7 +110,7 @@ impl TreeFile {
         let mut briefs = HashMap::new();
         let mut entries = Vec::new();
         for row in rows {
-            let (id, kind, date, person, family) = row?;
+            let (id, kind, date, person, family, both_rites) = row?;
             let kind = EventKind::parse(&kind)?;
             let Some(date) = date_from_column(date)? else {
                 continue;
@@ -148,6 +151,7 @@ impl TreeFile {
             entries.push(CalendarEntry {
                 id,
                 kind,
+                both_rites,
                 date,
                 year,
                 month,
@@ -183,14 +187,8 @@ mod tests {
 
     fn event(kind: EventKind, date: DateValue) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

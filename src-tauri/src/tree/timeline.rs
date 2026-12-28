@@ -3,7 +3,7 @@
 
 use super::TreeFile;
 use super::dates::{DateValue, date_from_column};
-use super::events::EventKind;
+use super::events::{EventKind, sort_events};
 use super::families::{
     PersonBrief, child_rows, couples_by_date, families_as_child, partners_of, person_brief,
 };
@@ -56,6 +56,12 @@ pub struct TimelineEvent {
     pub custom_kind: String,
     pub date: Option<DateValue>,
     pub sort_day: Option<i64>,
+    /// "HH:MM" of an exact date.
+    pub time: Option<String>,
+    /// When a birth was registered.
+    pub registered: Option<DateValue>,
+    /// A marriage that is both civil and church.
+    pub both_rites: bool,
     /// The place's title ("" for none).
     pub place: String,
     pub description: String,
@@ -98,7 +104,8 @@ fn read_events(
         Source::Couple(id) => ("family_id = ?1", id),
     };
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT id, kind, custom_kind, date, date_sort, place_id, description
+        "SELECT id, kind, custom_kind, date, date_sort, place_id, description,
+                time, registered, both_rites
          FROM event WHERE {filter}"
     ))?;
     let rows = stmt.query_map([id], |row| {
@@ -110,16 +117,23 @@ fn read_events(
             row.get::<_, Option<i64>>(4)?,
             row.get::<_, Option<i64>>(5)?,
             row.get::<_, String>(6)?,
+            row.get::<_, Option<String>>(7)?,
+            row.get::<_, Option<String>>(8)?,
+            row.get::<_, bool>(9)?,
         ))
     })?;
     for row in rows {
-        let (id, kind, custom_kind, date, sort_day, place, description) = row?;
+        let (id, kind, custom_kind, date, sort_day, place, description, time, registered, both) =
+            row?;
         out.push(TimelineEvent {
             id,
             kind: EventKind::parse(&kind)?,
             custom_kind,
             date: date_from_column(date)?,
             sort_day,
+            time,
+            registered: date_from_column(registered)?,
+            both_rites: both,
             place: place
                 .map(|id| place_title(conn, id))
                 .transpose()?
@@ -147,15 +161,10 @@ fn subject(conn: &Connection, person: PersonBrief) -> AppResult<TimelinePerson> 
     })
 }
 
-/// By date, the undated ones last; on one day births first and deaths last.
+/// In the order of the events of a person (`sort_events`).
 fn sorted(mut events: Vec<TimelineEvent>) -> Vec<TimelineEvent> {
-    events.sort_by_key(|event| {
-        (
-            event.sort_day.is_none(),
-            event.sort_day,
-            event.kind as u8,
-            event.id,
-        )
+    sort_events(&mut events, |event| {
+        (event.sort_day, event.kind, event.time.clone(), event.id)
     });
     events
 }
@@ -301,14 +310,8 @@ mod tests {
 
     fn event(kind: EventKind, in_year: i32) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(in_year))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

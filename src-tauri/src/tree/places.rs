@@ -139,6 +139,7 @@ pub struct PlaceUse {
     pub names: Vec<NameFields>,
     pub kind: EventKind,
     pub custom_kind: String,
+    pub both_rites: bool,
     pub date: Option<DateValue>,
 }
 
@@ -266,10 +267,10 @@ impl TreeFile {
 
         let mut stmt = self.conn.prepare(
             "SELECT e.person_id, e.family_id, f.partner1_id, f.partner2_id,
-                    e.kind, e.custom_kind, e.date
+                    e.kind, e.custom_kind, e.date, e.both_rites
              FROM event e LEFT JOIN family f ON f.id = e.family_id
              WHERE e.place_id = ?1
-             ORDER BY e.date_sort IS NULL, e.date_sort, e.id",
+             ORDER BY e.date_sort IS NULL, e.date_sort, e.time IS NULL, e.time, e.id",
         )?;
         let rows = stmt.query_map([id], |row| {
             Ok((
@@ -279,11 +280,12 @@ impl TreeFile {
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
                 row.get::<_, Option<String>>(6)?,
+                row.get::<_, bool>(7)?,
             ))
         })?;
         let mut usage = Vec::new();
         for row in rows {
-            let (person_id, family_id, partners, kind, custom_kind, date) = row?;
+            let (person_id, family_id, partners, kind, custom_kind, date, both_rites) = row?;
             let people: Vec<i64> = match person_id {
                 Some(person_id) => vec![person_id],
                 None => partners.into_iter().flatten().collect(),
@@ -298,6 +300,7 @@ impl TreeFile {
                 names,
                 kind: EventKind::parse(&kind)?,
                 custom_kind,
+                both_rites,
                 date: date_from_column(date)?,
             });
         }
@@ -590,14 +593,8 @@ pub(super) mod tests {
 
     pub fn event_at(kind: EventKind, place: PlaceRef) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
-            date: None,
             place: Some(place),
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

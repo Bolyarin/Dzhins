@@ -310,14 +310,8 @@ mod tests {
 
     fn event(kind: EventKind, date: crate::tree::dates::DateValue) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

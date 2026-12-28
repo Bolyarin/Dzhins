@@ -23,6 +23,12 @@ pub struct ReportEvent {
     pub kind: EventKind,
     pub custom_kind: String,
     pub date: Option<DateValue>,
+    /// "HH:MM" of an exact date.
+    pub time: Option<String>,
+    /// When a birth was registered.
+    pub registered: Option<DateValue>,
+    /// A marriage that is both civil and church.
+    pub both_rites: bool,
     /// "Баня, Пловдив, България", or "".
     pub place: String,
     pub description: String,
@@ -161,6 +167,9 @@ fn report_event(conn: &Connection, event: &EventData) -> AppResult<ReportEvent> 
         kind: event.kind,
         custom_kind: event.custom_kind.clone(),
         date: event.date.clone(),
+        time: event.time.clone(),
+        registered: event.registered.clone(),
+        both_rites: event.both_rites,
         place,
         description: event.description.clone(),
     })
@@ -418,14 +427,9 @@ mod tests {
 
     fn event(kind: EventKind, in_year: i32, place: Option<&str>) -> EventData {
         EventData {
-            id: None,
-            kind,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(in_year))),
             place: place.map(|p| PlaceRef::New(p.to_string())),
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(kind)
         }
     }
 

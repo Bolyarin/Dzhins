@@ -3,8 +3,8 @@
 
 use super::TreeFile;
 use super::families::{
-    ChildRelation, PersonBrief, child_rows, couples_by_date, families_as_child, partners_of,
-    person_brief, sort_by_birth,
+    BirthOrder, ChildRelation, PersonBrief, birth_order, child_rows, couples_by_date,
+    families_as_child, partners_of, person_brief, sort_by_birth,
 };
 use super::people::{Sex, all_briefs, person_exists, person_missing};
 use crate::error::AppResult;
@@ -89,25 +89,35 @@ impl TreeFile {
             }
             partners.insert(family, members);
         }
-        // Children by birth, then in the order they were added (like `sort_by_birth`).
-        let mut children: HashMap<i64, Vec<(Option<i64>, i64, i64)>> = HashMap::new();
-        let mut as_child: HashMap<i64, Vec<i64>> = HashMap::new();
+        // Everybody's first birth, for the order of the children.
+        let mut births: HashMap<i64, (i64, Option<String>)> = HashMap::new();
         let mut stmt = conn.prepare(
-            "SELECT c.family_id, c.id, c.person_id,
-                    (SELECT min(date_sort) FROM event e
-                      WHERE e.person_id = c.person_id AND e.kind = 'birth')
-             FROM family_child c ORDER BY c.family_id, c.id",
+            "SELECT person_id, date_sort, time FROM event
+             WHERE kind = 'birth' AND person_id IS NOT NULL AND date_sort IS NOT NULL
+             ORDER BY date_sort, time IS NULL, time, id",
         )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, (row.get(1)?, row.get(2)?)))
+        })?;
+        for row in rows {
+            let (person, birth) = row?;
+            births.entry(person).or_insert(birth);
+        }
+        // Children by birth, then in the order they were added (like `sort_by_birth`).
+        let mut children: HashMap<i64, Vec<(BirthOrder, i64, i64)>> = HashMap::new();
+        let mut as_child: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut stmt = conn
+            .prepare("SELECT family_id, id, person_id FROM family_child ORDER BY family_id, id")?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, i64>(2)?,
-                row.get::<_, Option<i64>>(3)?,
             ))
         })?;
         for row in rows {
-            let (family, link, child, born) = row?;
+            let (family, link, child) = row?;
+            let born = birth_order(births.get(&child).cloned());
             children
                 .entry(family)
                 .or_default()
@@ -118,7 +128,7 @@ impl TreeFile {
             }
         }
         for list in children.values_mut() {
-            list.sort_by_key(|&(born, link, _)| (born.is_none(), born, link));
+            list.sort();
         }
 
         let mut seen_people = HashSet::from([person]);
@@ -290,14 +300,8 @@ mod tests {
         let mut data = person(given, "");
         data.sex = sex;
         data.events = vec![EventData {
-            id: None,
-            kind: EventKind::Birth,
-            custom_kind: String::new(),
             date: Some(date(DateKind::Plain, year(in_year))),
-            place: None,
-            description: String::new(),
-            note: String::new(),
-            citations: Vec::new(),
+            ..EventData::new(EventKind::Birth)
         }];
         data
     }
