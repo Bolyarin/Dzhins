@@ -317,6 +317,8 @@
     "place": "Place",
     "description": "Description",
     "time": "Time",
+    "timePlaceholder": "HH:MM",
+    "timeInvalid": "Enter a time from 00:00 to 23:59, e.g. 09:30.",
     "timeCleared": "The time will be cleared on save, because the date is not exact.",
     "registered": "Registered on",
     "registeredOn": "registered {{date}}",

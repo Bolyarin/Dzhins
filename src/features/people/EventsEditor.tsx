@@ -11,7 +11,6 @@ import {
   Stack,
   Text,
   Textarea,
-  TextInput,
   Tooltip,
 } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
@@ -26,6 +25,7 @@ import { PlaceInput } from "../places/PlaceInput";
 import { CitationsToggle } from "../sources/CitationsEditor";
 import type { SourceIndex } from "../sources/useSourceIndex";
 import { isExactDate, isMarriage, newEventRow, type EventRow } from "./eventRows";
+import { TimeInput } from "./TimeInput";
 
 interface EventsEditorProps {
   rows: EventRow[];
@@ -134,11 +134,10 @@ export function EventsEditor({
               {(exact || row.kind === "birth") && (
                 <SimpleGrid cols={2} spacing="sm">
                   {exact && (
-                    <TextInput
-                      type="time"
+                    <TimeInput
                       label={t("events.time")}
                       value={row.time}
-                      onChange={(event) => update(row.key, { time: event.currentTarget.value })}
+                      onChange={(time) => update(row.key, { time })}
                     />
                   )}
                   {row.kind === "birth" && (

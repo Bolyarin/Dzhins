@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventFromRow, newEventRow } from "./eventRows";
+import { eventFromRow, newEventRow, parseTime } from "./eventRows";
 
 describe("the event to save", () => {
   const filled = {
@@ -30,6 +30,24 @@ describe("the event to save", () => {
     expect(time("21.2.1890 ст. ст.")).toBe("14:30");
     for (const text of ["", "1890", "март 1890", "ок. 5.3.1890", "някога"]) {
       expect(time(text)).toBeNull();
+    }
+  });
+});
+
+describe("a typed time", () => {
+  it("is read on the 24-hour clock, with or without a colon", () => {
+    for (const text of ["09:30", "0930", "9:30", "930", "9.30", " 09:30 "]) {
+      expect(parseTime(text)).toBe("09:30");
+    }
+    expect(parseTime("0030")).toBe("00:30");
+    expect(parseTime("1230")).toBe("12:30");
+    expect(parseTime("23:59")).toBe("23:59");
+    expect(parseTime(" ")).toBe("");
+  });
+
+  it("is refused when it is not a time", () => {
+    for (const text of ["24:00", "12:60", "9", "09:", "09:3", "09:30 PM", "сутринта"]) {
+      expect(parseTime(text)).toBeNull();
     }
   });
 });

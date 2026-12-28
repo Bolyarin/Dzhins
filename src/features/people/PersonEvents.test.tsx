@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PersonData } from "../../api/people";
@@ -171,7 +171,8 @@ describe("events in the person form", () => {
     await user.clear(birth.getByLabelText("Дата"));
     await fill(user, birth.getByLabelText("Дата"), "6.3.1890");
     expect(birth.getByLabelText("Час")).toHaveValue("14:30");
-    fireEvent.change(birth.getByLabelText("Час"), { target: { value: "07:05" } });
+    await user.clear(birth.getByLabelText("Час"));
+    await fill(user, birth.getByLabelText("Час"), "07:05");
     await user.click(dialog.getByRole("button", { name: "Запази" }));
     await waitFor(() => expect(backend.personNamed("Иван")?.events[0]?.time).toBe("07:05"));
     expect(await screen.findByText("6 март 1890, 07:05")).toBeVisible();
@@ -185,6 +186,49 @@ describe("events in the person form", () => {
     await waitFor(() => expect(backend.callsTo("update_person")).toHaveLength(2));
     const saved = backend.callsTo("update_person")[1]?.person as PersonData;
     expect(saved.events[0]).toMatchObject({ date: { kind: "about" }, time: null });
+  });
+
+  it("reads a time typed as digits on the 24-hour clock", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree([personData("Иван", "Петров")]);
+    renderApp("/people");
+
+    const dialog = await editorFor("Иван Петров");
+    const birth = await addEvent(dialog, "Раждане");
+    await fill(user, birth.getByLabelText("Дата"), "5.3.1890");
+    const time = birth.getByLabelText("Час");
+    await user.type(time, "0030");
+    await user.tab();
+    expect(time).toHaveValue("00:30");
+    await user.clear(time);
+    // Enter saves without leaving the field.
+    await user.type(time, "0930{Enter}");
+    await waitFor(() => expect(backend.personNamed("Иван")?.events[0]?.time).toBe("09:30"));
+  });
+
+  it("does not save a time that cannot be read, and says why", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree([personData("Иван", "Петров")]);
+    renderApp("/people");
+    const message = "Въведете час от 00:00 до 23:59, напр. 09:30.";
+
+    const dialog = await editorFor("Иван Петров");
+    const birth = await addEvent(dialog, "Раждане");
+    await fill(user, birth.getByLabelText("Дата"), "5.3.1890");
+    const time = birth.getByLabelText<HTMLInputElement>("Час");
+    await user.type(time, "2460");
+    expect(birth.queryByText(message)).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(await birth.findByText(message)).toBeVisible();
+    expect(time.validationMessage).toBe(message);
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+    expect(backend.callsTo("update_person")).toHaveLength(0);
+
+    await user.clear(time);
+    await user.type(time, "12:30");
+    expect(birth.queryByText(message)).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+    await waitFor(() => expect(backend.personNamed("Иван")?.events[0]?.time).toBe("12:30"));
   });
 
   it("keeps when a birth was registered, only for a birth", async () => {

@@ -317,6 +317,8 @@
     "place": "Място",
     "description": "Описание",
     "time": "Час",
+    "timePlaceholder": "ЧЧ:ММ",
+    "timeInvalid": "Въведете час от 00:00 до 23:59, напр. 09:30.",
     "timeCleared": "Часът ще се изчисти при запис, защото датата не е точна.",
     "registered": "Записан на",
     "registeredOn": "записан {{date}}",

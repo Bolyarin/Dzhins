@@ -12,7 +12,7 @@ export interface EventRow {
   kind: EventKind;
   customKind: string;
   dateText: string;
-  /** "14:30" or ""; kept while the date is not exact, but then not saved. */
+  /** The time as typed; kept while the date is not exact, but then not saved. */
   time: string;
   /** For a birth: when it was registered, as typed. */
   registeredText: string;
@@ -69,6 +69,18 @@ export function isExactDate(date: DateValue | null): boolean {
   return date?.kind === "plain" && date.start?.day !== undefined;
 }
 
+/**
+ * A typed 24-hour time as "HH:MM": "9:30", "09.30" and "0930" are all "09:30". An empty text
+ * gives "", one that is not a time gives null.
+ */
+export function parseTime(text: string): string | null {
+  const typed = text.trim();
+  if (!typed) return "";
+  const [, hours, minutes] = /^(\d{1,2})[:.]?(\d{2})$/.exec(typed) ?? [];
+  if (!hours || !minutes || Number(hours) > 23 || Number(minutes) > 59) return null;
+  return `${hours.padStart(2, "0")}:${minutes}`;
+}
+
 export function isMarriage(kind: EventKind): boolean {
   return kind === "civil_marriage" || kind === "church_marriage";
 }
@@ -82,7 +94,7 @@ export function eventFromRow(row: EventRow): EventData {
     kind: row.kind,
     customKind: row.kind === "other" ? row.customKind : "",
     date,
-    time: isExactDate(date) && row.time ? row.time : null,
+    time: isExactDate(date) ? (parseTime(row.time) ?? row.time) || null : null,
     registered: row.kind === "birth" ? textToDate(row.registeredText) : null,
     bothRites: isMarriage(row.kind) && row.bothRites,
     place: row.place.id !== null ? { id: row.place.id } : typed ? { new: typed } : null,
