@@ -873,7 +873,12 @@
     "born": "Раждане",
     "died": "Смърт",
     "deceased": "Починал(а), без дата на смъртта",
-    "whichCouple": "За коя двойка на {{name}} е детето?"
+    "whichCouple": "За коя двойка на {{name}} е детето?",
+    "halfMark": "полу",
+    "noBirthDate": "без дата",
+    "siblingsOlder": "По-големи братя и сестри",
+    "siblingsYounger": "По-малки братя и сестри",
+    "siblingsYoungerUndated": "По-малки и без дата на раждане"
   },
   "charts": {
     "generations": "Поколения",

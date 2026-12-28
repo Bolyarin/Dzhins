@@ -17,6 +17,10 @@ interface PersonBoxProps {
   central?: boolean;
   /** "осиновено" and the like, under the name. */
   note?: string;
+  /** A smaller box for a sibling: only the name and the years. */
+  small?: boolean;
+  /** A half-sibling: a small box gets the mark "полу". */
+  half?: boolean;
   onSelect: (person: PersonBrief) => void;
   /** Double click or Enter: put the person in the centre. */
   onOpen: (person: PersonBrief) => void;
@@ -28,12 +32,15 @@ interface PersonBoxProps {
  * A person in a view (spec 6.1): profile photo, name, years and, if chosen, the birth
  * place, with a colour stripe by sex. Deceased people have a paler stripe and a "†".
  * The person in the centre has a thick frame and a badge, the selected one a tint.
+ * The small box of a sibling (spec 6.10) has no photo and no birth place.
  */
 export function PersonBox({
   person,
   selected = false,
   central = false,
   note,
+  small = false,
+  half = false,
   onSelect,
   onOpen,
   onMenu,
@@ -42,8 +49,11 @@ export function PersonBox({
   const settings = useBoxSettings();
   const nameFormat = useNameFormat();
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
-  const years = lifespan(person.birth, person.death, t);
-  const label = [name, years].filter(Boolean).join(", ");
+  const years =
+    lifespan(person.birth, person.death, t) || (small ? t("familyView.noBirthDate") : "");
+  const label = [name, years, half && t("relatives.half", { context: person.sex })]
+    .filter(Boolean)
+    .join(", ");
 
   const menuAt = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -67,10 +77,12 @@ export function PersonBox({
       className={classes.box}
       data-selected={selected || undefined}
       data-central={central || undefined}
+      data-small={small || undefined}
       data-deceased={person.deceased || undefined}
       style={{ "--box-color": settings.colors[person.sex] } as CSSProperties}
       aria-label={central ? t("familyView.centreAria", { label }) : label}
       aria-pressed={selected}
+      title={small ? label : undefined}
       onClick={() => onSelect(person)}
       onDoubleClick={() => onOpen(person)}
       onContextMenu={menuAt}
@@ -88,17 +100,24 @@ export function PersonBox({
           {t("familyView.centreBadge")}
         </Badge>
       )}
-      {settings.photo && <PersonAvatar photo={person.photo} name={name} size={44} />}
+      {settings.photo && !small && <PersonAvatar photo={person.photo} name={name} size={44} />}
       <div className={classes.text}>
-        <Text fw={600} size="sm" lineClamp={2} className={classes.name}>
+        <Text fw={600} size={small ? "xs" : "sm"} lineClamp={2} className={classes.name}>
           {name}
         </Text>
-        {settings.years && years && (
-          <Text size="xs" c="dimmed">
-            {years}
-          </Text>
-        )}
-        {settings.birthPlace && person.birthPlace && (
+        <div className={classes.meta}>
+          {settings.years && years && (
+            <Text size="xs" c="dimmed">
+              {years}
+            </Text>
+          )}
+          {half && (
+            <Badge size="sm" variant="light" color="gray" aria-hidden>
+              {t("familyView.halfMark")}
+            </Badge>
+          )}
+        </div>
+        {settings.birthPlace && !small && person.birthPlace && (
           <Text size="xs" c="dimmed" truncate="end" title={person.birthPlace}>
             {person.birthPlace}
           </Text>

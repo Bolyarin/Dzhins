@@ -22,6 +22,20 @@
   width: 320px;
 }
 
+/* As high as the field beside it. */
+.siblingsToggle {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1000px) {
+  .siblingsToggle ~ .goTo {
+    width: 220px;
+  }
+}
+
 .layout {
   display: flex;
   align-items: flex-start;
@@ -35,6 +49,8 @@
   flex-direction: column;
   align-items: center;
   padding: var(--mantine-spacing-xl) var(--mantine-spacing-md);
+  /* The place of the siblings depends on the room in the chart, not on the window. */
+  container-type: inline-size;
 }
 
 .row {
@@ -49,6 +65,166 @@
   width: 2px;
   height: 32px;
   background: var(--mantine-color-default-border);
+}
+
+/*
+ * The couple with the siblings. In a narrow chart the siblings are a band above the
+ * couple, on both sides of the line from the parents.
+ */
+.middle {
+  /* Two boxes on each side in a window of 1280px, also with a scrollbar. */
+  --small-box: 144px;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 2px minmax(0, 1fr);
+  grid-template-areas:
+    "older spine younger"
+    "switch switch switch"
+    "couple couple couple"
+    "down down down";
+}
+
+.siblings {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 24px;
+}
+
+.siblings::before {
+  content: "";
+  position: absolute;
+  top: 23px;
+  width: 16px;
+  height: 2px;
+  background: var(--mantine-color-default-border);
+}
+
+.older {
+  grid-area: older;
+  justify-content: flex-end;
+  padding-right: 16px;
+}
+
+.older::before {
+  right: 0;
+}
+
+.younger {
+  grid-area: younger;
+  justify-content: flex-start;
+  padding-left: 16px;
+}
+
+.younger::before {
+  left: 0;
+}
+
+.spine {
+  grid-area: spine;
+  width: 2px;
+  background: var(--mantine-color-default-border);
+}
+
+.switch {
+  grid-area: switch;
+}
+
+.couple {
+  grid-area: couple;
+  position: relative;
+}
+
+.down {
+  grid-area: down;
+  height: auto;
+  min-height: 32px;
+}
+
+/*
+ * With room for a small box on each side of the couple the siblings are on its row. A
+ * line above joins them with the person in the centre (119px is the middle of that box).
+ */
+@container (min-width: 874px) {
+  .middle {
+    --small-box: 148px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(32px, 1fr);
+    grid-template-areas:
+      ". switch ."
+      "older couple younger"
+      "older down younger";
+  }
+
+  .spine {
+    display: none;
+  }
+
+  .siblings {
+    margin-bottom: 0;
+    padding-top: 16px;
+    padding-bottom: 24px;
+  }
+
+  .siblings::before {
+    top: 0;
+    width: calc(12px + min(var(--small-box), 100% - 12px) / 2);
+    height: 16px;
+    border-top: 2px solid var(--mantine-color-default-border);
+    background: none;
+  }
+
+  .older {
+    padding-right: 12px;
+  }
+
+  .older::before {
+    border-left: 2px solid var(--mantine-color-default-border);
+  }
+
+  .younger {
+    padding-left: 12px;
+  }
+
+  .younger::before {
+    border-right: 2px solid var(--mantine-color-default-border);
+  }
+
+  .middle[data-siblings] .couple {
+    padding-top: 16px;
+  }
+
+  .middle[data-siblings] .couple::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: calc(50% - 1px);
+    left: 119px;
+    height: 2px;
+    background: var(--mantine-color-default-border);
+  }
+
+  .middle[data-older] .couple::before {
+    left: 0;
+  }
+
+  .middle[data-younger] .couple::before {
+    right: 0;
+  }
+
+  .middle[data-siblings] .couple::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 119px;
+    width: 2px;
+    height: 14px;
+    background: var(--mantine-color-default-border);
+  }
 }
 
 .coupleLink {
