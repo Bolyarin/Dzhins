@@ -28,6 +28,7 @@ import { calendarApi, type CalendarEntry } from "../../api/calendar";
 import { errorMessage } from "../../api/errors";
 import type { PersonBrief } from "../../api/families";
 import { useFormatDate } from "../dates/dateFormat";
+import { eventLabel } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
@@ -294,6 +295,7 @@ function CellLine({ occurrence }: { occurrence: Occurrence }) {
 function useWhat() {
   const { t } = useTranslation();
   return ({ entry, years }: Occurrence) => {
+    if (entry.bothRites) return t("calendar.sinceBothMarriages", { count: years });
     switch (entry.kind) {
       case "birth":
         return entry.living
@@ -337,7 +339,7 @@ function EntryRow({ occurrence }: { occurrence: Occurrence }) {
           ) : null}
         </Text>
         <Text size="xs" c="dimmed">
-          {t(`eventKinds.${entry.kind}`)}: {formatDate(entry.date, true)}
+          {eventLabel(t, entry)}: {formatDate(entry.date, true)}
         </Text>
       </div>
     </li>

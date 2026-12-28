@@ -24,6 +24,7 @@ import {
 import { useFormatDate } from "../dates/dateFormat";
 import { ViewHeader } from "../family/FamilyViewPage";
 import { rememberFocus, useViewFocus } from "../family/focus";
+import { eventDateText, eventLabel } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Timeline.module.css";
@@ -194,8 +195,7 @@ function TimelineView({
   };
 
   const item = (event: TimelineEvent, year: number | null, ages: Age[]) => {
-    const kind =
-      event.kind === "other" && event.customKind ? event.customKind : t(`eventKinds.${event.kind}`);
+    const when = [eventDateText(t, formatDate, event), agesText(ages)].filter(Boolean).join(" · ");
     const who = whose(event);
     const details = [event.place, event.description].filter(Boolean).join(" · ");
     const own = event.relation === "own" || event.relation === "couple";
@@ -206,13 +206,13 @@ function TimelineView({
           <span className={classes.dot} />
         </span>
         <div className={classes.content}>
-          {(event.date || ages.length > 0) && (
+          {when && (
             <Text size="sm" c="dimmed">
-              {[formatDate(event.date), agesText(ages)].filter(Boolean).join(" · ")}
+              {when}
             </Text>
           )}
           <Text fw={own ? 600 : 500}>
-            {kind}
+            {eventLabel(t, event)}
             {who && <> — {who}</>}
           </Text>
           {details && (

@@ -12,6 +12,12 @@ export interface EventRow {
   kind: EventKind;
   customKind: string;
   dateText: string;
+  /** "14:30" or ""; kept while the date is not exact, but then not saved. */
+  time: string;
+  /** For a birth: when it was registered, as typed. */
+  registeredText: string;
+  /** For a marriage: both civil and church. */
+  bothRites: boolean;
   /** A saved place has its id and gets its full name from the place index. */
   place: PlaceValue;
   description: string;
@@ -31,6 +37,9 @@ export function eventToRow(
     kind: event.kind,
     customKind: event.customKind,
     dateText: dateToText(event.date, formatDate),
+    time: event.time ?? "",
+    registeredText: dateToText(event.registered, formatDate),
+    bothRites: event.bothRites,
     place: event.place && "id" in event.place ? { id: event.place.id, text: "" } : NO_PLACE,
     description: event.description,
     note: event.note,
@@ -45,6 +54,9 @@ export function newEventRow(kind: EventKind, key: number): EventRow {
     kind,
     customKind: "",
     dateText: "",
+    time: "",
+    registeredText: "",
+    bothRites: false,
     place: NO_PLACE,
     description: "",
     note: "",
@@ -52,14 +64,27 @@ export function newEventRow(kind: EventKind, key: number): EventRow {
   };
 }
 
+/** Whether an event can have a time: only on a known day. */
+export function isExactDate(date: DateValue | null): boolean {
+  return date?.kind === "plain" && date.start?.day !== undefined;
+}
+
+export function isMarriage(kind: EventKind): boolean {
+  return kind === "civil_marriage" || kind === "church_marriage";
+}
+
 /** The event to save: the date read from the text, a typed place sent as a new one. */
 export function eventFromRow(row: EventRow): EventData {
   const typed = row.place.text.trim();
+  const date = textToDate(row.dateText);
   return {
     id: row.id,
     kind: row.kind,
     customKind: row.kind === "other" ? row.customKind : "",
-    date: textToDate(row.dateText),
+    date,
+    time: isExactDate(date) && row.time ? row.time : null,
+    registered: row.kind === "birth" ? textToDate(row.registeredText) : null,
+    bothRites: isMarriage(row.kind) && row.bothRites,
     place: row.place.id !== null ? { id: row.place.id } : typed ? { new: typed } : null,
     description: row.description,
     note: row.note,

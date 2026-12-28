@@ -56,6 +56,7 @@ export interface CitationUse {
   /** For a cited event. */
   eventKind: EventKind | null;
   eventCustomKind: string;
+  eventBothRites: boolean;
   eventDate: DateValue | null;
 }
 

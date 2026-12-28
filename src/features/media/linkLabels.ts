@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { ownerKey, type LinkInfo } from "../../api/media";
 import type { DateValue } from "../../lib/dates";
+import { eventLabel } from "../people/eventText";
 import { formatName, type NameFormat } from "../people/names";
 
 /** How a record a media item is connected with is shown, and where it leads. */
@@ -31,12 +32,13 @@ export function linkLabel(
   } else if ("family" in owner) {
     text = t("media.links.family", { names });
   } else if ("event" in owner) {
-    const kind =
-      info.eventKind === "other" && info.eventCustomKind
-        ? info.eventCustomKind
-        : info.eventKind
-          ? t(`eventKinds.${info.eventKind}`)
-          : "";
+    const kind = info.eventKind
+      ? eventLabel(t, {
+          kind: info.eventKind,
+          customKind: info.eventCustomKind,
+          bothRites: info.eventBothRites,
+        })
+      : "";
     text = `${[kind, formatDate(info.eventDate)].filter(Boolean).join(", ")} · ${names}`;
   } else if ("source" in owner) {
     text = t("media.links.source", { title: info.title });

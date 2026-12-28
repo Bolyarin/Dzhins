@@ -106,6 +106,9 @@ describe("family section", () => {
                 id: null,
                 kind: "birth",
                 customKind: "",
+                time: null,
+                registered: null,
+                bothRites: false,
                 date: { kind: "plain", start: { year: 1860 } },
                 place: null,
                 description: "",
@@ -238,6 +241,36 @@ describe("family section", () => {
     // Back on the family tab, with the change shown.
     expect(await dialog.findByText("граждански съюз · 1915")).toBeVisible();
     expect(dialog.getByText("доведено за Мария Петрова")).toBeVisible();
+  });
+
+  it("marks one marriage as both civil and church", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree(personData("Иван", "Петров", { sex: "male" }));
+    const [ivan] = ids as [number];
+    backend.addFamilies(familyData(ivan, null, []));
+    renderApp("/people");
+
+    const dialog = await familyOf("Иван Петров");
+    await user.click(dialog.getByRole("button", { name: "Редактирай семейството" }));
+    const add = async (kind: string) => {
+      await user.click(await dialog.findByRole("button", { name: "Добави събитие" }));
+      await user.click(await screen.findByRole("menuitem", { name: kind }));
+    };
+    await add("Годеж");
+    expect(dialog.queryByLabelText("и граждански, и църковен")).not.toBeInTheDocument();
+    await add("Църковен брак");
+    await user.click(dialog.getByLabelText("и граждански, и църковен"));
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+
+    await waitFor(() => expect(backend.callsTo("update_family")).toHaveLength(1));
+    expect(backend.callsTo("update_family")[0]).toMatchObject({
+      family: {
+        events: [
+          { kind: "engagement", bothRites: false },
+          { kind: "church_marriage", bothRites: true },
+        ],
+      },
+    });
   });
 
   it("deletes a couple but keeps the people", async () => {

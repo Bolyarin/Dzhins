@@ -113,6 +113,12 @@ export interface EventData {
   /** The user's own type for kind "other" (e.g. "Кумство"). */
   customKind: string;
   date: DateValue | null;
+  /** "14:30"; only with an exact date. */
+  time: string | null;
+  /** When a birth was registered. */
+  registered: DateValue | null;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
   place: PlaceRef | null;
   description: string;
   /** A formatted note (HTML; "" for none). */
@@ -148,6 +154,7 @@ export interface Person extends PersonData {
 /** The date and place of a birth or a death, for the people list. */
 export interface EventSummary {
   date: DateValue | null;
+  time: string | null;
   /** Where the date sorts (a Julian day number); null without a date or for free text. */
   sortDay: number | null;
   /** The full name of the place ("Баня, Пловдив, България"); "" without a place. */

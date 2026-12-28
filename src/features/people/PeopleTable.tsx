@@ -22,7 +22,7 @@ import {
   type SetStateAction,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { NameFields } from "../../api/people";
+import type { EventSummary, NameFields } from "../../api/people";
 import { compareText } from "../../lib/collation";
 import classes from "./PeopleTable.module.css";
 import type { ColumnChoice, PersonRow } from "./peopleRows";
@@ -43,6 +43,17 @@ const byText = {
     compareText(String(a.getValue(id)), String(b.getValue(id))),
   sortUndefined: "last" as const,
 };
+
+/**
+ * The day an event sorts by, with its time as a part of the day (twins); an event without a
+ * time comes after the timed ones, as in the lists of the tree file.
+ */
+function sortMoment(event: EventSummary | null): number | undefined {
+  if (event === null || event.sortDay === null) return undefined;
+  if (event.time === null) return event.sortDay + 0.9999;
+  const [hours = 0, minutes = 0] = event.time.split(":").map(Number);
+  return event.sortDay + (hours * 60 + minutes) / 1440;
+}
 
 /** Date columns sort by the day the date means (spec 5.4); no date or free text last. */
 const byDay = {
@@ -135,7 +146,7 @@ function buildColumns(t: TFunction, language: string) {
       cell: (info) => info.getValue() ?? "",
       ...byText,
     }),
-    helper.accessor((row) => row.person.birth?.sortDay ?? undefined, {
+    helper.accessor((row) => sortMoment(row.person.birth), {
       id: "birthDate",
       header: t("people.columns.birthDate"),
       cell: (info) => info.row.original.birthDate,
@@ -147,7 +158,7 @@ function buildColumns(t: TFunction, language: string) {
       cell: (info) => info.getValue() ?? "",
       ...byText,
     }),
-    helper.accessor((row) => row.person.death?.sortDay ?? undefined, {
+    helper.accessor((row) => sortMoment(row.person.death), {
       id: "deathDate",
       header: t("people.columns.deathDate"),
       cell: (info) => info.row.original.deathDate,

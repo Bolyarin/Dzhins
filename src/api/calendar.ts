@@ -14,6 +14,8 @@ export interface CalendarEntry {
   /** The event. */
   id: number;
   kind: CalendarKind;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
   /** As entered: an old-style date stays old style. */
   date: DateValue;
   /** The new-style date of the event. */

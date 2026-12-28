@@ -30,7 +30,13 @@ export interface Association extends AssociationData {
   id: number;
   person: PersonBrief;
   associate: PersonBrief;
-  event: { id: number; kind: EventKind; customKind: string; date: DateValue | null } | null;
+  event: {
+    id: number;
+    kind: EventKind;
+    customKind: string;
+    bothRites: boolean;
+    date: DateValue | null;
+  } | null;
 }
 
 /** The colours of labels (Mantine colour names; `LABEL_COLORS` on the Rust side). */

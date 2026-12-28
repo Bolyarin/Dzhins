@@ -127,6 +127,12 @@ export interface TimelineEvent {
   kind: EventData["kind"];
   customKind: string;
   date: DateValue | null;
+  /** "14:30"; only with an exact date. */
+  time: string | null;
+  /** When a birth was registered. */
+  registered: DateValue | null;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
   sortDay: number | null;
   place: string;
   description: string;

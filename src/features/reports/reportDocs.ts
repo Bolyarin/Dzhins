@@ -11,6 +11,7 @@ import type {
   ReportPerson,
 } from "../../api/reports";
 import type { DateValue } from "../../lib/dates";
+import { eventDateText, eventLabel } from "../people/eventText";
 import { bgNeuterOrdinal } from "../relationship/kinship";
 
 /** What the reports need from the UI: its texts, formats and the user's choices. */
@@ -74,15 +75,11 @@ export function withText(text: string, t: TFunction): string {
   return `${word} ${text}`;
 }
 
-function kindLabel(event: ReportEvent, ctx: ReportContext): string {
-  return event.kind === "other" && event.customKind
-    ? event.customKind
-    : ctx.t(`eventKinds.${event.kind}`);
-}
-
-/** "5 март 1890, Баня, България — учител". */
+/** "5 март 1890, 14:30, Баня, България — учител". */
 function eventText(event: ReportEvent, ctx: ReportContext): string {
-  const where = [ctx.formatDate(event.date), event.place].filter(Boolean).join(", ");
+  const where = [eventDateText(ctx.t, ctx.formatDate, event), event.place]
+    .filter(Boolean)
+    .join(", ");
   return [where, event.description].filter(Boolean).join(" — ");
 }
 
@@ -92,7 +89,7 @@ function eventLines(events: ReportEvent[], ctx: ReportContext): Content[] {
     .map((event) => ({ event, text: eventText(event, ctx) }))
     .filter(({ text }) => text)
     .map(({ event, text }) => ({
-      text: [{ text: `${kindLabel(event, ctx)}: `, color: MUTED }, text],
+      text: [{ text: `${eventLabel(ctx.t, event)}: `, color: MUTED }, text],
     }));
 }
 
@@ -189,8 +186,8 @@ export function profileDoc(report: ProfileReport, ctx: ReportContext): TDocument
   }
   facts.push(heading(t("reports.events")));
   const rows = report.person.events.map((event) => [
-    { text: kindLabel(event, ctx) },
-    { text: ctx.formatDate(event.date) },
+    { text: eventLabel(ctx.t, event) },
+    { text: eventDateText(t, ctx.formatDate, event) },
     { text: [event.place, event.description].filter(Boolean).join(" — ") },
   ]);
   facts.push(
@@ -444,7 +441,7 @@ export function descendantsDoc(report: DescendantReport, ctx: ReportContext): TD
         ? couple.events
             .map((event) => ({ event, text: eventText(event, ctx) }))
             .filter(({ text }) => text)
-            .map(({ event, text }) => `${kindLabel(event, ctx)}: ${text}`)
+            .map(({ event, text }) => `${eventLabel(ctx.t, event)}: ${text}`)
         : [];
       content.push({
         text: [

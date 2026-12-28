@@ -45,7 +45,16 @@ function person(
 }
 
 function event(kind: ReportEvent["kind"], year: number, place = "", description = ""): ReportEvent {
-  return { kind, customKind: "", date: inYear(year), place, description };
+  return {
+    kind,
+    customKind: "",
+    date: inYear(year),
+    time: null,
+    registered: null,
+    bothRites: false,
+    place,
+    description,
+  };
 }
 
 /** A person with a birth (in Баня) and, if dead, a death. */
@@ -177,6 +186,53 @@ describe("report documents", () => {
       "Спомени",
     ]);
     expect(doc.info?.title).toBe("Иван Петров");
+  });
+
+  it("a profile has the time, when a birth was registered and a marriage with both rites", () => {
+    const day = (year: number, month: number, day: number): DateValue => ({
+      kind: "plain",
+      start: { year, month, day },
+    });
+    const doc = profileDoc(
+      {
+        person: {
+          person: ivan,
+          events: [
+            {
+              ...event("birth", 1890, "Баня"),
+              date: day(1890, 3, 5),
+              time: "14:30",
+              registered: day(1891, 4, 12),
+            },
+          ],
+        },
+        otherNames: [],
+        parents: [],
+        siblings: [],
+        couples: [
+          {
+            family: 10,
+            kind: "marriage",
+            partner: elena,
+            events: [
+              {
+                ...event("civil_marriage", 1919, "Баня"),
+                date: day(1919, 9, 14),
+                time: "11:00",
+                bothRites: true,
+              },
+            ],
+            children: [],
+          },
+        ],
+        note: "",
+        sources: [],
+      },
+      ctx,
+    );
+    const text = lines(doc);
+    expect(text).toContain("Раждане | 5 март 1890, 14:30 (записан 12 апр. 1891) | Баня");
+    expect(text).toContain("Граждански и църковен брак: 14 септ. 1919, 11:00, Баня");
   });
 
   it("leaves out the details of living people when asked", () => {

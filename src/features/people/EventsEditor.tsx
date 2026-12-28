@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Autocomplete,
   Button,
+  Checkbox,
   Group,
   Menu,
   Paper,
@@ -10,19 +11,21 @@ import {
   Stack,
   Text,
   Textarea,
+  TextInput,
   Tooltip,
 } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_DESCRIPTION_CHARS, MAX_NAME_PART_CHARS, type EventKind } from "../../api/people";
+import { textToDate } from "../dates/dateFormat";
 import { DateInput } from "../dates/DateInput";
 import type { PlaceIndex } from "../places/placeIndex";
 import { NoteEditor } from "../notes/NoteEditor";
 import { PlaceInput } from "../places/PlaceInput";
 import { CitationsToggle } from "../sources/CitationsEditor";
 import type { SourceIndex } from "../sources/useSourceIndex";
-import { newEventRow, type EventRow } from "./eventRows";
+import { isExactDate, isMarriage, newEventRow, type EventRow } from "./eventRows";
 
 interface EventsEditorProps {
   rows: EventRow[];
@@ -63,6 +66,7 @@ export function EventsEditor({
           row.place.id !== null && row.place.text === ""
             ? { id: row.place.id, text: places.byId.get(row.place.id)?.title ?? "" }
             : row.place;
+        const exact = isExactDate(textToDate(row.dateText));
         return (
           <Paper
             key={row.key}
@@ -122,6 +126,37 @@ export function EventsEditor({
                   index={places}
                 />
               </SimpleGrid>
+              {!exact && row.time && (
+                <Text size="xs" c="orange" role="status">
+                  {t("events.timeCleared")}
+                </Text>
+              )}
+              {(exact || row.kind === "birth") && (
+                <SimpleGrid cols={2} spacing="sm">
+                  {exact && (
+                    <TextInput
+                      type="time"
+                      label={t("events.time")}
+                      value={row.time}
+                      onChange={(event) => update(row.key, { time: event.currentTarget.value })}
+                    />
+                  )}
+                  {row.kind === "birth" && (
+                    <DateInput
+                      label={t("events.registered")}
+                      value={row.registeredText}
+                      onChange={(registeredText) => update(row.key, { registeredText })}
+                    />
+                  )}
+                </SimpleGrid>
+              )}
+              {isMarriage(row.kind) && (
+                <Checkbox
+                  label={t("events.bothRites")}
+                  checked={row.bothRites}
+                  onChange={(event) => update(row.key, { bothRites: event.currentTarget.checked })}
+                />
+              )}
               <Textarea
                 label={t("events.description")}
                 value={row.description}

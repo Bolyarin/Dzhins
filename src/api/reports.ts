@@ -12,6 +12,12 @@ export interface ReportEvent {
   kind: EventKind;
   customKind: string;
   date: DateValue | null;
+  /** "14:30"; only with an exact date. */
+  time: string | null;
+  /** When a birth was registered. */
+  registered: DateValue | null;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
   /** "Баня, Пловдив, България", or "". */
   place: string;
   description: string;

@@ -23,6 +23,7 @@ function entry(
   return {
     id: nextId++,
     kind,
+    bothRites: false,
     date: { kind: "plain", start: { year, month, day } },
     year,
     month,

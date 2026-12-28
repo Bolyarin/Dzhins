@@ -315,7 +315,13 @@
     "customKindPlaceholder": "напр. Кумство",
     "date": "Дата",
     "place": "Място",
-    "description": "Описание"
+    "description": "Описание",
+    "time": "Час",
+    "timeCleared": "Часът ще се изчисти при запис, защото датата не е точна.",
+    "registered": "Записан на",
+    "registeredOn": "записан {{date}}",
+    "bothRites": "и граждански, и църковен",
+    "bothRitesKind": "Граждански и църковен брак"
   },
   "eventKinds": {
     "birth": "Раждане",
@@ -578,6 +584,7 @@
     "kinds": {
       "deathBeforeBirth": "Смърт преди раждането",
       "eventBeforeBirth": "Събитие преди раждането",
+      "registeredBeforeBirth": "Записан преди раждането",
       "eventAfterDeath": "Събитие след смъртта",
       "tooOld": "Живот над {{years}} години",
       "livingTooOld": "Отбелязан като жив, а роден преди над {{years}} години",
@@ -596,6 +603,9 @@
     "messages": {
       "deathBeforeBirth": "Смърт ({{date}}) преди раждането ({{compared}})",
       "eventBeforeBirth": "{{event}} ({{date}}) преди раждането ({{compared}})",
+      "registeredBeforeBirth": "Записан(а) ({{compared}}) преди раждането ({{date}})",
+      "registeredBeforeBirth_male": "Записан ({{compared}}) преди раждането ({{date}})",
+      "registeredBeforeBirth_female": "Записана ({{compared}}) преди раждането ({{date}})",
       "eventAfterDeath": "{{event}} ({{date}}) след смъртта ({{compared}})",
       "tooOld": "Доживява до {{years}} години ({{compared}} – {{date}})",
       "livingTooOld": "Отбелязан като жив, а е роден преди {{years}} години ({{compared}})",
@@ -1218,7 +1228,9 @@
     "sinceCivilMarriage_one": "{{count}} г. от гражданския брак",
     "sinceCivilMarriage_other": "{{count}} г. от гражданския брак",
     "sinceChurchMarriage_one": "{{count}} г. от църковния брак",
-    "sinceChurchMarriage_other": "{{count}} г. от църковния брак"
+    "sinceChurchMarriage_other": "{{count}} г. от църковния брак",
+    "sinceBothMarriages_one": "{{count}} г. от гражданския и църковния брак",
+    "sinceBothMarriages_other": "{{count}} г. от гражданския и църковния брак"
   },
   "statistics": {
     "overview": "Общо",

@@ -114,6 +114,9 @@ export function eventData(
     kind,
     customKind: "",
     date,
+    time: null,
+    registered: null,
+    bothRites: false,
     place,
     description: "",
     note: "",
@@ -549,6 +552,7 @@ export class FakeBackend {
         nameKind: null,
         eventKind: null,
         eventCustomKind: "",
+        eventBothRites: false,
         eventDate: null,
         ...extra,
         // The source id rides along for filtering.
@@ -571,6 +575,7 @@ export class FakeBackend {
           use(c, "event", person.id, names, {
             eventKind: event.kind,
             eventCustomKind: event.customKind,
+            eventBothRites: event.bothRites,
             eventDate: event.date,
           }),
         );
@@ -659,6 +664,9 @@ export class FakeBackend {
           kind: event.kind,
           customKind: event.customKind,
           date: event.date,
+          time: event.time,
+          registered: event.registered ? structuredClone(event.registered) : null,
+          bothRites: event.bothRites,
           sortDay: start
             ? dayNumber(
                 event.date?.calendar ?? "gregorian",
@@ -715,6 +723,8 @@ export class FakeBackend {
         Number(a.sortDay === null) - Number(b.sortDay === null) ||
         (a.sortDay ?? 0) - (b.sortDay ?? 0) ||
         order.indexOf(a.kind) - order.indexOf(b.kind) ||
+        Number(a.time === null) - Number(b.time === null) ||
+        (a.time ?? "").localeCompare(b.time ?? "") ||
         a.id - b.id,
     );
   }
@@ -725,6 +735,9 @@ export class FakeBackend {
       kind: event.kind,
       customKind: event.customKind,
       date: event.date ? structuredClone(event.date) : null,
+      time: event.time,
+      registered: event.registered ? structuredClone(event.registered) : null,
+      bothRites: event.bothRites,
       place: !event.place
         ? ""
         : "id" in event.place
@@ -883,6 +896,7 @@ export class FakeBackend {
       entries.push({
         id: event.id as number,
         kind: event.kind as CalendarKind,
+        bothRites: event.bothRites,
         date: structuredClone(event.date),
         ...day,
         people: people.map((id) => this.brief(id)),
@@ -1245,6 +1259,7 @@ export class FakeBackend {
       const start = event.date?.start;
       return {
         date: event.date,
+        time: event.time,
         sortDay: start
           ? dayNumber(
               event.date?.calendar ?? "gregorian",
@@ -1590,6 +1605,7 @@ export class FakeBackend {
             names,
             kind: event.kind,
             customKind: event.customKind,
+            bothRites: event.bothRites,
             date: event.date,
           })),
         };
@@ -1701,6 +1717,7 @@ export class FakeBackend {
       names: [],
       eventKind: null,
       eventCustomKind: "",
+      eventBothRites: false,
       eventDate: null,
       title: "",
     };
@@ -1722,6 +1739,7 @@ export class FakeBackend {
       if (found) {
         info.eventKind = found.event.kind;
         info.eventCustomKind = found.event.customKind;
+        info.eventBothRites = found.event.bothRites;
         info.eventDate = found.event.date;
         if (found.personId !== null) {
           info.personId = found.personId;
@@ -2259,6 +2277,7 @@ export class FakeBackend {
                     id: event.id as number,
                     kind: event.kind,
                     customKind: event.customKind,
+                    bothRites: event.bothRites,
                     date: event.date,
                   }
                 : null,

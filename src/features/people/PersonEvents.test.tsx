@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PersonData } from "../../api/people";
@@ -137,6 +137,9 @@ describe("events in the person form", () => {
         id: expect.any(Number) as number,
         kind: "birth",
         customKind: "",
+        time: null,
+        registered: null,
+        bothRites: false,
         date: { kind: "plain", start: { year: 1890, month: 3, day: 5 } },
         place: { id: banya },
         description: "",
@@ -144,6 +147,68 @@ describe("events in the person form", () => {
         citations: [],
       },
     ]);
+  });
+
+  it("has a time only on a known day, and clears it on save when the date stops being one", async () => {
+    const user = userEvent.setup();
+    const exact = { kind: "plain" as const, start: { year: 1890, month: 3, day: 5 } };
+    const { backend } = openTree([
+      personData("Иван", "Петров", { events: [{ ...eventData("birth", exact), time: "14:30" }] }),
+    ]);
+    renderApp("/people");
+    const note = "Часът ще се изчисти при запис, защото датата не е точна.";
+
+    let dialog = await editorFor("Иван Петров");
+    let birth = within(await dialog.findByRole("group", { name: "Раждане" }));
+    expect(birth.getByLabelText("Час")).toHaveValue("14:30");
+    expect(birth.queryByText(note)).not.toBeInTheDocument();
+
+    await user.clear(birth.getByLabelText("Дата"));
+    await fill(user, birth.getByLabelText("Дата"), "март 1890");
+    expect(birth.queryByLabelText("Час")).not.toBeInTheDocument();
+    expect(birth.getByText(note)).toBeVisible();
+    // Typing an exact date again brings the time back.
+    await user.clear(birth.getByLabelText("Дата"));
+    await fill(user, birth.getByLabelText("Дата"), "6.3.1890");
+    expect(birth.getByLabelText("Час")).toHaveValue("14:30");
+    fireEvent.change(birth.getByLabelText("Час"), { target: { value: "07:05" } });
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+    await waitFor(() => expect(backend.personNamed("Иван")?.events[0]?.time).toBe("07:05"));
+    expect(await screen.findByText("6 март 1890, 07:05")).toBeVisible();
+
+    await user.click(await screen.findByRole("button", { name: "Редактирай" }));
+    dialog = within(await screen.findByRole("dialog", { name: "Редакция на човек" }));
+    birth = within(await dialog.findByRole("group", { name: "Раждане" }));
+    await user.clear(birth.getByLabelText("Дата"));
+    await fill(user, birth.getByLabelText("Дата"), "ок. 1890");
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+    await waitFor(() => expect(backend.callsTo("update_person")).toHaveLength(2));
+    const saved = backend.callsTo("update_person")[1]?.person as PersonData;
+    expect(saved.events[0]).toMatchObject({ date: { kind: "about" }, time: null });
+  });
+
+  it("keeps when a birth was registered, only for a birth", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree([personData("Иван", "Петров")]);
+    renderApp("/people");
+
+    const dialog = await editorFor("Иван Петров");
+    const death = await addEvent(dialog, "Смърт");
+    expect(death.queryByLabelText("Записан на")).not.toBeInTheDocument();
+    await user.click(death.getByRole("button", { name: "Премахни събитието" }));
+    const birth = await addEvent(dialog, "Раждане");
+    await fill(user, birth.getByLabelText("Дата"), "5.3.1890");
+    await fill(user, birth.getByLabelText("Записан на"), "12.4.1891");
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+
+    await waitFor(() =>
+      expect(backend.personNamed("Иван")?.events[0]).toMatchObject({
+        date: { start: { year: 1890, month: 3, day: 5 } },
+        registered: { kind: "plain", start: { year: 1891, month: 4, day: 12 } },
+        time: null,
+      }),
+    );
+    expect(await screen.findByText("5 март 1890 (записан 12 апр. 1891)")).toBeVisible();
   });
 
   it("warns about a date that does not exist", async () => {
@@ -255,6 +320,25 @@ describe("birth and death in the people list", () => {
     await user.click(screen.getByRole("button", { name: /Раждане/ }));
     // Newest first; no date stays last.
     await waitFor(() => expect(shownNames()).toEqual(["Васил", "Ангел", "Борис", "Георги"]));
+  });
+
+  it("sorts the births of one day by time, the ones without a time last", async () => {
+    const user = userEvent.setup();
+    const twin = (given: string, time: string | null) => {
+      const person = born(given, 5, 3);
+      return { ...person, events: person.events.map((event) => ({ ...event, time })) };
+    };
+    openTree([
+      twin("Ангел", null),
+      twin("Борис", "14:45"),
+      twin("Васил", "14:30"),
+      born("Георги", 6, 3),
+    ]);
+    renderApp("/people");
+
+    await waitFor(() => expect(shownNames()).toHaveLength(4));
+    await user.click(screen.getByRole("button", { name: "Раждане" }));
+    await waitFor(() => expect(shownNames()).toEqual(["Васил", "Борис", "Ангел", "Георги"]));
   });
 
   it("shows dates in the format chosen in the settings", async () => {

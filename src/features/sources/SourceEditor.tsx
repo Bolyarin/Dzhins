@@ -29,6 +29,7 @@ import { searchKey } from "../../lib/search";
 import { useFormatDate } from "../dates/dateFormat";
 import { MediaStrip } from "../media/MediaStrip";
 import { NoteEditor } from "../notes/NoteEditor";
+import { eventLabel } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { useTasks } from "../tasks/useTasks";
 import { useOpenTree } from "../trees/treeContext";
@@ -231,11 +232,13 @@ function EditorBody({
         });
       case "event":
         return [
-          use.eventKind === "other" && use.eventCustomKind
-            ? use.eventCustomKind
-            : use.eventKind
-              ? t(`eventKinds.${use.eventKind}`)
-              : "",
+          use.eventKind
+            ? eventLabel(t, {
+                kind: use.eventKind,
+                customKind: use.eventCustomKind,
+                bothRites: use.eventBothRites,
+              })
+            : "",
           formatDate(use.eventDate),
         ]
           .filter(Boolean)
