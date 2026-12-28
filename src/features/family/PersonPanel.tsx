@@ -27,12 +27,21 @@ interface PersonPanelProps {
   personId: number;
   isMain: boolean;
   onSelect: (personId: number) => void;
+  /** The person in the centre right now (no "Centre" button for them). */
+  centred: number | null;
   onCentre: (personId: number) => void;
   onEdit: (personId: number) => void;
 }
 
 /** The person chosen in the family view, at the side (spec 6.10). */
-export function PersonPanel({ personId, isMain, onSelect, onCentre, onEdit }: PersonPanelProps) {
+export function PersonPanel({
+  personId,
+  isMain,
+  centred,
+  onSelect,
+  onCentre,
+  onEdit,
+}: PersonPanelProps) {
   const { t } = useTranslation();
   const { revision } = useOpenTree();
   const nameFormat = useNameFormat();
@@ -121,14 +130,16 @@ export function PersonPanel({ personId, isMain, onSelect, onCentre, onEdit }: Pe
         )}
 
         <Group gap="xs">
-          <Button
-            size="xs"
-            variant="light"
-            leftSection={<IconCrosshair size={14} />}
-            onClick={() => onCentre(person.id)}
-          >
-            {t("familyView.centre")}
-          </Button>
+          {person.id !== centred && (
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconCrosshair size={14} />}
+              onClick={() => onCentre(person.id)}
+            >
+              {t("familyView.centre")}
+            </Button>
+          )}
           <Button
             size="xs"
             variant="default"

@@ -500,6 +500,7 @@ function Chart({
         <PersonPanel
           personId={selected}
           isMain={selected === mainPerson}
+          centred={focus}
           onSelect={setSelected}
           onCentre={onCentre}
           onEdit={actions.edit}

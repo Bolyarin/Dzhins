@@ -132,6 +132,27 @@ describe("the family view", () => {
     ).toHaveAttribute("data-central");
   });
 
+  it("offers the centre button in the panel only for a person who is not in the centre", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/family/${ids.ivan}`);
+
+    const ivanPanel = await screen.findByRole("complementary", { name: "Иван Петров" });
+    expect(within(ivanPanel).getByRole("link", { name: "Профил" })).toBeInTheDocument();
+    expect(within(ivanPanel).queryByRole("button", { name: "В центъра" })).not.toBeInTheDocument();
+
+    await user.click((await group("Родители")).getByRole("button", { name: /Георги Петров/ }));
+    const georgiPanel = await screen.findByRole("complementary", { name: "Георги Петров" });
+    await user.click(await within(georgiPanel).findByRole("button", { name: "В центъра" }));
+    await waitFor(async () =>
+      expect(
+        within(await screen.findByRole("complementary")).queryByRole("button", {
+          name: "В центъра",
+        }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("starts from the main person, chosen from the right-click menu", async () => {
     const user = userEvent.setup();
     const { backend, ids } = openTree();

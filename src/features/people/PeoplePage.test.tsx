@@ -40,7 +40,7 @@ async function editFromProfile() {
 async function backToList() {
   const user = userEvent.setup();
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  await user.click(await screen.findByRole("link", { name: "Всички хора" }));
+  await user.click(await screen.findByRole("button", { name: "Назад" }));
 }
 
 describe("people list", () => {
