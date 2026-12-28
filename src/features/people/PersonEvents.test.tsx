@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { PersonData } from "../../api/people";
 import type { PlaceData } from "../../api/places";
 import { FakeBackend, eventData, personData, placeData, treeItem } from "../../test/fakeBackend";
+import { fill } from "../../test/fill";
 import { renderApp } from "../../test/renderApp";
 
 function openTree(people: PersonData[] = [], places: PlaceData[] = []) {
@@ -50,13 +51,13 @@ describe("events in the person form", () => {
     renderApp("/people");
 
     const dialog = await newPersonDialog();
-    await user.type(dialog.getByRole("textbox", { name: "Име" }), "Иван");
+    await fill(user, dialog.getByRole("textbox", { name: "Име" }), "Иван");
     const birth = await addEvent(dialog, "Раждане");
-    await user.type(birth.getByLabelText("Дата"), "21.2.1890 ст. ст.");
+    await fill(user, birth.getByLabelText("Дата"), "21.2.1890 ст. ст.");
     expect(
       birth.getByText("Разбрано като: 21 февр. 1890 ст. ст. (5 март 1890 н. ст.)"),
     ).toBeVisible();
-    await user.type(birth.getByLabelText("Място"), "с. Баня, обл. Пловдив, България");
+    await fill(user, birth.getByLabelText("Място"), "с. Баня, обл. Пловдив, България");
     expect(birth.getByText("Ново място. Ще се добави при запис.")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Запази" }));
 
@@ -89,7 +90,7 @@ describe("events in the person form", () => {
 
     const dialog = await editorFor("Иван Петров");
     const birth = await addEvent(dialog, "Раждане");
-    await user.type(birth.getByLabelText("Място"), "bania");
+    await fill(user, birth.getByLabelText("Място"), "bania");
     await user.click(await screen.findByRole("option", { name: /Баня, Пловдив, България/ }));
     expect(birth.getByLabelText("Място")).toHaveValue("Баня, Пловдив, България");
     expect(birth.queryByText("Ново място. Ще се добави при запис.")).not.toBeInTheDocument();
@@ -152,7 +153,7 @@ describe("events in the person form", () => {
 
     const dialog = await editorFor("Иван Петров");
     const birth = await addEvent(dialog, "Раждане");
-    await user.type(birth.getByLabelText("Дата"), "31.02.1890");
+    await fill(user, birth.getByLabelText("Дата"), "31.02.1890");
     expect(birth.getByText("Няма такава дата. Ще се запише като свободен текст.")).toBeVisible();
   });
 
@@ -163,8 +164,8 @@ describe("events in the person form", () => {
 
     const dialog = await editorFor("Иван Петров");
     const other = await addEvent(dialog, "Друго");
-    await user.type(other.getByLabelText("Име на вида"), "Кумство");
-    await user.type(other.getByRole("textbox", { name: "Описание" }), "на Мария");
+    await fill(user, other.getByLabelText("Име на вида"), "Кумство");
+    await fill(user, other.getByRole("textbox", { name: "Описание" }), "на Мария");
     await user.click(dialog.getByRole("button", { name: "Запази" }));
 
     await waitFor(() => expect(backend.personNamed("Иван")?.events).toHaveLength(1));
@@ -182,9 +183,10 @@ describe("events in the person form", () => {
 
     const dialog = await editorFor("Мария Петрова");
     await user.click(dialog.getByRole("button", { name: "Добави друго име" }));
-    await user.type(dialog.getByLabelText("Период"), "от 1912");
+    await fill(user, dialog.getByLabelText("Период"), "от 1912");
     expect(dialog.getByText("Разбрано като: от 1912")).toBeVisible();
-    await user.type(
+    await fill(
+      user,
       dialog.getAllByRole("textbox", { name: "Фамилия" })[1] as HTMLElement,
       "Иванова",
     );
@@ -204,7 +206,7 @@ describe("events in the person form", () => {
 
     const dialog = await editorFor("Иван Петров");
     const birth = await addEvent(dialog, "Раждане");
-    await user.type(birth.getByLabelText("Място"), "Карлово, България");
+    await fill(user, birth.getByLabelText("Място"), "Карлово, България");
     await user.click(dialog.getByRole("button", { name: "Запази" }));
     await waitFor(() => expect(backend.places.size).toBe(2));
 
