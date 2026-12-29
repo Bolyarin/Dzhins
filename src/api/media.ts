@@ -146,6 +146,7 @@ export const mediaApi = {
     invoke<HistoryState>("set_profile_photo", { personId, photo }),
   linkTargets: (personId: number) => invoke<LinkInfo[]>("media_link_targets", { personId }),
   open: (id: number) => invoke<void>("open_media", { id }),
+  save: (id: number, path: string) => invoke<void>("save_media", { id, path }),
   exportAll: (folder: string) => invoke<number>("export_media", { folder }),
 };
 

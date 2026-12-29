@@ -2118,7 +2118,13 @@ export class FakeBackend {
         }
         return owners.map((target) => this.describeOwner(target));
       }
-      case "open_media":
+      case "open_media": {
+        const { fileName } = this.getMedia(id);
+        // A few of the types the app does not open (spec 5.8).
+        if (/\.(exe|bat)$/i.test(fileName)) throw { code: "blockedType", message: fileName };
+        return null;
+      }
+      case "save_media":
         this.getMedia(id);
         return null;
       case "export_media":
