@@ -25,6 +25,7 @@ import {
 } from "./exportDrawing";
 import { layoutFan } from "./fan";
 import { BOX_WIDTH, layoutChart } from "./layout";
+import { layoutWhole } from "./whole";
 
 const PHOTO = { mediaId: 7, key: "abc", crop: { x: 0, y: 0, width: 1, height: 1 } };
 
@@ -86,6 +87,16 @@ function options(extra: Partial<DrawingOptions> = {}): DrawingOptions {
 }
 
 describe("chart export drawing", () => {
+  it("draws the line of siblings with unknown parents", () => {
+    const layout = layoutWhole({
+      people: [georgi, maria],
+      families: [{ id: 1, partners: [], children: [2, 3] }],
+    });
+    const svg = svgOf(exportDrawing({ kind: "boxes", layout }, options()));
+    expect(layout.links).toHaveLength(3);
+    for (const link of layout.links) expect(svg).toContain(`d="${link.path}"`);
+  });
+
   it("draws every box of the chart, with the title and the footer when asked", () => {
     const bare = exportDrawing(ancestors, options());
     const bounds = ancestors.kind === "boxes" ? ancestors.layout.bounds : null;

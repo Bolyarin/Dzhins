@@ -369,6 +369,39 @@ describe("the whole tree", () => {
       }
     });
 
+    it("joins siblings with unknown parents on the side of the oldest", () => {
+      const siblings = layoutWhole(
+        {
+          people: [1, 2, 3, 4, 5].map(person),
+          families: [
+            { id: 1, partners: [], children: [1, 2, 3] },
+            { id: 2, partners: [2, 4], children: [5] },
+          ],
+        },
+        oldest,
+      );
+      expectNoOverlaps(siblings);
+      const places = [1, 2, 3].map((id) => along(byId(siblings, id), oldest));
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+      const { x, y, width, height } = siblings.bounds;
+      const stub = siblings.links.find((link) => link.key === "siblings:1");
+      for (const id of [1, 2, 3]) {
+        const link = siblings.links.find((item) => item.key === `sibling:1:${id}`);
+        if (!link || !stub) throw new Error("no line");
+        const line = points(link.path);
+        expectPoint(line[0], points(stub.path).at(-1) as [number, number]);
+        expectPoint(line.at(-1), edge(byId(siblings, id), oldest));
+        // Outside the boxes, but inside the bounds of the chart.
+        for (const { area } of [link, stub]) {
+          expect(siblings.boxes.filter((box) => crosses(area, rectangle(box)))).toEqual([]);
+          expect(area.x0).toBeGreaterThanOrEqual(x);
+          expect(area.y0).toBeGreaterThanOrEqual(y);
+          expect(area.x1).toBeLessThanOrEqual(x + width);
+          expect(area.y1).toBeLessThanOrEqual(y + height);
+        }
+      }
+    });
+
     it("keeps the order of the partners and finds a person", () => {
       expect(along(byId(layout, 1), oldest)).toBeLessThan(along(byId(layout, 2), oldest));
       const { x, y, height } = byId(layout, 9);

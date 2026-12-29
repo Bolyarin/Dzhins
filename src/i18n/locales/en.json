@@ -402,6 +402,7 @@
     "immediateHint": "Changes in this section are saved at once; Ctrl+Z undoes them.",
     "parents": "Parents",
     "noParents": "No parents entered.",
+    "unknownParents": "Unknown",
     "siblings": "Siblings",
     "noSiblings": "No siblings entered.",
     "couples": "Partners and children",
