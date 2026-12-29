@@ -96,7 +96,18 @@ export function AppLayout() {
       </AppShell.Header>
 
       <AppShell.Navbar p="xs">
-        <AppShell.Section grow>
+        {/* Scrolls when the window is low. It reaches over the navbar padding, so that the
+            scrollbar is at the edge and the focus rings are not cut off. */}
+        <AppShell.Section
+          grow
+          data-testid="nav-scroll"
+          mx="calc(var(--mantine-spacing-xs) * -1)"
+          mt="calc(var(--mantine-spacing-xs) * -1)"
+          p="xs"
+          mb={-4}
+          pb={4}
+          style={{ minHeight: 0, overflowY: "auto", scrollbarWidth: "thin", scrollPaddingBlock: 4 }}
+        >
           <NavLink
             component={Link}
             to="/"
