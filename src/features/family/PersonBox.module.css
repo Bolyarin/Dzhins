@@ -177,6 +177,23 @@
   right: 6px;
 }
 
+/* The check of a chosen person (spec 4.4). */
+.chosenMark {
+  position: absolute;
+  top: -11px;
+  right: -9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border: 1.5px solid var(--mantine-color-body);
+  border-radius: 50%;
+  background: var(--mantine-color-blue-filled);
+  color: #fff;
+  pointer-events: none;
+}
+
 .empty {
   display: flex;
   align-items: center;

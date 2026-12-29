@@ -109,6 +109,8 @@ export interface ExportOptions {
   language: string;
   /** Only a branch; null for the whole tree. */
   branch: Branch | null;
+  /** Only these people (spec 4.4), without a branch; null for the whole tree. */
+  people: number[] | null;
 }
 
 /** What the export wrote (spec 8.2.1). */

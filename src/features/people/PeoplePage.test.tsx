@@ -11,13 +11,13 @@ function openTree(...people: PersonData[]): FakeBackend {
   return backend;
 }
 
-/** The text of the first cell ("Име") of every row in the list, top to bottom. */
+/** The text of the cell "Име" (after the checkbox) of every row in the list, top to bottom. */
 function shownNames(): string[] {
   const table = screen.getByRole("table", { name: "Хора" });
   return within(table)
     .getAllByRole("row")
     .slice(1)
-    .map((row) => within(row).getAllByRole("cell")[0]?.textContent ?? "");
+    .map((row) => within(row).getAllByRole("cell")[1]?.textContent ?? "");
 }
 
 async function expectNames(names: string[]) {
@@ -242,8 +242,8 @@ describe("marks of unconnected people", () => {
 
     const row = (name: RegExp) => within(screen.getByRole("row", { name }));
     expect(await screen.findAllByRole("cell", { name: "Отделен клон" })).toHaveLength(2);
-    expect(row(/^Самуил/).getByText("Несвързан")).toBeInTheDocument();
-    expect(row(/^Иван/).queryByText(/Несвързан|Отделен клон/)).not.toBeInTheDocument();
+    expect(row(/Самуил/).getByText("Несвързан")).toBeInTheDocument();
+    expect(row(/Иван/).queryByText(/Несвързан|Отделен клон/)).not.toBeInTheDocument();
   });
 });
 

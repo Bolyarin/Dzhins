@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AncestorNode, PersonBrief } from "../../api/families";
 import { emptyName } from "../../api/people";
-import { FAN_CENTRE_RADIUS, layoutFan, ringPath } from "./fan";
+import { FAN_CENTRE_RADIUS, fanMark, layoutFan, ringPath } from "./fan";
 
 function person(id: number, sex: PersonBrief["sex"]): PersonBrief {
   return {
@@ -85,5 +85,28 @@ describe("fan layout", () => {
     expect(ringPath(100, 180, -Math.PI / 2, 0)).toBe(
       "M-180,0A180,180 0 0 1 0,-180L0,-100A100,100 0 0 0 -100,0Z",
     );
+  });
+});
+
+describe("the check of a chosen person on the fan", () => {
+  it("is inside the place, near its outer edge, and gets smaller where there is no room", () => {
+    let root = node(1, "male");
+    for (let id = 2; id <= 10; id++) root = node(id, "male", [root]);
+    const fan = layoutFan(root, 10);
+    for (const place of fan.places) {
+      const mark = fanMark(place);
+      const span = 180 / 2 ** place.ring;
+      const index = Number(place.key.split(":")[1]);
+      expect(angle(mark)).toBeGreaterThan(-90 + index * span);
+      expect(angle(mark)).toBeLessThan(-90 + (index + 1) * span);
+      expect(mark.radius).toBeGreaterThan(0);
+      expect(mark.radius).toBeLessThanOrEqual(8);
+      if (place.ring > 0) {
+        expect(Math.hypot(mark.x, mark.y)).toBeGreaterThan(Math.hypot(place.x, place.y));
+      }
+    }
+    const last = fan.places.find((place) => place.ring === 9);
+    expect(fanMark(fan.places[1] as never).radius).toBe(8);
+    expect(fanMark(last as never).radius).toBeLessThan(8);
   });
 });

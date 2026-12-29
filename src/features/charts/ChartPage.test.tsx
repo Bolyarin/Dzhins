@@ -562,3 +562,44 @@ describe("the direction of a chart", () => {
     },
   );
 });
+
+describe("choosing people in a chart", () => {
+  it.each([
+    ["Предци", "ancestors"],
+    ["Ветрило", "fan"],
+  ])("chooses with Ctrl in „%s“ and leaves the panel as it is", async (title, path) => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/${path}/${ids.ivan}`);
+    const region = await chart(title);
+    const box = (name: RegExp) => within(region).findByRole("button", { name });
+    const panel = () => screen.findByRole("complementary", { name: "Иван Петров" });
+    const marks = () => region.querySelectorAll("[data-chosen-mark]").length;
+    await panel();
+
+    await user.keyboard("{Control>}");
+    await user.click(await box(/Мария Петрова/));
+    await user.keyboard("{/Control}");
+    expect(await box(/Мария Петрова, р\. 1865, сред избраните$/)).toBeInTheDocument();
+    expect(marks()).toBe(1);
+    expect(screen.getByText("Избран: 1 човек")).toBeInTheDocument();
+    expect(await panel()).toBeInTheDocument();
+
+    // A double click chooses and takes out again, and does not move the centre.
+    await user.keyboard("{Control>}");
+    await user.dblClick(await box(/Георги Петров/));
+    await user.keyboard("{/Control}");
+    expect(await box(/Иван Петров.*в центъра$/)).toBeInTheDocument();
+    expect(marks()).toBe(1);
+
+    (await box(/Георги Петров/)).focus();
+    await user.keyboard("{Control>} {/Control}");
+    expect(await box(/Георги Петров, р\. 1860, сред избраните$/)).toBeInTheDocument();
+    expect(await panel()).toBeInTheDocument();
+
+    // A plain click still selects, and chooses nobody.
+    await user.click(await box(/Мария Петрова/));
+    expect(await screen.findByRole("complementary", { name: "Мария Петрова" })).toBeInTheDocument();
+    expect(marks()).toBe(2);
+  });
+});

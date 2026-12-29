@@ -70,6 +70,9 @@ export const treesApi = {
   takeBackupWarning: () => invoke<AppError | null>("take_backup_warning"),
   rename: (path: string, newName: string) => invoke<string>("rename_tree", { path, newName }),
   duplicate: (path: string, newName: string) => invoke<string>("duplicate_tree", { path, newName }),
+  /** Saves some people of the open tree as a new tree; gives its path (spec 4.4). */
+  savePeople: (people: number[], folder: string, name: string) =>
+    invoke<string>("save_people_as_tree", { people, folder, name }),
   trash: (path: string) => invoke<void>("trash_tree", { path }),
   forget: (path: string) => invoke<void>("forget_tree", { path }),
   reveal: (path: string) => invoke<void>("reveal_tree", { path }),

@@ -426,3 +426,38 @@ describe("person box settings", () => {
     expect(parseBoxSettings("nonsense")).toBeUndefined();
   });
 });
+
+describe("choosing people in the family view", () => {
+  it("chooses with Ctrl+click and Ctrl+Space and leaves the panel as it is", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/family/${ids.ivan}`);
+    const box = async (name: RegExp) => within(await chart()).findByRole("button", { name });
+    const panel = () => screen.findByRole("complementary", { name: "Иван Петров" });
+    await panel();
+
+    await user.keyboard("{Control>}");
+    await user.click(await box(/Мария Петрова/));
+    await user.keyboard("{/Control}");
+    expect(await box(/Мария Петрова, р\. 1865, сред избраните$/)).toBeInTheDocument();
+    expect(await panel()).toBeInTheDocument();
+
+    // Once: the click of the button does not follow.
+    (await box(/Георги Петров/)).focus();
+    await user.keyboard("{Control>} {/Control}");
+    expect(await box(/Георги Петров, р\. 1860, сред избраните$/)).toBeInTheDocument();
+    expect(screen.getByText("Избрани: 2 души")).toBeInTheDocument();
+    expect(await panel()).toBeInTheDocument();
+
+    await user.keyboard("{Control>}");
+    await user.dblClick(await box(/Стоян Петров/));
+    await user.keyboard("{/Control}");
+    expect(await box(/Иван Петров.*в центъра$/)).toBeInTheDocument();
+    expect(screen.getByText("Избрани: 2 души")).toBeInTheDocument();
+
+    // The chosen people are the same in the list.
+    await user.click(screen.getByRole("link", { name: "Хора" }));
+    expect(await screen.findByRole("checkbox", { name: "Избери Мария Петрова" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Избери Стоян Петров" })).not.toBeChecked();
+  });
+});

@@ -1,9 +1,13 @@
+/* As high as the window: the chart takes what the header and the bar of the chosen leave. */
+.page {
+  height: calc(100dvh - var(--app-shell-header-height, 56px) - 2 * var(--mantine-spacing-lg));
+}
+
 .layout {
   display: flex;
+  flex: 1;
   gap: var(--mantine-spacing-md);
-  height: calc(
-    100dvh - var(--app-shell-header-height, 56px) - 2 * var(--mantine-spacing-lg) - 100px
-  );
+  min-height: 240px;
 }
 
 .canvas {

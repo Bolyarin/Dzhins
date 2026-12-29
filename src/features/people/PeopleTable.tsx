@@ -1,4 +1,4 @@
-import { Badge, UnstyledButton } from "@mantine/core";
+import { Badge, Checkbox, UnstyledButton } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconGenderFemale, IconGenderMale } from "@tabler/icons-react";
 import {
   columnVisibilityFeature,
@@ -25,11 +25,15 @@ import { useTranslation } from "react-i18next";
 import type { EventSummary, NameFields } from "../../api/people";
 import { compareText } from "../../lib/collation";
 import { ClanBadge } from "../clans/ClanBadge";
+import { useSelection } from "../selection/selectionContext";
 import { ConnectionBadge } from "./ConnectionBadge";
 import classes from "./PeopleTable.module.css";
 import type { ColumnChoice, PersonRow } from "./peopleRows";
 
 const ROW_HEIGHT = 36;
+/** The column with the checkboxes, before the others. */
+const CHECK_WIDTH = 40;
+const CHECK_STYLE: CSSProperties = { flex: `0 0 ${CHECK_WIDTH}px` };
 
 const features = tableFeatures({
   columnVisibilityFeature,
@@ -267,8 +271,17 @@ export function PeopleTable({
   const columnsKey = visibleColumns.map((column) => column.id).join();
   const minWidth = visibleColumns.reduce(
     (sum, column) => sum + (LAYOUT[column.id] ?? DEFAULT_LAYOUT).basis,
-    0,
+    CHECK_WIDTH,
   );
+
+  const { selected, toggle, add, remove } = useSelection();
+  // The checkbox of the header is for the people shown, not for the whole tree.
+  const chosen = useMemo(
+    () => data.reduce((count, row) => count + (selected.has(row.person.id) ? 1 : 0), 0),
+    [data, selected],
+  );
+  const allChosen = data.length > 0 && chosen === data.length;
+  const toggleAll = () => (allChosen ? remove : add)(data.map((row) => row.person.id));
 
   return (
     <div ref={scrollRef} className={classes.scroller} data-virtual-scroll>
@@ -282,6 +295,15 @@ export function PeopleTable({
         <thead role="rowgroup" className={classes.head}>
           {table.getHeaderGroups().map((group) => (
             <tr role="row" key={group.id} className={classes.headRow} aria-rowindex={1}>
+              <th role="columnheader" className={classes.check} style={CHECK_STYLE}>
+                <Checkbox
+                  size="xs"
+                  aria-label={t("selection.all")}
+                  checked={allChosen}
+                  indeterminate={chosen > 0 && !allChosen}
+                  onChange={toggleAll}
+                />
+              </th>
               {group.headers.map((header) => {
                 const sorted = header.column.getIsSorted();
                 return (
@@ -323,6 +345,8 @@ export function PeopleTable({
                   index={item.index}
                   start={item.start}
                   columnsKey={columnsKey}
+                  chosen={selected.has(row.original.person.id)}
+                  onToggle={toggle}
                   onOpen={onOpen}
                 />
               )
@@ -340,6 +364,9 @@ interface PeopleRowProps {
   start: number;
   /** Changes with the visible columns, so that the memoized rows redraw. */
   columnsKey: string;
+  /** Among the chosen people (spec 4.4). */
+  chosen: boolean;
+  onToggle: (personId: number) => void;
   onOpen: (personId: number) => void;
 }
 
@@ -347,7 +374,16 @@ interface PeopleRowProps {
  * One row. Memoized: while scrolling, a row that stays in view keeps its props (its
  * position is fixed by its index), so only the rows coming into view are drawn.
  */
-const PeopleRow = memo(function PeopleRow({ row, index, start, onOpen }: PeopleRowProps) {
+const PeopleRow = memo(function PeopleRow({
+  row,
+  index,
+  start,
+  chosen,
+  onToggle,
+  onOpen,
+}: PeopleRowProps) {
+  const { t } = useTranslation();
+  const toggle = () => onToggle(row.original.person.id);
   const open = () => onOpen(row.original.person.id);
   return (
     <tr
@@ -359,8 +395,30 @@ const PeopleRow = memo(function PeopleRow({ row, index, start, onOpen }: PeopleR
       onClick={open}
       onKeyDown={(event) => {
         if (event.key === "Enter") open();
+        else if (event.key === " ") {
+          // Not scrolling the list.
+          event.preventDefault();
+          toggle();
+        }
       }}
     >
+      {/* A click or a key here is for the checkbox, not for the row. */}
+      <td
+        role="cell"
+        className={classes.check}
+        style={CHECK_STYLE}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <Checkbox
+          size="xs"
+          aria-label={t("selection.person", {
+            name: row.original.displayName || t("people.unnamed"),
+          })}
+          checked={chosen}
+          onChange={toggle}
+        />
+      </td>
       {row.getVisibleCells().map((cell) => (
         <td role="cell" key={cell.id} className={classes.td} style={cellStyle(cell.column.id)}>
           <FlexRender cell={cell} />

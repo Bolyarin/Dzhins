@@ -33,6 +33,7 @@ import { useClans } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
+import { SelectionBar } from "../selection/SelectionBar";
 import { useLabels } from "../relations/useLabels";
 import { useNameFormat } from "./names";
 import { PeopleTable } from "./PeopleTable";
@@ -275,6 +276,8 @@ export function PeoplePage() {
           onOpen={openProfile}
         />
       )}
+
+      <SelectionBar />
 
       <PersonEditor
         opened={editor !== null}

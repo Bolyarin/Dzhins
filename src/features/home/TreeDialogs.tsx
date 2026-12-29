@@ -36,11 +36,21 @@ function ErrorAlert({ message }: { message: string | null }) {
 }
 
 interface NewTreeDialogProps {
+  /** The texts of the dialog, when it is not for an empty tree. */
+  title?: string;
+  description?: string;
+  submitLabel?: string;
   onClose: () => void;
   onCreate: (folder: string, name: string) => Promise<void>;
 }
 
-export function NewTreeDialog({ onClose, onCreate }: NewTreeDialogProps) {
+export function NewTreeDialog({
+  title,
+  description,
+  submitLabel,
+  onClose,
+  onCreate,
+}: NewTreeDialogProps) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
@@ -63,9 +73,15 @@ export function NewTreeDialog({ onClose, onCreate }: NewTreeDialogProps) {
   };
 
   return (
-    <Modal opened onClose={onClose} title={t("treeDialog.newTitle")} size="lg">
+    <Modal
+      opened
+      onClose={busy ? () => {} : onClose}
+      title={title ?? t("treeDialog.newTitle")}
+      size="lg"
+    >
       <form onSubmit={onSubmit}>
         <Stack>
+          {description && <Text size="sm">{description}</Text>}
           <TextInput
             label={t("treeDialog.name")}
             description={t("treeDialog.nameHint")}
@@ -89,11 +105,11 @@ export function NewTreeDialog({ onClose, onCreate }: NewTreeDialogProps) {
           </Group>
           <ErrorAlert message={error} />
           <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>
+            <Button variant="default" onClick={onClose} disabled={busy}>
               {t("treeDialog.cancel")}
             </Button>
             <Button type="submit" loading={busy} disabled={!name.trim() || !folder}>
-              {t("treeDialog.create")}
+              {submitLabel ?? t("treeDialog.create")}
             </Button>
           </Group>
         </Stack>

@@ -35,6 +35,8 @@ import { fileNamePart, joinPath } from "./paths";
 
 interface ExportDialogProps {
   tree: OpenTree;
+  /** Only these people (spec 4.4), instead of the choice of a branch. */
+  people?: number[];
   onClose: () => void;
 }
 
@@ -54,7 +56,7 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 /** The GEDCOM export of the open tree (spec 8.2.1). */
-export function ExportDialog({ tree, onClose }: ExportDialogProps) {
+export function ExportDialog({ tree, people: selection, onClose }: ExportDialogProps) {
   const { t, i18n } = useTranslation();
   const [format, setFormat] = useState<ExportFormat>("gedcom551");
   const [living, setLiving] = useState<LivingExport>("all");
@@ -98,8 +100,9 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
     }
     const extension = EXPORT_EXTENSIONS[format];
     const personName = chosen === null ? "" : (people?.byId.get(chosen)?.name ?? "");
-    const fileName =
-      branchOn && personName
+    const fileName = selection
+      ? `${tree.name} - ${fileNamePart(t("export.selection.file"))}`
+      : branchOn && personName
         ? `${tree.name} - ${fileNamePart(t(`export.branch.file.${branchKind}`, { name: personName }))}`
         : tree.name;
     const path = await pickSaveFile(
@@ -121,6 +124,7 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
           branchOn && chosen !== null
             ? { person: chosen, kind: branchKind, generations, partners }
             : null,
+        people: selection ?? null,
       });
       setDone({ path, report });
     } catch (failure) {
@@ -187,6 +191,9 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
         </Stack>
       ) : (
         <Stack>
+          {selection && (
+            <Text size="sm">{t("export.selection.only", { count: selection.length })}</Text>
+          )}
           <Radio.Group
             label={t("export.format")}
             value={format}
@@ -247,57 +254,59 @@ export function ExportDialog({ tree, onClose }: ExportDialogProps) {
               />
             </Group>
           </Stack>
-          <Stack gap="xs">
-            <Checkbox
-              label={t("export.branch.only")}
-              checked={branchOn}
-              onChange={(event) => setBranchOn(event.currentTarget.checked)}
-              disabled={busy}
-            />
-            {branchOn && (
-              <Stack gap="xs" pl="lg" role="group" aria-label={t("export.branch.only")}>
-                {people && (
-                  <PersonPicker
-                    label={t("export.branch.person")}
-                    value={chosen}
-                    onChange={setBranchPerson}
-                    people={people}
-                  />
-                )}
-                <SegmentedControl
-                  aria-label={t("export.branch.kind")}
-                  value={branchKind}
-                  onChange={(value) => setBranchKind(value as BranchKind)}
-                  data={BRANCH_KINDS.map((value) => ({
-                    value,
-                    label: t(`export.branch.kinds.${value}`),
-                  }))}
-                  disabled={busy}
-                />
-                <Group align="flex-end">
-                  <NumberInput
-                    label={t("export.branch.generations")}
-                    placeholder={t("export.branch.allGenerations")}
-                    value={generations ?? ""}
-                    onChange={(value) => setGenerations(typeof value === "number" ? value : null)}
-                    min={1}
-                    max={99}
-                    allowDecimal={false}
-                    allowNegative={false}
-                    w={160}
+          {!selection && (
+            <Stack gap="xs">
+              <Checkbox
+                label={t("export.branch.only")}
+                checked={branchOn}
+                onChange={(event) => setBranchOn(event.currentTarget.checked)}
+                disabled={busy}
+              />
+              {branchOn && (
+                <Stack gap="xs" pl="lg" role="group" aria-label={t("export.branch.only")}>
+                  {people && (
+                    <PersonPicker
+                      label={t("export.branch.person")}
+                      value={chosen}
+                      onChange={setBranchPerson}
+                      people={people}
+                    />
+                  )}
+                  <SegmentedControl
+                    aria-label={t("export.branch.kind")}
+                    value={branchKind}
+                    onChange={(value) => setBranchKind(value as BranchKind)}
+                    data={BRANCH_KINDS.map((value) => ({
+                      value,
+                      label: t(`export.branch.kinds.${value}`),
+                    }))}
                     disabled={busy}
                   />
-                  <Checkbox
-                    label={t("export.branch.partners")}
-                    checked={partners}
-                    onChange={(event) => setPartners(event.currentTarget.checked)}
-                    disabled={busy}
-                    mb={8}
-                  />
-                </Group>
-              </Stack>
-            )}
-          </Stack>
+                  <Group align="flex-end">
+                    <NumberInput
+                      label={t("export.branch.generations")}
+                      placeholder={t("export.branch.allGenerations")}
+                      value={generations ?? ""}
+                      onChange={(value) => setGenerations(typeof value === "number" ? value : null)}
+                      min={1}
+                      max={99}
+                      allowDecimal={false}
+                      allowNegative={false}
+                      w={160}
+                      disabled={busy}
+                    />
+                    <Checkbox
+                      label={t("export.branch.partners")}
+                      checked={partners}
+                      onChange={(event) => setPartners(event.currentTarget.checked)}
+                      disabled={busy}
+                      mb={8}
+                    />
+                  </Group>
+                </Stack>
+              )}
+            </Stack>
+          )}
           <Text size="sm" c="dimmed">
             {t("export.losses")}
           </Text>

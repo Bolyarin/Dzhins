@@ -5,6 +5,7 @@
 
 use super::AppState;
 use crate::error::AppResult;
+use crate::tree::branch::Around;
 use crate::tree::history::HistoryState;
 use crate::tree::people::{Person, PersonData, PersonSummary};
 use serde::Serialize;
@@ -52,6 +53,16 @@ pub async fn set_tree_note(state: State<'_, AppState>, note: String) -> AppResul
 #[tauri::command]
 pub async fn list_people(state: State<'_, AppState>) -> AppResult<Vec<PersonSummary>> {
     state.library().tree()?.list_people()
+}
+
+/// The given people who still exist, plus their ancestors, descendants or partners.
+#[tauri::command]
+pub async fn extend_selection(
+    state: State<'_, AppState>,
+    people: Vec<i64>,
+    add: Option<Around>,
+) -> AppResult<Vec<i64>> {
+    state.library().tree()?.extend_selection(&people, add)
 }
 
 #[tauri::command]
