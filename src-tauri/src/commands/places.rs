@@ -4,7 +4,7 @@ use super::AppState;
 use super::people::Edited;
 use crate::error::AppResult;
 use crate::tree::history::HistoryState;
-use crate::tree::places::{Place, PlaceData, PlaceSummary};
+use crate::tree::places::{Place, PlaceData, PlaceEvent, PlaceSummary};
 use tauri::State;
 
 #[tauri::command]
@@ -15,6 +15,12 @@ pub async fn list_places(state: State<'_, AppState>) -> AppResult<Vec<PlaceSumma
 #[tauri::command]
 pub async fn get_place(state: State<'_, AppState>, id: i64) -> AppResult<Place> {
     state.library().tree()?.get_place(id)
+}
+
+/// The events at a place and at every place inside it.
+#[tauri::command]
+pub async fn place_events(state: State<'_, AppState>, id: i64) -> AppResult<Vec<PlaceEvent>> {
+    state.library().tree()?.place_events(id)
 }
 
 #[tauri::command]

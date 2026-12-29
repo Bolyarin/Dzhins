@@ -167,6 +167,7 @@ pub fn run() {
             commands::sources::delete_repository,
             commands::places::list_places,
             commands::places::get_place,
+            commands::places::place_events,
             commands::places::create_place,
             commands::places::update_place,
             commands::places::delete_place,
