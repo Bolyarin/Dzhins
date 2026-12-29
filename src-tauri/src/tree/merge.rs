@@ -4,6 +4,7 @@
 
 use super::TreeFile;
 use super::checks::forget_dismissed;
+use super::clans::{holders, merge_person_clans};
 use super::duplicates::{DuplicateKind, forget_not_duplicates, record_exists, record_missing};
 use super::events::clear_event;
 use super::families::is_ancestor;
@@ -150,24 +151,53 @@ fn move_media_links(
     Ok(())
 }
 
-/// Moves everything of one couple into another with the same partners.
-fn merge_family_into(edit: &mut Edit<'_>, from: i64, into: i64) -> AppResult<()> {
-    let children: Vec<(i64, i64)> = edit
+/// Moves everything of one couple into another with the same partners. Returns the
+/// children who were in both.
+fn merge_family_into(edit: &mut Edit<'_>, from: i64, into: i64) -> AppResult<Vec<i64>> {
+    // Each child has a relation with partner 1 and one with partner 2.
+    let swapped: bool = edit.conn().query_row(
+        "SELECT a.partner1_id IS NOT b.partner1_id FROM family a, family b
+         WHERE a.id = ?1 AND b.id = ?2",
+        [from, into],
+        |row| row.get(0),
+    )?;
+    type Row = (i64, i64, [String; 4]);
+    let children: Vec<Row> = edit
         .conn()
-        .prepare("SELECT id, person_id FROM family_child WHERE family_id = ?1 ORDER BY id")?
-        .query_map([from], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .prepare(
+            "SELECT id, person_id, relation1, relation2, inherit1, inherit2
+             FROM family_child WHERE family_id = ?1 ORDER BY id",
+        )?
+        .query_map([from], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+            ))
+        })?
         .collect::<Result<_, _>>()?;
     let kept: Vec<i64> = ids(
         edit.conn(),
         "SELECT person_id FROM family_child WHERE family_id = ?1",
         [into],
     )?;
-    for (id, person) in children {
+    let mut dropped = Vec::new();
+    for (id, person, [relation1, relation2, inherit1, inherit2]) in children {
         if kept.contains(&person) {
             edit.delete("family_child", id)?;
-        } else {
-            edit.update("family_child", id, &[("family_id", into.into())])?;
+            dropped.push(person);
+            continue;
         }
+        let mut values = vec![("family_id", Value::from(into))];
+        if swapped {
+            values.extend([
+                ("relation1", Value::Text(relation2)),
+                ("relation2", Value::Text(relation1)),
+                ("inherit1", Value::Text(inherit2)),
+                ("inherit2", Value::Text(inherit1)),
+            ]);
+        }
+        edit.update("family_child", id, &values)?;
     }
     repoint(edit, "event", "family_id", from, into)?;
     repoint(edit, "citation", "family_id", from, into)?;
@@ -197,11 +227,13 @@ fn merge_family_into(edit: &mut Edit<'_>, from: i64, into: i64) -> AppResult<()>
             ),
         ],
     )?;
-    edit.delete("family", from)
+    edit.delete("family", from)?;
+    Ok(dropped)
 }
 
-/// Couples of a person with the same partners become one.
-fn merge_same_couples(edit: &mut Edit<'_>, person: i64) -> AppResult<()> {
+/// Couples of a person with the same partners become one. Returns the children who were
+/// in more than one of them.
+fn merge_same_couples(edit: &mut Edit<'_>, person: i64) -> AppResult<Vec<i64>> {
     let families: Vec<(i64, Option<i64>, Option<i64>)> = edit
         .conn()
         .prepare(
@@ -217,14 +249,15 @@ fn merge_same_couples(edit: &mut Edit<'_>, person: i64) -> AppResult<()> {
             .or_default()
             .push(id);
     }
+    let mut dropped = Vec::new();
     for same in by_partners.into_values() {
         if let Some((&into, rest)) = same.split_first() {
             for &from in rest {
-                merge_family_into(edit, from, into)?;
+                dropped.extend(merge_family_into(edit, from, into)?);
             }
         }
     }
-    Ok(())
+    Ok(dropped)
 }
 
 struct PersonRow {
@@ -439,6 +472,7 @@ impl TreeFile {
         self.backup_before_merge()?;
         self.edit(ChangeLabel::new(Action::MergePeople, subject), |edit| {
             let conn = edit.conn();
+            let clans = holders(conn)?;
             let kept = person_row(conn, keep)?;
             let merged = person_row(conn, other)?;
             // The chosen photo, or the only one.
@@ -507,7 +541,8 @@ impl TreeFile {
             repoint(edit, "family", "partner1_id", other, keep)?;
             repoint(edit, "family", "partner2_id", other, keep)?;
             move_child_rows(edit, other, keep)?;
-            merge_same_couples(edit, keep)?;
+            let dropped = merge_same_couples(edit, keep)?;
+            merge_person_clans(edit, &clans, keep, other, &dropped)?;
 
             move_associations(edit, other, keep)?;
             move_labels(edit, other, keep)?;
@@ -657,6 +692,7 @@ impl TreeFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::clans::tests::{clan, clans_of, man, son};
     use crate::tree::dates::DateKind;
     use crate::tree::dates::tests::{date, on, year};
     use crate::tree::events::{EventData, EventKind, PlaceRef};
@@ -1036,5 +1072,97 @@ mod tests {
         assert!(tree.get_family(2).unwrap().data.events[0].both_rites);
         let birth = &tree.get_person(other).unwrap().data.events[0];
         assert_eq!(birth.time.as_deref(), Some("14:30"));
+    }
+
+    #[test]
+    fn a_clan_that_either_had_stays_after_a_merge() {
+        let (_dir, mut tree) = new_tree();
+        let petar = man(&mut tree, "Петър");
+        let ivan = son(&mut tree, petar, "Иван");
+        let zhelevi = tree.create_clan(clan("Желеви"), Some(petar)).unwrap();
+        let grandson = son(&mut tree, ivan, "Стоян");
+        // Taken off here, given by hand there.
+        tree.remove_person_clan(ivan, zhelevi).unwrap();
+        let given = man(&mut tree, "Иван");
+        tree.add_person_clan(given, zhelevi).unwrap();
+        tree.merge_people(ivan, given, all_keep()).unwrap();
+        assert_eq!(clans_of(&tree, ivan), ["Желеви"]);
+        assert_eq!(clans_of(&tree, grandson), ["Желеви от Иван"]);
+        tree.undo().unwrap();
+        assert!(clans_of(&tree, ivan).is_empty());
+        assert_eq!(clans_of(&tree, given), ["Желеви"]);
+        tree.remove_person_clan(given, zhelevi).unwrap();
+
+        // Taken off here, inherited there: no mark is needed.
+        let brother = son(&mut tree, petar, "Иван");
+        tree.merge_people(ivan, brother, all_keep()).unwrap();
+        assert_eq!(clans_of(&tree, ivan), ["Желеви от Петър"]);
+        assert_eq!(count(&tree, "SELECT count(*) FROM person_clan"), 1);
+        tree.undo().unwrap();
+
+        // Nobody had it: the removal stays.
+        tree.merge_people(given, ivan, all_keep()).unwrap();
+        assert!(clans_of(&tree, given).is_empty());
+        assert!(clans_of(&tree, grandson).is_empty());
+        assert_eq!(count(&tree, "SELECT count(*) FROM person_clan"), 2);
+    }
+
+    #[test]
+    fn a_child_of_two_joined_couples_keeps_its_clans() {
+        let (_dir, mut tree) = new_tree();
+        let a = man(&mut tree, "Иван");
+        let b = man(&mut tree, "Иван");
+        let angel = man(&mut tree, "Ангел");
+        tree.create_clan(clan("Желеви"), Some(b)).unwrap();
+        // In the couple that stays the child does not inherit.
+        tree.conn
+            .execute_batch(&format!(
+                "INSERT INTO family (id, partner1_id) VALUES (1, {a}), (2, {b});
+                 INSERT INTO family_child (family_id, person_id, relation1)
+                     VALUES (1, {angel}, 'adopted'), (2, {angel}, 'biological');"
+            ))
+            .unwrap();
+        assert_eq!(clans_of(&tree, angel), ["Желеви от Иван"]);
+        tree.merge_people(a, b, all_keep()).unwrap();
+        assert_eq!(clans_of(&tree, angel), ["Желеви"]);
+
+        // A woman passes nothing on, as after any change of sex.
+        tree.undo().unwrap();
+        tree.conn
+            .execute("UPDATE person SET sex = 'female' WHERE id = ?1", [a])
+            .unwrap();
+        tree.merge_people(a, b, all_keep()).unwrap();
+        assert!(clans_of(&tree, angel).is_empty());
+    }
+
+    #[test]
+    fn joined_couples_with_swapped_partners_keep_the_relations() {
+        let (_dir, mut tree) = new_tree();
+        let a = man(&mut tree, "Иван");
+        let b = man(&mut tree, "Иван");
+        let wife = tree.create_person(person("Мария", "Петрова")).unwrap();
+        let boy = man(&mut tree, "Борис");
+        tree.conn
+            .execute_batch(&format!(
+                "INSERT INTO family (id, partner1_id, partner2_id)
+                     VALUES (1, {a}, {wife}), (2, {wife}, {b});
+                 INSERT INTO family_child
+                     (family_id, person_id, relation1, relation2, inherit1, inherit2)
+                     VALUES (2, {boy}, 'step', 'adopted', 'off', 'on');"
+            ))
+            .unwrap();
+        tree.create_clan(clan("Желеви"), Some(b)).unwrap();
+        assert_eq!(clans_of(&tree, boy), ["Желеви от Иван"]);
+        tree.merge_people(a, b, all_keep()).unwrap();
+        assert_eq!(
+            count(
+                &tree,
+                "SELECT count(*) FROM family_child WHERE family_id = 1
+                     AND relation1 = 'adopted' AND relation2 = 'step'
+                     AND inherit1 = 'on' AND inherit2 = 'off'"
+            ),
+            1
+        );
+        assert_eq!(clans_of(&tree, boy), ["Желеви от Иван"]);
     }
 }

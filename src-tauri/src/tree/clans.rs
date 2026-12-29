@@ -16,7 +16,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Longest clan name, in characters.
 pub const MAX_CLAN_CHARS: usize = 50;
@@ -81,6 +81,8 @@ pub(super) struct Link {
     pub family: i64,
     pub child: i64,
     pub parent: i64,
+    /// Whether the parent is a man, so a clan could come from him.
+    pub father: bool,
     /// Whether the child gets the clans of this parent.
     pub inherits: bool,
 }
@@ -117,12 +119,13 @@ impl Lines {
             for row in rows {
                 let ((family, child, parent), sex, relation, inherit) = row?;
                 let relation = super::families::ChildRelation::parse(&relation)?;
+                let father = Sex::parse(&sex)? == Sex::Male;
                 links.push(Link {
                     family,
                     child,
                     parent,
-                    inherits: Sex::parse(&sex)? == Sex::Male
-                        && ClanInherit::parse(&inherit)?.inherits(relation),
+                    father,
+                    inherits: father && ClanInherit::parse(&inherit)?.inherits(relation),
                 });
             }
         }
@@ -372,6 +375,60 @@ pub(super) fn keep_clans<T>(
 pub(super) fn remove_person_clans(edit: &mut Edit<'_>, person: i64) -> AppResult<()> {
     for id in mark_ids(edit.conn(), "person_id", person)? {
         edit.delete("person_clan", id)?;
+    }
+    Ok(())
+}
+
+/// Joins the clans of two people being merged (spec 7.2): what either had before stays,
+/// so a removal is kept only where nobody had the clan. Call it after the couples and
+/// the parents are joined, before `other` is deleted. `dropped` are the children who
+/// were in both of two joined couples and so lost one link.
+pub(super) fn merge_person_clans(
+    edit: &mut Edit<'_>,
+    before: &Holders,
+    keep: i64,
+    other: i64,
+    dropped: &[i64],
+) -> AppResult<()> {
+    if !any_marks(edit.conn())? {
+        return Ok(());
+    }
+    let marks = Lines::load(edit.conn())?.marks;
+    let mut had: BTreeSet<i64> = BTreeSet::new();
+    for person in [keep, other] {
+        had.extend(before.get(&person).into_iter().flatten().map(|h| h.clan_id));
+    }
+    for &(person, clan) in marks.keys() {
+        if person != keep && person != other {
+            continue;
+        }
+        let mark = [keep, other]
+            .iter()
+            .filter_map(|&person| marks.get(&(person, clan)).copied())
+            .max();
+        set_mark(edit, other, clan, None)?;
+        let mark = mark.filter(|&granted| granted || !had.contains(&clan));
+        set_mark(edit, keep, clan, mark)?;
+    }
+    let now = holders(edit.conn())?;
+    for clan in had {
+        if held(&now, keep, clan).is_none() {
+            set_mark(edit, keep, clan, Some(true))?;
+        }
+    }
+    // Only what the lost link brought: a father who is a woman now passes nothing.
+    for &child in dropped {
+        let lines = Lines::load(edit.conn())?;
+        let now = lines.holders();
+        for clan in before.get(&child).into_iter().flatten() {
+            let clan = clan.clan_id;
+            let father_has = lines.links.iter().any(|link| {
+                link.child == child && link.father && held(&now, link.parent, clan).is_some()
+            });
+            if father_has && held(&now, child, clan).is_none() {
+                set_mark(edit, child, clan, Some(true))?;
+            }
+        }
     }
     Ok(())
 }
