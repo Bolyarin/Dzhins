@@ -344,7 +344,7 @@ describe("birth and death in the people list", () => {
     return within(table)
       .getAllByRole("row")
       .slice(1)
-      .map((row) => within(row).getAllByRole("cell")[0]?.textContent ?? "");
+      .map((row) => within(row).getAllByRole("cell")[1]?.textContent ?? "");
   }
 
   it("sorts by birth date with old and new style on one scale", async () => {

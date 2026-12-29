@@ -160,3 +160,14 @@ export function fanTextWidth(place: FanPlace): number {
   const radius = Math.hypot(place.x, place.y);
   return radius * (Math.PI / 2 ** place.ring) - 12;
 }
+
+/** Where the check of a chosen person goes: near the outer edge, and no wider than the place. */
+export function fanMark(place: FanPlace): { x: number; y: number; radius: number } {
+  // Below the texts: above them is the badge of the centre.
+  if (place.ring === 0) return { x: 0, y: -14, radius: 8 };
+  const span = Math.PI / 2 ** place.ring;
+  const angle = -Math.PI / 2 + (Number(place.key.split(":")[1]) + 0.5) * span;
+  const distance = ringRadii(place.ring)[1] - 12;
+  const [x, y] = point(distance, angle);
+  return { x, y, radius: Math.min(8, round((distance * span) / 2)) };
+}

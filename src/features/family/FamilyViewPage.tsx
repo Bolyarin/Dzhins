@@ -33,6 +33,8 @@ import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
 import { PersonPicker } from "../people/PersonPicker";
 import type { PeopleIndex, PersonOption } from "../people/usePeopleIndex";
+import { SelectionBar } from "../selection/SelectionBar";
+import { useSelection } from "../selection/selectionContext";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./FamilyView.module.css";
@@ -109,6 +111,8 @@ export function FamilyViewPage() {
           }}
         />
       )}
+
+      <SelectionBar />
 
       <PersonEditor
         opened={creating}
@@ -216,6 +220,8 @@ function FamilyChart({
   const nameFormat = useNameFormat();
   const { index: clans } = useClans();
   const formatDate = useFormatDate();
+  // Chosen for a new tree (spec 4.4); `selected` is the one in the panel.
+  const { selected: chosen, toggle } = useSelection();
   const [family, setFamily] = useState<PersonFamily | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [parentIndex, setParentIndex] = useState(0);
@@ -315,11 +321,13 @@ function FamilyChart({
       person={brief}
       clans={clans?.of(brief.id)}
       selected={selected === brief.id}
+      chosen={chosen.has(brief.id)}
       central={brief.id === person.id}
       blink={blink?.personId === brief.id ? blink.turn : undefined}
       {...look}
-      onSelect={(chosen) => setSelected(chosen.id)}
-      onOpen={(chosen) => onCentre(chosen.id)}
+      onChoose={(clicked) => toggle(clicked.id)}
+      onSelect={(clicked) => setSelected(clicked.id)}
+      onOpen={(clicked) => onCentre(clicked.id)}
       onMenu={actions.openMenu}
     />
   );

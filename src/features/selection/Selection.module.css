@@ -1,0 +1,26 @@
+/* Below the view, so that it does not move the boxes and rows when it appears. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+}
+
+/* The check of a chosen person on a chart. */
+.mark {
+  pointer-events: none;
+}
+
+.mark circle {
+  fill: var(--mantine-color-blue-filled);
+  stroke: var(--mantine-color-body);
+  stroke-width: 1.5px;
+}
+
+.mark path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

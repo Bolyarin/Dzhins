@@ -1,5 +1,5 @@
 import { Badge, Text, UnstyledButton } from "@mantine/core";
-import { IconCrosshair, IconPlus } from "@tabler/icons-react";
+import { IconCheck, IconCrosshair, IconPlus } from "@tabler/icons-react";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CENTRE_BADGE_COLOR } from "../../app/theme";
@@ -17,6 +17,8 @@ interface PersonBoxProps {
   /** The clans of the person, in their order (spec 5.13). */
   clans?: readonly PersonClan[];
   selected?: boolean;
+  /** Among the chosen people (spec 4.4). */
+  chosen?: boolean;
   /** The person in the centre of the view. */
   central?: boolean;
   /** "осиновено" and the like, under the name. */
@@ -27,6 +29,8 @@ interface PersonBoxProps {
   half?: boolean;
   /** The box blinks; another number starts it again. */
   blink?: number;
+  /** Ctrl+click or Ctrl+Space: into the chosen people or out of them. */
+  onChoose?: (person: PersonBrief) => void;
   onSelect: (person: PersonBrief) => void;
   /** Double click or Enter: put the person in the centre. */
   onOpen: (person: PersonBrief) => void;
@@ -46,11 +50,13 @@ export function PersonBox({
   person,
   clans = NO_CLANS,
   selected = false,
+  chosen = false,
   central = false,
   note,
   small = false,
   half = false,
   blink,
+  onChoose,
   onSelect,
   onOpen,
   onMenu,
@@ -64,6 +70,7 @@ export function PersonBox({
   const label = [name, years, half && t("relatives.half", { context: person.sex })]
     .filter(Boolean)
     .join(", ");
+  const boxLabel = central ? t("familyView.centreAria", { label }) : label;
   const color = boxColor(person.sex, clans, settings);
   const names = clanNames(clans, settings);
   const clanLine = clanLineText(clans);
@@ -77,6 +84,10 @@ export function PersonBox({
     if (event.key === "Enter") {
       event.preventDefault();
       onOpen(person);
+    } else if (event.key === " " && event.ctrlKey) {
+      // Not the click of the button, which selects.
+      event.preventDefault();
+      onChoose?.(person);
     } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
       const box = event.currentTarget.getBoundingClientRect();
@@ -95,7 +106,7 @@ export function PersonBox({
       data-deceased={person.deceased || undefined}
       data-plain={color === null || undefined}
       style={{ "--box-color": color ?? undefined } as CSSProperties}
-      aria-label={central ? t("familyView.centreAria", { label }) : label}
+      aria-label={chosen ? t("selection.chosenAria", { label: boxLabel }) : boxLabel}
       aria-pressed={selected}
       title={
         names.length > 0
@@ -104,8 +115,10 @@ export function PersonBox({
             ? label
             : undefined
       }
-      onClick={() => onSelect(person)}
-      onDoubleClick={() => onOpen(person)}
+      onClick={(event) => (event.ctrlKey ? onChoose?.(person) : onSelect(person))}
+      onDoubleClick={(event) => {
+        if (!event.ctrlKey) onOpen(person);
+      }}
       onContextMenu={menuAt}
       onKeyDown={keys}
     >
@@ -159,6 +172,11 @@ export function PersonBox({
       {person.deceased && (
         <span className={classes.cross} aria-hidden>
           †
+        </span>
+      )}
+      {chosen && (
+        <span className={classes.chosenMark} data-chosen-mark aria-hidden>
+          <IconCheck size={12} stroke={3} />
         </span>
       )}
       {blink !== undefined && (

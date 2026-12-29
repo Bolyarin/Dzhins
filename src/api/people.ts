@@ -185,6 +185,10 @@ export interface PersonSummary {
   connection: ConnectionMark | null;
 }
 
+/** Who the quick buttons add to the chosen people (spec 4.4). */
+export const SELECTION_STEPS = ["ancestors", "descendants", "partners"] as const;
+export type SelectionStep = (typeof SELECTION_STEPS)[number];
+
 /** The result of a change plus the new state of the undo/redo buttons. */
 export interface Edited<T> {
   value: T;
@@ -200,6 +204,9 @@ export const peopleApi = {
   create: (person: PersonData) => invoke<Edited<number>>("create_person", { person }),
   update: (id: number, person: PersonData) => invoke<HistoryState>("update_person", { id, person }),
   delete: (id: number) => invoke<HistoryState>("delete_person", { id }),
+  /** The given people who still exist, plus who `add` brings; null: nobody else. */
+  extendSelection: (people: number[], add: SelectionStep | null) =>
+    invoke<number[]>("extend_selection", { people, add }),
   /** Development only: adds made-up people. */
   addSamples: (count: number) => invoke<HistoryState>("add_sample_people", { count }),
 };

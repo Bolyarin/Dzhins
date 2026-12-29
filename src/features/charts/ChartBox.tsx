@@ -6,6 +6,7 @@ import type { NameFormat } from "../people/names";
 import type { PersonClan } from "../clans/useClans";
 import { clanNames } from "../family/boxClans";
 import type { BoxSettings } from "../family/boxSettings";
+import { SelectionMark } from "../selection/SelectionMark";
 import { boxContent } from "./boxContent";
 import { CentreBadge } from "./CentreBadge";
 import classes from "./Chart.module.css";
@@ -15,10 +16,14 @@ interface ChartBoxProps {
   box: PlacedBox;
   clans: readonly PersonClan[] | undefined;
   selected: boolean;
+  /** Among the chosen people (spec 4.4). */
+  chosen: boolean;
   /** The person in the centre of the chart. */
   central: boolean;
   settings: BoxSettings;
   nameFormat: NameFormat;
+  /** Ctrl+click or Ctrl+Space: into the chosen people or out of them. */
+  onChoose: (person: PersonBrief) => void;
   onSelect: (person: PersonBrief) => void;
   onOpen: (person: PersonBrief) => void;
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
@@ -31,9 +36,11 @@ export const ChartBox = memo(function ChartBox({
   box,
   clans = NO_CLANS,
   selected,
+  chosen,
   central,
   settings,
   nameFormat,
+  onChoose,
   onSelect,
   onOpen,
   onMenu,
@@ -48,6 +55,7 @@ export const ChartBox = memo(function ChartBox({
     t,
   );
   const label = [name, years].filter(Boolean).join(", ");
+  const boxLabel = central ? t("familyView.centreAria", { label }) : label;
   const clipId = `clip-${box.key.replace(/[^\w-]/g, "_")}`;
 
   const menuAt = (event: MouseEvent<SVGGElement>) => {
@@ -61,7 +69,8 @@ export const ChartBox = memo(function ChartBox({
       onOpen(person);
     } else if (event.key === " ") {
       event.preventDefault();
-      onSelect(person);
+      if (event.ctrlKey) onChoose(person);
+      else onSelect(person);
     } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
@@ -78,10 +87,12 @@ export const ChartBox = memo(function ChartBox({
       data-central={central || undefined}
       role="button"
       tabIndex={0}
-      aria-label={central ? t("familyView.centreAria", { label }) : label}
+      aria-label={chosen ? t("selection.chosenAria", { label: boxLabel }) : boxLabel}
       aria-pressed={selected}
-      onClick={() => onSelect(person)}
-      onDoubleClick={() => onOpen(person)}
+      onClick={(event) => (event.ctrlKey ? onChoose(person) : onSelect(person))}
+      onDoubleClick={(event) => {
+        if (!event.ctrlKey) onOpen(person);
+      }}
       onContextMenu={menuAt}
       onKeyDown={keys}
     >
@@ -172,6 +183,7 @@ export const ChartBox = memo(function ChartBox({
         </g>
       )}
       {central && <CentreBadge x={12} y={-9} />}
+      {chosen && <SelectionMark x={BOX_WIDTH - 2} y={0} />}
     </g>
   );
 });

@@ -33,6 +33,8 @@ import { useBlink, useShowPerson, type ShowPerson, type ShowRequest } from "../f
 import { usePersonActions } from "../family/usePersonActions";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
+import { SelectionBar } from "../selection/SelectionBar";
+import { useSelection } from "../selection/selectionContext";
 import { useStoredValue } from "../settings/preferences";
 import { directionSettings, SIDES } from "./direction";
 import { GENERATION_CHOICES, generationSettings } from "./generations";
@@ -183,6 +185,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
           }}
         />
       )}
+      <SelectionBar />
       <PersonEditor
         opened={creating}
         personId={null}
@@ -222,6 +225,8 @@ function Chart({
   const { t } = useTranslation();
   const { tree, revision } = useOpenTree();
   const settings = useBoxSettings();
+  // Chosen for a new tree (spec 4.4); `selected` is the one in the panel.
+  const { selected: chosen, toggle } = useSelection();
   const [exporting, setExporting] = useState(false);
   const nameFormat = useNameFormat();
   const { index: clans } = useClans();
@@ -460,6 +465,7 @@ function Chart({
     if (svg && zoomRef.current) select(svg).call(zoomRef.current.scaleBy, factor);
   };
 
+  const onChoose = useCallback((person: PersonBrief) => toggle(person.id), [toggle]);
   const onSelect = useCallback((person: PersonBrief) => setSelected(person.id), []);
   const onOpen = useCallback((person: PersonBrief) => centre.current(person.id), []);
 
@@ -489,8 +495,10 @@ function Chart({
                 place={place}
                 clans={place.person ? clans?.of(place.person.id) : undefined}
                 selected={place.person?.id === selected}
+                chosen={place.person !== null && chosen.has(place.person.id)}
                 settings={settings}
                 nameFormat={nameFormat}
+                onChoose={onChoose}
                 onSelect={onSelect}
                 onOpen={onOpen}
                 onMenu={actions.openMenu}
@@ -512,9 +520,11 @@ function Chart({
                 box={box}
                 clans={clans?.of(box.person.id)}
                 selected={box.person.id === selected}
+                chosen={chosen.has(box.person.id)}
                 central={box.person.id === focus}
                 settings={settings}
                 nameFormat={nameFormat}
+                onChoose={onChoose}
                 onSelect={onSelect}
                 onOpen={onOpen}
                 onMenu={actions.openMenu}

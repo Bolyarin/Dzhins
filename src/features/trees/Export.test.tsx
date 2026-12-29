@@ -40,6 +40,7 @@ describe("GEDCOM export of the open tree", () => {
             media: true,
             language: "bg",
             branch: null,
+            people: null,
           },
         },
       ]),

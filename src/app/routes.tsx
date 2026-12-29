@@ -15,6 +15,7 @@ import { MediaPage } from "../features/media/MediaPage";
 import { PeoplePage } from "../features/people/PeoplePage";
 import { PlacesPage } from "../features/places/PlacesPage";
 import { ProfilePage } from "../features/people/ProfilePage";
+import { SelectionProvider } from "../features/selection/SelectionProvider";
 import { SourcesPage } from "../features/sources/SourcesPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { TreeProvider } from "../features/trees/TreeProvider";
@@ -25,7 +26,9 @@ export const routes: RouteObject[] = [
     path: "/",
     element: (
       <TreeProvider>
-        <AppLayout />
+        <SelectionProvider>
+          <AppLayout />
+        </SelectionProvider>
       </TreeProvider>
     ),
     children: [

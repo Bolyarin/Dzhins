@@ -6,16 +6,21 @@ import { formatName, type NameFormat } from "../people/names";
 import type { PersonClan } from "../clans/useClans";
 import { boxColor, clanNames } from "../family/boxClans";
 import type { BoxSettings } from "../family/boxSettings";
+import { SelectionMark } from "../selection/SelectionMark";
 import classes from "./Chart.module.css";
-import { fanTextWidth, type FanPlace as Place } from "./fan";
+import { fanMark, fanTextWidth, type FanPlace as Place } from "./fan";
 import { fitText } from "./layout";
 
 interface FanPlaceProps {
   place: Place;
   clans: readonly PersonClan[] | undefined;
   selected: boolean;
+  /** Among the chosen people (spec 4.4). */
+  chosen: boolean;
   settings: BoxSettings;
   nameFormat: NameFormat;
+  /** Ctrl+click or Ctrl+Space: into the chosen people or out of them. */
+  onChoose: (person: PersonBrief) => void;
   onSelect: (person: PersonBrief) => void;
   onOpen: (person: PersonBrief) => void;
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
@@ -28,8 +33,10 @@ export const FanPlace = memo(function FanPlace({
   place,
   clans = NO_CLANS,
   selected,
+  chosen,
   settings,
   nameFormat,
+  onChoose,
   onSelect,
   onOpen,
   onMenu,
@@ -43,6 +50,7 @@ export const FanPlace = memo(function FanPlace({
   const label = [name, years].filter(Boolean).join(", ");
   const color = boxColor(person.sex, clans, settings);
   const central = place.ring === 0;
+  const boxLabel = central ? t("familyView.centreAria", { label }) : label;
   const width = fanTextWidth(place);
   const nameSize = central ? 14 : 12;
   const texts =
@@ -67,7 +75,8 @@ export const FanPlace = memo(function FanPlace({
       onOpen(person);
     } else if (event.key === " ") {
       event.preventDefault();
-      onSelect(person);
+      if (event.ctrlKey) onChoose(person);
+      else onSelect(person);
     } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
@@ -83,10 +92,12 @@ export const FanPlace = memo(function FanPlace({
       data-central={central || undefined}
       role="button"
       tabIndex={0}
-      aria-label={central ? t("familyView.centreAria", { label }) : label}
+      aria-label={chosen ? t("selection.chosenAria", { label: boxLabel }) : boxLabel}
       aria-pressed={selected}
-      onClick={() => onSelect(person)}
-      onDoubleClick={() => onOpen(person)}
+      onClick={(event) => (event.ctrlKey ? onChoose(person) : onSelect(person))}
+      onDoubleClick={(event) => {
+        if (!event.ctrlKey) onOpen(person);
+      }}
       onContextMenu={menuAt}
       onKeyDown={keys}
     >
@@ -116,6 +127,7 @@ export const FanPlace = memo(function FanPlace({
           </text>
         </g>
       )}
+      {chosen && <SelectionMark {...fanMark(place)} />}
     </g>
   );
 });

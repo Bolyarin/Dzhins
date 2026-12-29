@@ -179,6 +179,11 @@
         "both": "ancestors and descendants of {{name}}"
       }
     },
+    "selection": {
+      "only_one": "Only the {{count, number}} selected person.",
+      "only_other": "Only the {{count, number}} selected people.",
+      "file": "selected people"
+    },
     "losses": "GEDCOM has no place records, so the place types “country” and “other”, old names, notes and photos of places are not exported. Notes are exported as plain text.",
     "submit": "Export…",
     "cancel": "Cancel",
@@ -197,6 +202,32 @@
       "hidden_other": "{{count, number}} living people are hidden as “Living”."
     },
     "reveal": "Show in folder",
+    "close": "Close"
+  },
+  "selection": {
+    "title": "Selected people",
+    "count_one": "Selected: {{count, number}} person",
+    "count_other": "Selected: {{count, number}} people",
+    "add": {
+      "ancestors_one": "+ their ancestors",
+      "ancestors_other": "+ their ancestors",
+      "descendants_one": "+ their descendants",
+      "descendants_other": "+ their descendants",
+      "partners_one": "+ partners",
+      "partners_other": "+ partners"
+    },
+    "save": "Save as a new tree",
+    "export": "Export to GEDCOM",
+    "clear": "Clear",
+    "person": "Select {{name}}",
+    "all": "Select everyone shown",
+    "chosenAria": "{{label}}, among the selected",
+    "saveTitle": "New tree from the selected people",
+    "saveHint_one": "The {{count, number}} selected person is copied into a new tree with their events, places, sources and media. This tree does not change.",
+    "saveHint_other": "The {{count, number}} selected people are copied into a new tree with their events, relations, places, sources and media. This tree does not change.",
+    "saveSubmit": "Save",
+    "saved": "The tree “{{name}}” is saved.",
+    "open": "Open",
     "close": "Close"
   },
   "tree": {

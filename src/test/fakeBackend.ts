@@ -39,6 +39,7 @@ import {
   type Person,
   type PersonData,
   type PersonSummary,
+  type SelectionStep,
 } from "../api/people";
 import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
 import type { Association, AssociationData, Label, LabelData } from "../api/relations";
@@ -1453,6 +1454,12 @@ export class FakeBackend {
           .sort((a, b) => a.id - b.id)
           .map((p) => this.toSummary(p, marks));
       }
+      case "extend_selection": {
+        const chosen = new Set((args.people as number[]).filter((one) => this.people.has(one)));
+        for (const one of [...chosen])
+          this.addAround(one, args.add as SelectionStep | null, chosen);
+        return [...chosen].sort((a, b) => a - b);
+      }
       case "get_person":
         return structuredClone({
           ...this.getPerson(id),
@@ -1516,6 +1523,23 @@ export class FakeBackend {
       }
       default:
         return this.handleFamilies(cmd, args);
+    }
+  }
+
+  /** Puts the ancestors, descendants or partners of a person into a set. */
+  private addAround(personId: number, step: SelectionStep | null, into: Set<number>): void {
+    if (step === null) return;
+    const partners = (family: StoredFamily) =>
+      [family.partner1, family.partner2].filter((one): one is number => one !== null);
+    const next =
+      step === "ancestors"
+        ? this.parentFamiliesOf(personId).flatMap(partners)
+        : step === "descendants"
+          ? this.couplesOf(personId).flatMap((f) => f.children.map((child) => child.personId))
+          : this.couplesOf(personId).flatMap(partners);
+    for (const one of next) {
+      into.add(one);
+      if (step !== "partners") this.addAround(one, step, into);
     }
   }
 
@@ -2623,6 +2647,16 @@ export class FakeBackend {
         });
         this.trees.unshift(copy);
         return copy.path;
+      }
+      case "save_people_as_tree": {
+        const folder = args.folder as string;
+        const name = (args.name as string).trim();
+        if (this.trees.some((tree) => tree.name === name && tree.folder === folder)) {
+          throw { code: "alreadyExists", message: `${name} exists` };
+        }
+        const part = treeItem(name, { folder, path: `${folder}\\${name}.dzhins` });
+        this.trees.unshift(part);
+        return part.path;
       }
       case "trash_tree":
       case "forget_tree":
