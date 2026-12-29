@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import i18n from "../../i18n";
 import { FakeBackend, eventData, familyData, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
 import { DEFAULT_BOX_SETTINGS, boxSetting } from "../family/boxSettings";
@@ -135,6 +136,113 @@ describe("clans in the profile", () => {
   });
 });
 
+describe("the description of a clan", () => {
+  const note = "От <b>Жельо</b>,\nкойто дошъл от Баня.";
+
+  /** The profile of Димо, whose clan comes from Петър. */
+  function openProfile(text: string) {
+    const { backend, petar, dimo } = openTree();
+    const [clan] = backend.addClans({ name: "Желеви", people: [petar], note: text }) as [number];
+    renderApp(`/people/${dimo}`);
+    return { backend, clan };
+  }
+  const clanButton = async () => within(await clanList()).findByRole("button", { name: "Желеви" });
+
+  it("is read with the keyboard, as plain text with its lines", async () => {
+    const user = userEvent.setup();
+    openProfile(note);
+    const button = await clanButton();
+    button.focus();
+    await user.keyboard("{Enter}");
+    const card = await screen.findByRole("dialog", { name: "Желеви" });
+    expect(card).toHaveTextContent("наследен по бащина линия от Петър Желев (1840–1901)");
+    const text = within(card).getByRole("region", { name: "Описание на Желеви" });
+    expect(text.textContent).toBe(note);
+    expect(text.querySelector("b")).toBeNull();
+    await waitFor(() =>
+      expect(within(card).getByRole("button", { name: "Редактирай описанието" })).toHaveFocus(),
+    );
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("shows on hover", async () => {
+    const user = userEvent.setup();
+    openProfile(note);
+    await user.hover(await clanButton());
+    const hint = await screen.findByRole("tooltip");
+    expect(hint).toHaveTextContent("От <b>Жельо</b>, който дошъл от Баня.");
+    expect(hint.querySelector("b")).toBeNull();
+  });
+
+  it("is written in the panel, in one step for undo", async () => {
+    const user = userEvent.setup();
+    const { backend, clan } = openProfile("");
+    await user.click(await clanButton());
+    const card = await screen.findByRole("dialog", { name: "Желеви" });
+    expect(card).toHaveTextContent("Няма описание");
+
+    // Escape gives up the changes and leaves the panel open.
+    await user.click(within(card).getByRole("button", { name: "Редактирай описанието" }));
+    const field = () => within(card).getByRole("textbox", { name: "Описание на Желеви" });
+    expect(field()).toHaveFocus();
+    await user.type(field(), "грешка{Escape}");
+    expect(card).toHaveTextContent("Няма описание");
+    const edit = within(card).getByRole("button", { name: "Редактирай описанието" });
+    expect(edit).toHaveFocus();
+    expect(backend.clans.get(clan)?.note).toBe("");
+
+    await user.click(edit);
+    await user.type(field(), "От Жельо,{Enter}от Баня.");
+    await user.click(within(card).getByRole("button", { name: "Запази" }));
+    const text = await within(card).findByRole("region", { name: "Описание на Желеви" });
+    expect(text.textContent).toBe("От Жельо,\nот Баня.");
+    expect(backend.clans.get(clan)).toMatchObject({ name: "Желеви", color: "blue" });
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(await screen.findByRole("button", { name: /^Отмени: / }));
+    await waitFor(() => expect(backend.clans.get(clan)?.note).toBe(""));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Отмени: / })).toBeNull());
+  });
+
+  it("stays in the panel when it cannot be saved", async () => {
+    const user = userEvent.setup();
+    const { backend, clan } = openProfile("");
+    await user.click(await clanButton());
+    const card = await screen.findByRole("dialog", { name: "Желеви" });
+    await user.click(within(card).getByRole("button", { name: "Редактирай описанието" }));
+    const field = within(card).getByRole("textbox");
+    await user.type(field, "От Жельо.");
+    backend.failNext("update_clan", "database");
+    await user.click(screen.getByRole("heading", { level: 2, name: "Димо Желев" }));
+    await waitFor(() => expect(field).toBeInvalid());
+    expect(field).toHaveValue("От Жельо.");
+
+    await user.click(screen.getByRole("heading", { level: 2, name: "Димо Желев" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(backend.clans.get(clan)?.note).toBe("От Жельо.");
+  });
+
+  it("speaks English too", async () => {
+    await i18n.changeLanguage("en");
+    const user = userEvent.setup();
+    const { petar, backend } = openTree();
+    backend.addClans({ name: "Желеви", people: [petar] });
+    renderApp(`/people/${petar}`);
+    await user.click(await screen.findByRole("button", { name: "Желеви" }));
+    const card = await screen.findByRole("dialog", { name: "Желеви" });
+    expect(card).toHaveTextContent("No description");
+    await user.click(within(card).getByRole("button", { name: "Edit the description" }));
+    expect(within(card).getByRole("textbox", { name: "Description of Желеви" })).toHaveAttribute(
+      "maxlength",
+      "2000",
+    );
+  });
+});
+
 describe("clans in the tree settings", () => {
   it("are renamed, recoloured, described and deleted", async () => {
     const user = userEvent.setup();
@@ -155,9 +263,9 @@ describe("clans in the tree settings", () => {
     await user.type(name, "баневи{Enter}");
     expect(await screen.findByText("Вече има джинс с това име.")).toBeVisible();
     await user.clear(name);
-    // Leaving the field saves; what is typed in the note meanwhile stays.
+    // Leaving the field saves; what is typed in the description meanwhile stays.
     await user.type(name, "Желевци");
-    const note = screen.getByRole("textbox", { name: "Бележка за Желеви" });
+    const note = screen.getByRole("textbox", { name: "Описание на Желеви" });
     await user.type(note, "от Баня");
     await waitFor(() => expect(backend.clans.get(zhelevi)?.name).toBe("Желевци"));
     expect(note).toHaveValue("от Баня");
@@ -229,6 +337,21 @@ describe("clans in the people list", () => {
     expect(await screen.findByText("Никой няма този джинс.")).toBeVisible();
   });
 
+  it("show their descriptions when pointed at", async () => {
+    const user = userEvent.setup();
+    const { backend, petar, ivan } = openTree();
+    backend.addClans(
+      { name: "Желеви", people: [petar], note: "От <b>Жельо</b>." },
+      { name: "Баневи", people: [ivan] },
+    );
+    peopleColumnsSetting.set({ ...DEFAULT_COLUMNS, clans: true });
+    renderApp("/people");
+    const row = await screen.findByRole("row", { name: /Иван Желев/ });
+    await user.hover(await within(row).findByText("Желеви"));
+    const hint = await screen.findByRole("tooltip");
+    expect(hint).toHaveTextContent("ЖелевиОт <b>Жельо</b>.БаневиНяма описание");
+  });
+
   it("an unknown clan in the address does not filter", async () => {
     const { backend } = openTree();
     backend.addClans({ name: "Желеви" });
@@ -249,14 +372,31 @@ describe("clans in the people list", () => {
 
 describe("clans elsewhere", () => {
   it("show in the side panel of the family view", async () => {
-    const { backend, petar, dimo } = openTree();
-    backend.addClans({ name: "Желеви", people: [petar] });
+    const user = userEvent.setup();
+    const { backend, petar, ivan, dimo } = openTree();
+    const [zhelevi] = backend.addClans({
+      name: "Желеви",
+      people: [petar],
+      note: "От Жельо.",
+    }) as [number];
     renderApp(`/family/${dimo}`);
     const panel = await screen.findByRole("complementary", { name: "Димо Желев" });
-    const badge = await within(panel).findByTitle(
-      "Желеви — наследен по бащина линия от Петър Желев (1840–1901)",
-    );
-    expect(badge).toHaveTextContent("Желеви");
+    const clan = await within(panel).findByRole("button", { name: "Желеви" });
+    await user.hover(clan);
+    const hint = await screen.findByRole("tooltip");
+    expect(hint).toHaveTextContent("наследен по бащина линия от Петър Желев (1840–1901)");
+    expect(hint).toHaveTextContent("От Жельо.");
+
+    await user.click(clan);
+    const card = await screen.findByRole("dialog", { name: "Желеви" });
+    await user.click(within(card).getByRole("button", { name: "Редактирай описанието" }));
+    await user.type(within(card).getByRole("textbox"), " Баня.");
+    // Choosing another person saves what was typed.
+    await user.click(within(panel).getByRole("button", { name: "Рада Желева" }));
+    await waitFor(() => expect(backend.clans.get(zhelevi)?.note).toBe("От Жельо. Баня."));
+    expect(backend.clansOf(ivan)).toEqual(["Желеви"]);
+    await screen.findByRole("complementary", { name: "Рада Желева" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("are counted in the statistics, which lead to the list", async () => {

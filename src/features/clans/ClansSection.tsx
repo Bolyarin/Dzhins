@@ -27,7 +27,7 @@ import { useNameFormat } from "../people/names";
 import { LabelColorPicker } from "../relations/Labels";
 import { labelColor } from "../relations/labelTexts";
 import { useOpenTree } from "../trees/treeContext";
-import { ClanBadge } from "./ClanBadge";
+import { ClanButton } from "./ClanButton";
 import classes from "./Clans.module.css";
 import { clanError, founderText } from "./clanTexts";
 import type { ClanIndex, ClansState, PersonClan } from "./useClans";
@@ -106,7 +106,7 @@ function ClanRow({ item, onRemove }: { item: PersonClan; onRemove: () => void })
   const from = founder && founderText(founder, nameFormat, t);
   return (
     <Group gap={8} wrap="nowrap" mih={28} role="listitem">
-      <ClanBadge clan={clan} size="md" maw="55%" />
+      <ClanButton item={item} size="md" maw="55%" />
       <Text size="sm" c="dimmed" flex={1} miw={0}>
         {founder && from ? (
           <>

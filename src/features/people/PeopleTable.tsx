@@ -1,4 +1,4 @@
-import { Badge, Checkbox, UnstyledButton } from "@mantine/core";
+import { Badge, Checkbox, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconGenderFemale, IconGenderMale } from "@tabler/icons-react";
 import {
   columnVisibilityFeature,
@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import type { EventSummary, NameFields } from "../../api/people";
 import { compareText } from "../../lib/collation";
 import { ClanBadge } from "../clans/ClanBadge";
+import { ClanHint } from "../clans/ClanHint";
 import { useSelection } from "../selection/selectionContext";
 import { ConnectionBadge } from "./ConnectionBadge";
 import classes from "./PeopleTable.module.css";
@@ -195,13 +196,26 @@ function buildColumns(t: TFunction, language: string) {
     helper.accessor((row) => row.clans.map(({ clan }) => clan.name).join(", ") || undefined, {
       id: "clans",
       header: t("people.columns.clans"),
-      cell: (info) => (
-        <span className={classes.labels} title={info.getValue()}>
-          {info.row.original.clans.map(({ clan }) => (
-            <ClanBadge key={clan.id} clan={clan} title={info.getValue()} />
-          ))}
-        </span>
-      ),
+      cell: (info) => {
+        const { clans } = info.row.original;
+        if (clans.length === 0) return "";
+        // All of them in one hint: the last ones may not fit in the column.
+        return (
+          <Tooltip
+            multiline
+            maw={360}
+            label={clans.map(({ clan }) => (
+              <ClanHint key={clan.id} clan={clan} />
+            ))}
+          >
+            <span className={classes.labels}>
+              {clans.map(({ clan }) => (
+                <ClanBadge key={clan.id} clan={clan} title="" />
+              ))}
+            </span>
+          </Tooltip>
+        );
+      },
       ...byText,
     }),
     helper.accessor(
