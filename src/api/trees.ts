@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AppError } from "./errors";
+import type { ImportOptions, ImportReport } from "./gedcom";
 import type { HistoryState } from "./history";
 
 /** A row of the start screen (see `TreeListItem` in `src-tauri/src/library.rs`). */
@@ -42,6 +43,8 @@ export interface BackupInfo {
   beforeUpgrade: boolean;
   /** Made before the first merge of duplicates in a session (spec 7.2). */
   beforeMerge: boolean;
+  /** Made before another tree was added into this one (spec 8.3). */
+  beforeAdd: boolean;
   inSecondFolder: boolean;
 }
 
@@ -49,6 +52,17 @@ export interface BackupInfo {
 export interface RestoreSuggestion {
   folder: string;
   treeName: string;
+}
+
+/** What came with a tree added into the open one (spec 8.3). */
+export interface AddTreeResult {
+  history: HistoryState;
+  /** How many people were added. */
+  people: number;
+  /** The highest ids from before the add; what was added has higher ones. */
+  last: { person: number; place: number; source: number };
+  /** For a GEDCOM file. */
+  report: ImportReport | null;
 }
 
 /** Calls into the Rust side (`src-tauri/src/commands.rs`). */
@@ -73,6 +87,9 @@ export const treesApi = {
   /** Saves some people of the open tree as a new tree; gives its path (spec 4.4). */
   savePeople: (people: number[], folder: string, name: string) =>
     invoke<string>("save_people_as_tree", { people, folder, name }),
+  /** Adds a `.dzhins`, or a GEDCOM file with `options`, into the open tree (spec 8.3). */
+  addTree: (tree: string, path: string, options: ImportOptions | null) =>
+    invoke<AddTreeResult>("add_tree", { tree, path, options }),
   trash: (path: string) => invoke<void>("trash_tree", { path }),
   forget: (path: string) => invoke<void>("forget_tree", { path }),
   reveal: (path: string) => invoke<void>("reveal_tree", { path }),

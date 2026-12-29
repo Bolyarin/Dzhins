@@ -356,6 +356,8 @@ export class FakeBackend {
   readonly calls: Call[] = [];
   /** What the next "open file/folder" dialog returns (null = cancelled). */
   dialogResult: string | string[] | null = null;
+  /** Puts the records of the file `add_tree` adds into the open tree. */
+  treeToAdd: () => void = () => {};
   private failures = new Map<string, AppError>();
   private nextId = 1;
   private undoStack: FakeChange[] = [];
@@ -2658,6 +2660,18 @@ export class FakeBackend {
         this.trees.unshift(part);
         return part.path;
       }
+      case "add_tree": {
+        if (args.tree !== this.open?.path) throw { code: "noTreeOpen", message: "not open" };
+        const id = this.nextId - 1;
+        const before = this.people.size;
+        const history = this.edit("addTree", fileStem(path), this.treeToAdd);
+        return {
+          history,
+          people: this.people.size - before,
+          last: { person: id, place: id, source: id },
+          report: args.options ? this.importReport : null,
+        };
+      }
       case "trash_tree":
       case "forget_tree":
         this.trees = this.trees.filter((tree) => tree.path !== path);
@@ -2792,5 +2806,5 @@ function toOpenTree(tree: TreeListItem): OpenTree {
 
 function fileStem(path: string): string {
   const file = path.split(/[\\/]/).pop() ?? path;
-  return file.replace(/\.dzhins$/i, "");
+  return file.replace(/\.(dzhins|ged|gdz|zip)$/i, "");
 }

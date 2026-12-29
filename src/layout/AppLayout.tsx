@@ -13,6 +13,7 @@ import {
 } from "@mantine/core";
 import {
   IconFileExport,
+  IconFolderPlus,
   IconHome,
   IconLanguage,
   IconMoon,
@@ -27,9 +28,11 @@ import { spotlight } from "@mantine/spotlight";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { pickTreeOrGedcomFile } from "../api/dialogs";
 import { treesApi } from "../api/trees";
 import { WindowTitleSync } from "../app/WindowTitleSync";
 import { QuickSearch } from "../features/search/QuickSearch";
+import { AddTreeDialog } from "../features/trees/AddTreeDialog";
 import { ExportDialog } from "../features/trees/ExportDialog";
 import { HistoryButtons } from "../features/trees/HistoryButtons";
 import { useOpenTree } from "../features/trees/treeContext";
@@ -47,6 +50,8 @@ export function AppLayout() {
   const treeOpen = tree !== null;
   const backTo = backParent(pathname, treeOpen);
   const [exporting, setExporting] = useState(false);
+  /** The file to add into the open tree. */
+  const [adding, setAdding] = useState<string | null>(null);
   useAppShortcuts({ treeOpen, onExport: () => setExporting(true) });
   useTreeFileOpening();
 
@@ -106,6 +111,7 @@ export function AppLayout() {
                 {tree.name}
               </Text>
               <Group gap={2} wrap="nowrap">
+                <AddTreeButton onPick={setAdding} />
                 <ExportButton onClick={() => setExporting(true)} />
                 <CloseTreeButton />
               </Group>
@@ -147,7 +153,37 @@ export function AppLayout() {
         <Outlet />
       </AppShell.Main>
       {exporting && tree && <ExportDialog tree={tree} onClose={() => setExporting(false)} />}
+      {adding !== null && tree && (
+        <AddTreeDialog tree={tree} path={adding} onClose={() => setAdding(null)} />
+      )}
     </AppShell>
+  );
+}
+
+function AddTreeButton({ onPick }: { onPick: (path: string) => void }) {
+  const { t } = useTranslation();
+
+  const pick = async () => {
+    try {
+      const path = await pickTreeOrGedcomFile(t("addTree.fileFilter"));
+      if (path) onPick(path);
+    } catch (error) {
+      console.error("Could not choose a file", error);
+    }
+  };
+
+  return (
+    <Tooltip label={t("addTree.title")}>
+      <ActionIcon
+        variant="subtle"
+        color="gray"
+        size="sm"
+        aria-label={t("addTree.title")}
+        onClick={() => void pick()}
+      >
+        <IconFolderPlus size={14} />
+      </ActionIcon>
+    </Tooltip>
   );
 }
 

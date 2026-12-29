@@ -15,6 +15,7 @@ function backup(fileName: string, modified: number, extra: Partial<BackupInfo> =
     size: 2_500_000,
     beforeUpgrade: false,
     beforeMerge: false,
+    beforeAdd: false,
     inSecondFolder: false,
     ...extra,
   };
@@ -40,6 +41,9 @@ describe("backups on the start screen", () => {
       backup("Желеви 2026-11-28 10-00-00 преди сливане.dzhins", Date.UTC(2026, 10, 28, 8, 0), {
         beforeMerge: true,
       }),
+      backup("Желеви 2026-11-27 10-00-00 преди добавяне.dzhins", Date.UTC(2026, 10, 27, 8, 0), {
+        beforeAdd: true,
+      }),
     ]);
     renderApp("/");
 
@@ -49,10 +53,11 @@ describe("backups on the start screen", () => {
       await screen.findByRole("dialog", { name: "Резервни копия на „Желеви“" }),
     );
     const items = await dialog.findAllByRole("listitem");
-    expect(items).toHaveLength(3);
+    expect(items).toHaveLength(4);
     expect(within(items[0] as HTMLElement).getByText(/2,4 МБ/)).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByText("преди обновяване")).toBeInTheDocument();
     expect(within(items[2] as HTMLElement).getByText("преди сливане")).toBeInTheDocument();
+    expect(within(items[3] as HTMLElement).getByText("преди добавяне")).toBeInTheDocument();
 
     await user.click(within(items[0] as HTMLElement).getByRole("button", { name: "Възстанови" }));
     const restore = within(

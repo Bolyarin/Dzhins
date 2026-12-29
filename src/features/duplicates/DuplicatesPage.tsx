@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Center,
+  Checkbox,
   Group,
   Loader,
   Modal,
@@ -17,7 +18,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import {
   DUPLICATE_KINDS,
   duplicatesApi,
@@ -29,6 +30,7 @@ import { usePeopleIndex } from "../people/usePeopleIndex";
 import { usePlaceIndex } from "../places/usePlaceIndex";
 import { useSourceIndex } from "../sources/useSourceIndex";
 import { useOpenTree } from "../trees/treeContext";
+import { addedRecords, isBetween } from "./addedRecords";
 import { MergeForm } from "./MergeForms";
 
 /** How many pairs are shown at first, and how many more with each "show more". */
@@ -50,6 +52,9 @@ export function DuplicatesPage() {
   const [error, setError] = useState<unknown>(null);
   const [merging, setMerging] = useState<DuplicatePair | null>(null);
   const [limit, setLimit] = useState(PAGE);
+  const location = useLocation();
+  // The visit on which the user asked for all pairs; the next add starts filtered again.
+  const [allOn, setAllOn] = useState<string | null>(null);
   const people = usePeopleIndex();
   const { index: places } = usePlaceIndex();
   const { index: sources } = useSourceIndex();
@@ -119,7 +124,10 @@ export function DuplicatesPage() {
     }
   };
 
-  const shown = pairs?.kind === kind ? pairs.list : null;
+  const added = addedRecords(location.state, tree.path);
+  const between = added !== null && allOn !== location.key;
+  const loaded = pairs?.kind === kind ? pairs.list : null;
+  const shown = between ? (loaded?.filter((pair) => isBetween(added, kind, pair)) ?? null) : loaded;
   const notDuplicates = async (pair: DuplicatePair) => {
     try {
       changed(await duplicatesApi.markNotDuplicates(kind, pair.first, pair.second));
@@ -175,6 +183,17 @@ export function DuplicatesPage() {
         </Tabs.List>
       </Tabs>
 
+      {added && (
+        <Checkbox
+          label={t("duplicates.between")}
+          checked={between}
+          onChange={(event) => {
+            setAllOn(event.currentTarget.checked ? null : location.key);
+            setLimit(PAGE);
+          }}
+        />
+      )}
+
       {error !== null && (
         <Alert color="red" role="alert">
           {errorMessage(t, error)}
@@ -188,7 +207,7 @@ export function DuplicatesPage() {
           </Center>
         )
       ) : shown.length === 0 ? (
-        <Text c="dimmed">{t("duplicates.none")}</Text>
+        <Text c="dimmed">{t(between ? "duplicates.noneBetween" : "duplicates.none")}</Text>
       ) : (
         shown.slice(0, limit).map((pair) => (
           <Paper
