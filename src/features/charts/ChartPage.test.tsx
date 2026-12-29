@@ -354,3 +354,104 @@ describe("the person in the centre", () => {
     expect(label.parentElement).toHaveTextContent("В центъра:Георги Петров· р. 1860");
   });
 });
+
+describe("going to a person", () => {
+  const goTo = async (user: ReturnType<typeof userEvent.setup>, typed: string, name: RegExp) => {
+    await user.click(await screen.findByRole("textbox", { name: "Отиди на човек" }));
+    await user.type(screen.getByRole("textbox", { name: "Отиди на човек" }), typed);
+    await user.click(await screen.findByRole("option", { name }));
+  };
+  const transform = (region: HTMLElement) =>
+    region.querySelector(":scope > g")?.getAttribute("transform") ?? "";
+  const scale = (region: HTMLElement) => /scale\((.+)\)/.exec(transform(region))?.[1];
+  const blinking = (region: HTMLElement, id: number | undefined) =>
+    region.querySelectorAll(`[data-blink="${id}"]`);
+
+  it("moves the whole tree to him without a new layout; he is selected and blinks", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/whole/${ids.petar}`);
+    await waitFor(async () => expect(await boxes("Цялото дърво")).toHaveLength(9));
+    const region = await chart("Цялото дърво");
+    const before = { transform: transform(region), scale: scale(region) };
+    const order = await boxes("Цялото дърво");
+    const calls = backend.callsTo("whole_tree").length;
+
+    await goTo(user, "stoyan", /Стоян Петров/);
+
+    await waitFor(() => expect(blinking(region, ids.stoyan)).toHaveLength(1));
+    expect(transform(region)).not.toBe(before.transform);
+    expect(scale(region)).toBe(before.scale);
+    // The same chart around the same person, only moved.
+    expect(await chart("Цялото дърво")).toBe(region);
+    expect(await boxes("Цялото дърво")).toEqual(order);
+    expect(backend.callsTo("whole_tree")).toHaveLength(calls);
+    expect(within(region).getByRole("button", { name: /Петър Петров/ })).toHaveAttribute(
+      "data-central",
+    );
+    expect(within(region).getByRole("button", { name: /Стоян Петров/ })).toHaveAttribute(
+      "data-selected",
+    );
+    expect(await screen.findByRole("complementary", { name: "Стоян Петров" })).toBeInTheDocument();
+  });
+
+  it("stops blinking after a while", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/whole/${ids.petar}`);
+    const region = await chart("Цялото дърво");
+    await goTo(user, "stoyan", /Стоян Петров/);
+    await waitFor(() => expect(blinking(region, ids.stoyan)).toHaveLength(1));
+    await waitFor(() => expect(blinking(region, ids.stoyan)).toHaveLength(0), { timeout: 4000 });
+  });
+
+  it("centres a person who is not in the chart", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+    await waitFor(async () => expect(await boxes("Предци")).toHaveLength(4));
+
+    await goTo(user, "boris", /Борис Петров/);
+    await waitFor(async () =>
+      expect((await boxes("Предци"))[0]).toBe("Борис Петров, р. 1935, в центъра"),
+    );
+  });
+
+  it("opens the whole tree around a person in a separate branch", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    const [other] = backend.addPeople(personData("Друг", "Човек", { sex: "male" }));
+    renderApp(`/whole/${ids.petar}`);
+    await waitFor(async () => expect(await boxes("Цялото дърво")).toHaveLength(9));
+
+    await goTo(user, "drug", /Друг Човек/);
+    await waitFor(async () =>
+      expect(await boxes("Цялото дърво")).toEqual(["Друг Човек, в центъра"]),
+    );
+    expect(backend.callsTo("whole_tree").at(-1)).toEqual({ personId: other });
+  });
+
+  it("blinks every place of a person drawn twice in the fan", async () => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    // Петър and Борис are half-brothers; their children Нина and Коста have Даря.
+    const [nina, kosta, darya] = backend.addPeople(
+      personData("Нина", "Петрова", { sex: "female" }),
+      personData("Коста", "Петров", { sex: "male" }),
+      personData("Даря", "Петрова", { sex: "female" }),
+    ) as number[];
+    backend.addFamilies(
+      familyData(ids.petar as number, null, [nina as number]),
+      familyData(ids.boris as number, null, [kosta as number]),
+      familyData(kosta as number, nina as number, [darya as number]),
+    );
+    renderApp(`/fan/${darya}`);
+    const region = await chart("Ветрило");
+    expect(within(region).getAllByRole("button", { name: /Иван Петров/ })).toHaveLength(2);
+
+    await goTo(user, "ivan petrov", /Иван Петров/);
+    await waitFor(() => expect(blinking(region, ids.ivan)).toHaveLength(2));
+    expect(region.querySelectorAll("[data-selected]")).toHaveLength(2);
+    expect(within(region).getByRole("button", { name: /Даря/ })).toHaveAttribute("data-central");
+  });
+});
