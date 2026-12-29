@@ -14,6 +14,7 @@ import { dateStyleSetting, useDateStyle } from "../dates/dateFormat";
 import { PersonBoxSettings } from "../family/PersonBoxSettings";
 import { BackupSettingsSection } from "./BackupSettingsSection";
 import { ChartSettingsSection, ShortcutsSection, TreeFolderSection } from "./AppSettingsSections";
+import { KinshipWordsSettings } from "../relationship/KinshipWordsSettings";
 import { NAME_FORMATS, nameFormatSetting, useNameFormat, type NameFormat } from "../people/names";
 
 /** The date shown as an example of each date format. */
@@ -109,6 +110,7 @@ export function SettingsPage() {
 
       <PersonBoxSettings />
       <ChartSettingsSection />
+      <KinshipWordsSettings />
       <TreeFolderSection />
       <BackupSettingsSection />
       <ShortcutsSection />
