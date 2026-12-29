@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { PersonData } from "../../api/people";
 import { FakeBackend, familyData, nameOf, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
+import { DEFAULT_COLUMNS, peopleColumnsSetting } from "./peopleRows";
 
 function openTree(...people: PersonData[]): FakeBackend {
   const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
@@ -112,6 +113,23 @@ describe("people list", () => {
 
     await user.click(screen.getByRole("button", { name: "Изчисти търсенето" }));
     await expectNames(["Иван Петров", "Мария Петрова", "Стоян Колев"]);
+  });
+
+  it("fits in a window of 1280px with the connection, with the whole text on hover", async () => {
+    peopleColumnsSetting.set({ ...DEFAULT_COLUMNS, connection: true });
+    try {
+      openTree(personData("Александрина", "Константинополска-Хаджидимитрова"));
+      renderApp("/people");
+
+      const name = "Александрина Константинополска-Хаджидимитрова";
+      expect(await screen.findByRole("cell", { name })).toHaveAttribute("title", name);
+      expect(screen.getByRole("columnheader", { name: "Връзка с дървото" })).toBeInTheDocument();
+      // The room for the table in such a window, beside the menu.
+      const table = screen.getByRole("table", { name: "Хора" });
+      expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(983);
+    } finally {
+      peopleColumnsSetting.set(DEFAULT_COLUMNS);
+    }
   });
 
   it("says when nobody matches", async () => {
