@@ -252,7 +252,11 @@ export function HomePage() {
         />
       )}
       {dialog?.kind === "importReport" && (
-        <ImportReportDialog name={dialog.name} report={dialog.report} onClose={closeDialog} />
+        <ImportReportDialog
+          title={t("import.doneTitle", { name: dialog.name })}
+          report={dialog.report}
+          onClose={closeDialog}
+        />
       )}
       {dialog?.kind === "delete" && (
         <DeleteTreeDialog
