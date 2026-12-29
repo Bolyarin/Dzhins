@@ -139,6 +139,12 @@
 
 .switch {
   grid-area: switch;
+  /* Long names are cut there instead of going over the panel. */
+  max-width: 100%;
+}
+
+.switch > * {
+  min-width: 0;
 }
 
 .couple {
@@ -162,7 +168,7 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-rows: auto auto minmax(32px, 1fr);
     grid-template-areas:
-      ". switch ."
+      "switch switch switch"
       "older couple younger"
       "older down younger";
   }

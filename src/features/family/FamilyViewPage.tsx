@@ -411,10 +411,8 @@ function FamilyChart({
               onChange={(value) => setCoupleIndex(Number(value))}
               data={family.couples.map((each, index) => {
                 const other = each.partner1?.id === person.id ? each.partner2 : each.partner1;
-                return {
-                  value: String(index),
-                  label: nameOf(other) ?? t("relatives.noPartner"),
-                };
+                const label = nameOf(other) ?? t("relatives.noPartner");
+                return { value: String(index), label: <span title={label}>{label}</span> };
               })}
             />
           )}
