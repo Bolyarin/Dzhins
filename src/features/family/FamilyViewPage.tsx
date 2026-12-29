@@ -141,7 +141,7 @@ export function ViewHeader({
 }) {
   const { t } = useTranslation();
   return (
-    <Group justify="space-between" align="flex-end" wrap="nowrap">
+    <Group justify="space-between" align="flex-end" wrap="nowrap" className={classes.header}>
       <Box miw={0}>
         <Title order={2}>{title}</Title>
         {centre != null && (
@@ -154,6 +154,7 @@ export function ViewHeader({
           <div className={classes.goTo}>
             <PersonPicker
               label={t("familyView.goTo")}
+              placeholder={t("familyView.goToPlaceholder")}
               value={null}
               onChange={(personId) => personId !== null && onGoTo(personId)}
               people={people}
@@ -173,7 +174,7 @@ function CentreLine({ person }: { person: PersonOption | undefined }) {
       {person && (
         <>
           <IconCrosshair size={16} className={classes.centreIcon} aria-hidden />
-          <Text span inherit c="dimmed">
+          <Text span inherit c="dimmed" className={classes.centreLabel}>
             {t("familyView.centreLabel")}
           </Text>
           <Text
@@ -181,13 +182,13 @@ function CentreLine({ person }: { person: PersonOption | undefined }) {
             inherit
             fw={600}
             truncate="end"
-            title={person.name}
+            title={person.years ? `${person.name} · ${person.years}` : person.name}
             className={classes.centreName}
           >
             {person.name}
           </Text>
           {person.years && (
-            <Text span inherit c="dimmed">
+            <Text span inherit c="dimmed" className={classes.centreYears}>
               {`· ${person.years}`}
             </Text>
           )}

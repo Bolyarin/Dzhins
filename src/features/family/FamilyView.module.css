@@ -31,8 +31,18 @@
 }
 
 @media (max-width: 1000px) {
-  .siblingsToggle ~ .goTo {
+  .goTo {
     width: 220px;
+  }
+
+  /* Only the name stays in sight: the crosshair says that it is the centre. */
+  .centreLine > .centreLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -40,6 +50,16 @@
 @media (max-width: 1150px) {
   [data-direction] ~ .goTo {
     width: 180px;
+  }
+}
+
+@media (max-width: 1000px) {
+  [data-direction] ~ .goTo {
+    width: 160px;
+  }
+
+  .header:has([data-direction]) .centreYears {
+    display: none;
   }
 }
 

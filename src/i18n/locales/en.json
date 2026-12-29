@@ -979,6 +979,7 @@
   },
   "familyView": {
     "goTo": "Go to person",
+    "goToPlaceholder": "Search by name",
     "empty": "There is nobody in the tree yet.",
     "addFirst": "Add the first person",
     "parentsSwitch": "Parents",

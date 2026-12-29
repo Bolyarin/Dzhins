@@ -979,6 +979,7 @@
   },
   "familyView": {
     "goTo": "Отиди на човек",
+    "goToPlaceholder": "Търси по име",
     "empty": "В дървото още няма хора.",
     "addFirst": "Добави първия човек",
     "parentsSwitch": "Родители",

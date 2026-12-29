@@ -9,6 +9,8 @@ const MAX_SUGGESTIONS = 30;
 
 interface PersonPickerProps {
   label: string;
+  /** Instead of the usual hint, where there is little room. */
+  placeholder?: string;
   value: number | null;
   onChange: (personId: number | null) => void;
   people: PeopleIndex;
@@ -20,6 +22,7 @@ interface PersonPickerProps {
 /** Chooses a person of the tree by name (Latin ↔ Cyrillic, like the people list). */
 export function PersonPicker({
   label,
+  placeholder,
   value,
   onChange,
   people,
@@ -53,7 +56,7 @@ export function PersonPicker({
       <Combobox.Target>
         <TextInput
           label={label}
-          placeholder={t("relatives.personPlaceholder")}
+          placeholder={placeholder ?? t("relatives.personPlaceholder")}
           value={text}
           error={error}
           onChange={(event) => {
