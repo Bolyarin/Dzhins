@@ -6,6 +6,7 @@ use crate::error::{AppError, AppResult, ErrorCode};
 use crate::tree::TreeFile;
 use crate::tree::branch::Kin;
 use crate::tree::exchange::{TreeData, XCitation, XPerson, deceased_cutoff};
+use crate::tree::families::ClanInherit;
 use crate::tree::media::{mime_for_extension, safe_file_name};
 use crate::tree::people::NameFields;
 use chrono::{Datelike, Timelike};
@@ -483,8 +484,15 @@ fn limit(data: &mut TreeData, options: &ExportOptions, cutoff: i64, bulgarian: b
                 ..XPerson::default()
             };
         }
-        // What a couple did tells about the living partner too.
         for family in &mut data.families {
+            // Whether a living child inherits tells about their clans.
+            for child in &mut family.children {
+                if living.get(child.person) == Some(&true) {
+                    child.inherit1 = ClanInherit::Auto;
+                    child.inherit2 = ClanInherit::Auto;
+                }
+            }
+            // What a couple did tells about the living partner too.
             let partners = [family.partner1, family.partner2];
             if partners
                 .into_iter()
@@ -650,14 +658,14 @@ mod tests {
     use crate::gedcom::{ImportOptions, import};
     use crate::tree::associations::AssociationRole;
     use crate::tree::branch::Around;
-    use crate::tree::clans::tests::{clan, clans_of, couples, man, son};
+    use crate::tree::clans::tests::{child, clan, clans_of, couples, man, son};
     use crate::tree::dates::{Calendar, DateKind, DatePart, DateValue};
     use crate::tree::events::EventKind;
     use crate::tree::exchange::{
         XAssociation, XChild, XEvent, XFamily, XMedia, XName, XPhoto, XPlace, XRepository, XSource,
     };
     use crate::tree::families::ChildRelation;
-    use crate::tree::families::{ClanInherit, FamilyKind};
+    use crate::tree::families::FamilyKind;
     use crate::tree::media::{Crop, MediaKind, inspect_file};
     use crate::tree::people::{LivingStatus, OtherNameKind, Sex};
     use tempfile::TempDir;
@@ -1655,14 +1663,8 @@ mod tests {
     fn clans_of_living_people_are_not_told_and_not_taken_off() {
         let dir = TempDir::new().unwrap();
         let (mut tree, ivan) = clan_tree(dir.path());
-        // Only Петър and Борис are deceased.
-        for person in tree.list_people().unwrap() {
-            if ["Петър", "Борис"].contains(&person.name.given.as_str()) {
-                let mut data = tree.get_person(person.id).unwrap().data;
-                data.living = LivingStatus::Deceased;
-                tree.update_person(person.id, data).unwrap();
-            }
-        }
+        // The others are living.
+        deceased(&mut tree, &["Петър", "Борис"]);
         let options = ExportOptions {
             living: LivingPeople::NamesOnly,
             ..options(ExportFormat::Gedcom7)
@@ -1675,15 +1677,15 @@ mod tests {
         assert_eq!(
             all_clans(&copy),
             [
-                // He surely lacks Желеви, which now would reach him through Стоян.
                 "Борис: Петрови",
-                "Васил: Желеви от Петър",
+                "Васил: ",
                 "Георги: ",
-                "Иван: Желеви от Петър",
+                "Иван: ",
                 "Петър: Желеви",
-                "Стоян: Желеви от Петър",
+                "Стоян: ",
             ]
         );
+        assert_eq!(removals(copy), 0);
 
         // A tree without clans has nothing to say.
         for clan in tree.clans().unwrap().clans {
@@ -1692,6 +1694,131 @@ mod tests {
         export(&tree, &target, &options).unwrap();
         assert!(!fs::read_to_string(&target).unwrap().contains("_CLANS"));
         assert!(tree.get_person(ivan).is_ok());
+    }
+
+    /// Marks people as deceased, by given name.
+    fn deceased(tree: &mut TreeFile, names: &[&str]) {
+        for person in tree.list_people().unwrap() {
+            if names.contains(&person.name.given.as_str()) {
+                let mut data = tree.get_person(person.id).unwrap().data;
+                data.living = LivingStatus::Deceased;
+                tree.update_person(person.id, data).unwrap();
+            }
+        }
+    }
+
+    /// How many clans are taken off in the file, also those that change nothing shown.
+    /// Closes the tree, because an open one locks its file.
+    fn removals(tree: TreeFile) -> i64 {
+        let path = tree.path().to_path_buf();
+        tree.close().unwrap();
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM person_clan WHERE granted = 0",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn inherit_flags_of_living_children_are_not_told() {
+        let dir = TempDir::new().unwrap();
+        let mut tree = TreeFile::create(&dir.path().join("отметки.dzhins")).unwrap();
+        let petar = man(&mut tree, "Петър");
+        for given in ["Васил", "Георги", "Коста"] {
+            son(&mut tree, petar, given);
+        }
+        let mara = child(&mut tree, petar, "Мара", Sex::Female);
+        // Мара becomes the wife, before there is a clan she would keep.
+        let couple = couples(&tree, petar)[0];
+        let mut data = tree.get_family(couple).unwrap().data;
+        data.children.retain(|child| child.person_id != mara);
+        data.partner2 = Some(mara);
+        tree.update_family(couple, data).unwrap();
+        tree.create_clan(clan("Желеви"), Some(petar)).unwrap();
+        deceased(&mut tree, &["Петър", "Коста"]);
+        // The father is partner 2 in the second round.
+        for father_first in [true, false] {
+            let mut data = tree.get_family(couple).unwrap().data;
+            (data.partner1, data.partner2) = if father_first {
+                (Some(petar), Some(mara))
+            } else {
+                (Some(mara), Some(petar))
+            };
+            let people = tree.list_people().unwrap();
+            for child in &mut data.children {
+                let person = people.iter().find(|p| p.id == child.person_id).unwrap();
+                let inherit = match person.name.given.as_str() {
+                    "Васил" => ClanInherit::On,
+                    _ => ClanInherit::Off,
+                };
+                child.inherit1 = inherit;
+                child.inherit2 = inherit;
+            }
+            tree.update_family(couple, data).unwrap();
+
+            for format in [ExportFormat::Gedcom551, ExportFormat::Gedcom7] {
+                for (living, on, off) in [
+                    (LivingPeople::All, 1, 2),
+                    (LivingPeople::NamesOnly, 0, 1),
+                    (LivingPeople::Hidden, 0, 1),
+                ] {
+                    let options = ExportOptions {
+                        living,
+                        ..options(format)
+                    };
+                    let copy = copy_of(&tree, dir.path(), &options);
+                    let text = fs::read_to_string(dir.path().join("файл.ged")).unwrap();
+                    let case = format!("{father_first} {format:?} {living:?}");
+                    for tag in ["_FCLAN", "_MCLAN"] {
+                        let count = |value| text.matches(&format!("2 {tag} {value}\r\n")).count();
+                        assert_eq!((count("Y"), count("N")), (on, off), "{case} {tag}");
+                    }
+                    // The flags left are those of the deceased Коста.
+                    let data = tree.read_data().unwrap();
+                    let kosta = data.people.iter().position(|p| p.name.given == "Коста");
+                    let link = format!("1 CHIL @I{}@\r\n", kosta.unwrap() + 1);
+                    let after = text.split_once(&link).unwrap().1;
+                    assert!(after.starts_with("2 _FCLAN N\r\n2 _MCLAN N\r\n"), "{case}");
+
+                    // Only Петър has the clan again, and Васил when all is told.
+                    let holders = all_clans(&copy)
+                        .iter()
+                        .filter(|line| line.contains("Желеви"))
+                        .count();
+                    let expected = if living == LivingPeople::All { 2 } else { 1 };
+                    assert_eq!(holders, expected, "{case}");
+                    assert_eq!(removals(copy), 0, "{case}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clans_around_a_living_person_stay() {
+        // Only Иван is living. Who gets Желеви in the tree, and what the copy says.
+        for (founder, expected) in [
+            ("Петър", ["Иван: ", "Петър: Желеви", "Стоян: Желеви"]),
+            ("Иван", ["Иван: ", "Петър: ", "Стоян: Желеви"]),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let mut tree = TreeFile::create(&dir.path().join("род.dzhins")).unwrap();
+            let petar = man(&mut tree, "Петър");
+            let ivan = son(&mut tree, petar, "Иван");
+            son(&mut tree, ivan, "Стоян");
+            let founder = if founder == "Петър" { petar } else { ivan };
+            tree.create_clan(clan("Желеви"), Some(founder)).unwrap();
+            deceased(&mut tree, &["Петър", "Стоян"]);
+            let options = ExportOptions {
+                living: LivingPeople::NamesOnly,
+                ..options(ExportFormat::Gedcom551)
+            };
+            let copy = copy_of(&tree, dir.path(), &options);
+            assert_eq!(all_clans(&copy), expected);
+            assert_eq!(removals(copy), 0);
+        }
     }
 
     #[test]

@@ -266,6 +266,7 @@ impl<'a> Reader<'a> {
             }
         }
         self.children_from_famc();
+        self.omitted_clans();
         self.patronymics();
     }
 
@@ -811,6 +812,32 @@ impl<'a> Reader<'a> {
                 inherit1: ClanInherit::Auto,
                 inherit2: ClanInherit::Auto,
             });
+        }
+    }
+
+    /// Dzhins left out the clans of some people (`_CLANS OMITTED`): what the file does
+    /// not say must not be guessed, so they inherit none (spec 8.1.2).
+    fn omitted_clans(&mut self) {
+        let data = &mut self.out.data;
+        if !data.from_dzhins {
+            return;
+        }
+        let people = &data.people;
+        for family in &mut data.families {
+            let father =
+                |partner: Option<usize>| partner.is_some_and(|p| people[p].sex == Sex::Male);
+            let fathers = [father(family.partner1), father(family.partner2)];
+            for child in &mut family.children {
+                if !people[child.person].clans_omitted {
+                    continue;
+                }
+                if fathers[0] && child.inherit1.inherits(child.relation1) {
+                    child.inherit1 = ClanInherit::Off;
+                }
+                if fathers[1] && child.inherit2.inherits(child.relation2) {
+                    child.inherit2 = ClanInherit::Off;
+                }
+            }
         }
     }
 
@@ -2067,6 +2094,42 @@ mod tests {
         assert_eq!(maria.photo, None);
         assert_eq!(maria.events[0].media, vec![2]);
         assert_eq!(parsed.warnings[0].kind, WarningKind::Pointer);
+    }
+
+    #[test]
+    fn people_with_omitted_clans_inherit_none() {
+        let text = "0 HEAD\n1 SOUR DZHINS\n0 @I1@ INDI\n1 NAME Петър\n1 SEX M\n\
+            0 @I2@ INDI\n1 NAME Мара\n1 SEX F\n\
+            0 @I3@ INDI\n1 NAME Иван\n1 _CLANS OMITTED\n\
+            0 @I4@ INDI\n1 NAME Васил\n1 _CLANS OMITTED\n\
+            0 @I5@ INDI\n1 NAME Георги\n1 _CLANS OMITTED\n\
+            0 @I6@ INDI\n1 NAME Коста\n\
+            0 @I7@ INDI\n1 NAME Стоян\n1 _CLANS OMITTED\n1 FAMC @F1@\n\
+            0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I3@\n\
+            1 CHIL @I4@\n2 _FREL Adopted\n\
+            1 CHIL @I5@\n2 _FREL Adopted\n2 _FCLAN Y\n\
+            1 CHIL @I6@\n0 TRLR\n";
+        let links = |text: &str| -> Vec<(ClanInherit, ClanInherit)> {
+            read_text(text, false).data.families[0]
+                .children
+                .iter()
+                .map(|child| (child.inherit1, child.inherit2))
+                .collect()
+        };
+        let auto = (ClanInherit::Auto, ClanInherit::Auto);
+        let off = (ClanInherit::Off, ClanInherit::Auto);
+        // Васил is adopted and does not inherit anyway; Коста is told in full; Стоян is
+        // linked only by FAMC.
+        assert_eq!(links(text), [off, auto, off, auto, off]);
+
+        // Other programs' files stay as they are.
+        let other = text.replace("DZHINS", "OTHER");
+        let on = (ClanInherit::On, ClanInherit::Auto);
+        assert_eq!(links(&other), [auto, auto, on, auto, auto]);
+
+        // The father can be partner 2.
+        let swapped = text.replace("1 HUSB @I1@\n1 WIFE @I2@", "1 HUSB @I2@\n1 WIFE @I1@");
+        assert_eq!(links(&swapped)[0], (ClanInherit::Auto, ClanInherit::Off));
     }
 
     #[test]
