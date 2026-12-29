@@ -172,8 +172,9 @@ pub(super) fn chart_parents(conn: &Connection, person: i64) -> AppResult<Vec<i64
             .iter()
             .find(|row| row.person == person)
             .is_some_and(|row| {
-                (0..2)
-                    .any(|i| partners[i].is_some() && row.relations[i] == ChildRelation::Biological)
+                (0..2).any(|i| {
+                    partners[i].is_some() && row.how.relations[i] == ChildRelation::Biological
+                })
             });
         if biological {
             chosen = Some(partners);

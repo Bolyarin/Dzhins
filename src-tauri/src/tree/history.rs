@@ -75,6 +75,12 @@ pub enum Action {
     DeleteLabel,
     /// The labels of a person; the subject is their name.
     EditLabels,
+    /// Clans (spec 5.13); the subject is the clan's name.
+    AddClan,
+    EditClan,
+    DeleteClan,
+    /// The clans of a person; the subject is their name.
+    EditClans,
     /// A finding of the data checks marked "not an error" and back (spec 7.1); the
     /// subject is the person's name.
     DismissIssue,

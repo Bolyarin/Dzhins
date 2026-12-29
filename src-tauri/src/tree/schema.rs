@@ -72,6 +72,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 14,
         sql: include_str!("migrations/0014_event_details.sql"),
     },
+    Migration {
+        version: 15,
+        sql: include_str!("migrations/0015_clans.sql"),
+    },
 ];
 
 /// The schema version that this build of the app writes.
@@ -378,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_13_file_keeps_everything_and_gets_event_details() {
+    fn a_version_13_file_keeps_everything_and_gets_event_details_and_clans() {
         // v0.3.0 writes schema 13.
         let mut conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", true).unwrap();
@@ -386,6 +390,9 @@ mod tests {
         conn.execute_batch(
             r#"INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0), (2, 0, 0);
              INSERT INTO family (id, kind, partner1_id, partner2_id) VALUES (1, 'marriage', 1, 2);
+             INSERT INTO person (id, created_at, updated_at) VALUES (3, 0, 0);
+             INSERT INTO family_child (id, family_id, person_id, relation1, relation2)
+             VALUES (1, 1, 3, 'biological', 'adopted');
              INSERT INTO event (id, person_id, kind, date, date_sort, description, note)
              VALUES (1, 1, 'birth',
                      '{"kind":"plain","start":{"year":1890,"month":3,"day":5}}', 2411432,
@@ -404,7 +411,14 @@ mod tests {
         let event_columns = "id, person_id, family_id, kind, custom_kind, date, date_sort,
              place_id, description, note";
         let read = |conn: &Connection| {
-            let mut all = vec![rows(conn, "event", event_columns)];
+            let mut all = vec![
+                rows(conn, "event", event_columns),
+                rows(
+                    conn,
+                    "family_child",
+                    "id, family_id, person_id, relation1, relation2",
+                ),
+            ];
             for table in [
                 "person",
                 "family",
@@ -421,7 +435,11 @@ mod tests {
 
         assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), 13);
         assert_eq!(read(&conn), before);
-        use rusqlite::types::Value::{Integer, Null};
+        use rusqlite::types::Value::{Integer, Null, Text};
+        assert_eq!(
+            rows(&conn, "family_child", "inherit1, inherit2"),
+            vec![vec![Text("auto".into()), Text("auto".into())]]
+        );
         assert_eq!(
             rows(&conn, "event", "time, registered, both_rites"),
             vec![vec![Null, Null, Integer(0)]; 2]
@@ -435,6 +453,23 @@ mod tests {
         assert!(
             conn.execute("UPDATE event SET both_rites = 2 WHERE id = 2", [])
                 .is_err()
+        );
+        assert!(
+            conn.execute("UPDATE family_child SET inherit1 = 'x'", [])
+                .is_err()
+        );
+        // A clan is given or taken off once for a person.
+        conn.execute_batch(
+            "INSERT INTO clan (id, name, color) VALUES (1, 'Желеви', 'red');
+             INSERT INTO person_clan (person_id, clan_id, granted) VALUES (1, 1, 1);",
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "INSERT INTO person_clan (person_id, clan_id, granted) VALUES (1, 1, 0)",
+                [],
+            )
+            .is_err()
         );
     }
 

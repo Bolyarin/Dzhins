@@ -740,8 +740,11 @@ mod tests {
             crate::tree::schema::migrate(&mut conn, &crate::tree::schema::MIGRATIONS[..13])
                 .unwrap();
             conn.execute_batch(
-                "INSERT INTO person (id, created_at, updated_at) VALUES (1, 0, 0);
-                 INSERT INTO event (id, person_id, kind, description) VALUES (1, 1, 'birth', 'о');",
+                "INSERT INTO person (id, sex, created_at, updated_at)
+                 VALUES (1, 'male', 0, 0), (2, 'male', 0, 0);
+                 INSERT INTO event (id, person_id, kind, description) VALUES (1, 1, 'birth', 'о');
+                 INSERT INTO family (id, partner1_id) VALUES (1, 1);
+                 INSERT INTO family_child (family_id, person_id) VALUES (1, 2);",
             )
             .unwrap();
             conn.pragma_update(None, "application_id", crate::tree::APPLICATION_ID)
@@ -771,5 +774,15 @@ mod tests {
         drop(new);
         lib.open(&path).unwrap();
         assert_eq!(lib.list_backups(&path).unwrap().len(), 1);
+
+        // The families are there, and clans pass through them.
+        let tree = lib.tree_mut().unwrap();
+        let clan = crate::tree::clans::ClanData {
+            name: "Желеви".into(),
+            color: "green".into(),
+            note: String::new(),
+        };
+        tree.create_clan(clan, Some(1)).unwrap();
+        assert_eq!(tree.clans().unwrap().people[&2][0].founder, Some(1));
     }
 }

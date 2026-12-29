@@ -5,6 +5,7 @@
 
 use super::associations::remove_associations;
 use super::checks::forget_dismissed;
+use super::clans::{keep_clans, remove_person_clans};
 use super::connections::{ConnectionMark, connection_marks};
 use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
@@ -689,24 +690,44 @@ impl TreeFile {
     pub fn delete_person(&mut self, id: i64) -> AppResult<()> {
         let subject = self.get_person(id)?.data.name.short();
         self.edit(ChangeLabel::new(Action::DeletePerson, subject), |edit| {
-            remove_person_from_families(edit, id)?;
-            remove_associations(edit, id)?;
-            remove_person_labels(edit, id)?;
-            forget_in_tasks(edit, TaskLink::Person, id)?;
-            forget_dismissed(edit, id)?;
-            save_events(edit, EventOwner::Person(id), &[])?;
-            save_citations(edit, CitationOwner::Person(id), &[])?;
-            unlink_all(edit, MediaOwner::Person(id))?;
-            if main_person(edit.conn())? == Some(id) {
-                edit.update("tree_setting", 1, &[("main_person_id", Value::Null)])?;
-            }
-            for (name_id, _) in name_ids(edit.conn(), id)? {
-                save_citations(edit, CitationOwner::Name(name_id), &[])?;
-                edit.delete("person_name", name_id)?;
-            }
-            edit.delete("person", id)
+            delete_person_rows(edit, id)?;
+            Ok(())
         })
     }
+
+    /// How many people would lose a clan if this one is deleted and the children did not
+    /// get it by hand (spec 5.13). Changes nothing.
+    pub fn preview_delete_person(&mut self, id: i64) -> AppResult<usize> {
+        if !person_exists(&self.conn, id)? {
+            return Err(person_missing(id));
+        }
+        delete_person_rows(&mut Edit::untracked(&mut self.conn)?, id)
+    }
+}
+
+/// Deletes a person with everything of theirs; the children keep their clans. Returns
+/// how many people would have lost one.
+fn delete_person_rows(edit: &mut Edit<'_>, id: i64) -> AppResult<usize> {
+    let ((), count) = keep_clans(edit, Some(id), |edit| {
+        remove_person_from_families(edit, id)?;
+        remove_associations(edit, id)?;
+        remove_person_labels(edit, id)?;
+        remove_person_clans(edit, id)?;
+        forget_in_tasks(edit, TaskLink::Person, id)?;
+        forget_dismissed(edit, id)?;
+        save_events(edit, EventOwner::Person(id), &[])?;
+        save_citations(edit, CitationOwner::Person(id), &[])?;
+        unlink_all(edit, MediaOwner::Person(id))?;
+        if main_person(edit.conn())? == Some(id) {
+            edit.update("tree_setting", 1, &[("main_person_id", Value::Null)])?;
+        }
+        for (name_id, _) in name_ids(edit.conn(), id)? {
+            save_citations(edit, CitationOwner::Name(name_id), &[])?;
+            edit.delete("person_name", name_id)?;
+        }
+        edit.delete("person", id)
+    })?;
+    Ok(count)
 }
 
 /// Inserts a (cleaned) person with all names and returns the id.
