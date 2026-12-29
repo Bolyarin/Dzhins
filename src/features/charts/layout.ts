@@ -239,16 +239,20 @@ export function layoutChart(
   return withBounds(boxes, links, height);
 }
 
-/** A finished layout with the bounds of its boxes. */
+// Not Math.min(...values): a big tree has more values than a call can take.
+const least = (values: number[]) => values.reduce((a, b) => Math.min(a, b), Infinity);
+const most = (values: number[]) => values.reduce((a, b) => Math.max(a, b), -Infinity);
+
+/** A finished layout with the bounds of its boxes and lines (a line can stick out). */
 export function withBounds(
   boxes: PlacedBox[],
   links: ChartLayout["links"],
   boxHeight: number,
 ): ChartLayout {
-  const minX = Math.min(...boxes.map((b) => b.x));
-  const minY = Math.min(...boxes.map((b) => b.y));
-  const maxX = Math.max(...boxes.map((b) => b.x + BOX_WIDTH));
-  const maxY = Math.max(...boxes.map((b) => b.y + b.height));
+  const minX = least([...boxes.map((b) => b.x), ...links.map((l) => l.area.x0)]);
+  const minY = least([...boxes.map((b) => b.y), ...links.map((l) => l.area.y0)]);
+  const maxX = most([...boxes.map((b) => b.x + BOX_WIDTH), ...links.map((l) => l.area.x1)]);
+  const maxY = most([...boxes.map((b) => b.y + b.height), ...links.map((l) => l.area.y1)]);
   return {
     boxes,
     links,

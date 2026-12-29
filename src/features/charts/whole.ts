@@ -17,6 +17,9 @@ const GROUP_GAP = 48;
 const ROW_GAP = 64;
 /** Places (from the middle of the gap) of the lines to the children of neighbouring couples. */
 const BUS_STAGGER = [0, -10, 10];
+/** Above siblings with unknown parents: their line, closer than the lines of the couples, and its stub. */
+const SIBLING_BUS = 12;
+const SIBLING_STUB = 6;
 /** Rounds of ordering the rows and of moving the groups under their parents. */
 const ORDER_SWEEPS = 4;
 const PLACE_SWEEPS = 4;
@@ -116,9 +119,82 @@ function groupRow(row: number[], partnersOf: Map<number, number[]>): Group[] {
 }
 
 /**
+ * The groups of a row in units that move together: siblings with unknown parents (a family
+ * without partners, spec 6.13) with their partners, or a single group. `siblings` are those
+ * of each such family in the row, by birth.
+ */
+function siblingUnits(row: Group[], siblings: number[][]): Group[][] {
+  if (siblings.length === 0) return row.map((group) => [group]);
+  const groupOf = new Map<number, Group>();
+  for (const group of row) for (const id of group.members) groupOf.set(id, group);
+  const familiesOf = new Map<Group, number[][]>();
+  for (const family of siblings) {
+    for (const id of family) {
+      const group = groupOf.get(id) as Group;
+      const list = familiesOf.get(group);
+      if (!list) familiesOf.set(group, [family]);
+      else if (!list.includes(family)) list.push(family);
+    }
+  }
+  const joins = (group: Group) => (familiesOf.get(group)?.length ?? 0) > 1;
+  const placed = new Set<Group>();
+  const walked = new Set<number[]>();
+  const walk = (family: number[], unit: Group[]) => {
+    walked.add(family);
+    const groups = [...new Set(family.map((id) => groupOf.get(id) as Group))];
+    // A couple of two such families stands between them: after its own siblings, before
+    // those of the other family.
+    for (const group of [...groups.filter((g) => !joins(g)), ...groups.filter(joins)]) {
+      if (placed.has(group)) continue;
+      placed.add(group);
+      unit.push(group);
+      for (const next of familiesOf.get(group) ?? []) {
+        if (walked.has(next)) continue;
+        const own = group.members.findIndex((id) => family.includes(id));
+        if (own > group.members.findIndex((id) => next.includes(id))) group.members.reverse();
+        walk(next, unit);
+      }
+    }
+  };
+  // Families joined through couples start from an end of the chain.
+  const starts = new Map<Group, number[]>();
+  const seen = new Set<number[]>();
+  for (const first of siblings) {
+    if (seen.has(first)) continue;
+    seen.add(first);
+    const joined = [first];
+    for (const family of joined) {
+      for (const id of family) {
+        for (const next of familiesOf.get(groupOf.get(id) as Group) ?? []) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          joined.push(next);
+        }
+      }
+    }
+    const end =
+      joined.find(
+        (family) => new Set(family.map((id) => groupOf.get(id) as Group).filter(joins)).size <= 1,
+      ) ?? first;
+    for (const family of joined) for (const id of family) starts.set(groupOf.get(id) as Group, end);
+  }
+  const units: Group[][] = [];
+  for (const group of row) {
+    if (placed.has(group)) continue;
+    const start = starts.get(group);
+    const unit: Group[] = [];
+    if (start) walk(start, unit);
+    else unit.push(group);
+    units.push(unit);
+  }
+  return units;
+}
+
+/**
  * Lays out the whole tree (spec 6.13): rows by generation, partners side by side, the
- * rows ordered and the groups moved so that children stand under their parents. The
- * oldest generation is on the chosen side.
+ * rows ordered and the groups moved so that children stand under their parents. Siblings
+ * with unknown parents stay together under a line of their own. The oldest generation is
+ * on the chosen side.
  */
 export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole): ChartLayout {
   const frame = frameOf(oldest, BOX_HEIGHT);
@@ -159,43 +235,70 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
     else rowsByGeneration.set(value, [person.id]);
   }
   const levels = [...rowsByGeneration.keys()].sort((a, b) => a - b);
-  const rows = levels.map((level) => groupRow(rowsByGeneration.get(level) ?? [], partnersOf));
+  const siblingsAt = new Map<number, number[][]>();
+  for (const family of data.families) {
+    if (family.partners.length > 0) continue;
+    const byLevel = new Map<number, number[]>();
+    for (const id of family.children) {
+      const level = generation.get(id);
+      if (level !== undefined && byId.has(id)) add(byLevel, level, id);
+    }
+    for (const [level, ids] of byLevel) {
+      if (ids.length < 2) continue;
+      const list = siblingsAt.get(level);
+      if (list) list.push(ids);
+      else siblingsAt.set(level, [ids]);
+    }
+  }
+  const unitRows = levels.map((level) =>
+    siblingUnits(
+      groupRow(rowsByGeneration.get(level) ?? [], partnersOf),
+      siblingsAt.get(level) ?? [],
+    ),
+  );
   const minLevel = levels[0] ?? 0;
 
   // Order: the groups by the average place of their parents (going down) and of their
   // children (going up), a few times (the barycentre heuristic).
   const position = new Map<number, number>();
-  const number = (row: Group[]) => {
+  const number = (row: Group[][]) => {
     let index = 0;
-    for (const group of row) for (const id of group.members) position.set(id, index++);
+    for (const group of row.flat()) for (const id of group.members) position.set(id, index++);
   };
-  rows.forEach(number);
-  // Only groups with neighbours in the other row move, among their own places; the
+  unitRows.forEach(number);
+  // Only units with neighbours in the other row move, among their own places; the
   // others keep theirs (their own index would not compare with the other row's).
-  const reorder = (row: Group[], neighbours: Map<number, number[]>, rowLevel: number) => {
-    const keyed: { group: Group; key: number; slot: number }[] = [];
-    row.forEach((group, slot) => {
-      const places = group.members.flatMap((id) =>
+  const reorder = (row: Group[][], neighbours: Map<number, number[]>, rowLevel: number) => {
+    const keyed: { unit: Group[]; key: number; slot: number }[] = [];
+    row.forEach((unit, slot) => {
+      const members = unit.flatMap((group) => group.members);
+      const places = members.flatMap((id) =>
         (neighbours.get(id) ?? [])
           .filter((other) => generation.get(other) !== rowLevel)
           .map((other) => position.get(other))
           .filter((value): value is number => value !== undefined),
       );
       const key = average(places);
-      if (key !== null) keyed.push({ group, key, slot });
+      if (key !== null) keyed.push({ unit, key, slot });
     });
     const slots = keyed.map((item) => item.slot);
     keyed.sort((a, b) => a.key - b.key || a.slot - b.slot);
     keyed.forEach((item, index) => {
-      row[slots[index] as number] = item.group;
+      row[slots[index] as number] = item.unit;
     });
     number(row);
   };
   for (let sweep = 0; sweep < ORDER_SWEEPS; sweep++) {
-    for (let r = 1; r < rows.length; r++)
-      reorder(rows[r] as Group[], parentsOf, levels[r] as number);
-    for (let r = rows.length - 2; r >= 0; r--)
-      reorder(rows[r] as Group[], childrenOf, levels[r] as number);
+    for (let r = 1; r < unitRows.length; r++)
+      reorder(unitRows[r] as Group[][], parentsOf, levels[r] as number);
+    for (let r = unitRows.length - 2; r >= 0; r--)
+      reorder(unitRows[r] as Group[][], childrenOf, levels[r] as number);
+  }
+  const rows = unitRows.map((row) => row.flat());
+  /** The siblings with unknown parents of a group, itself included. */
+  const unitOf = new Map<Group, Group[]>();
+  for (const unit of unitRows.flat()) {
+    if (unit.length > 1) for (const group of unit) unitOf.set(group, unit);
   }
   // Places: packed one after another, then moved towards their parents (going down) and
   // their children (going up), keeping the order and the gaps.
@@ -219,8 +322,22 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
   }
   const settle = (row: Group[], wanted: (group: Group) => number | null) => {
     if (row.length === 0) return;
-    const desired = row.map((group) => wanted(group) ?? group.b);
     const widths = row.map(groupWidth);
+    const wishes = row.map(wanted);
+    const desired = row.map((group, i) => wishes[i] ?? group.b);
+    // A sibling with unknown parents and no wish stays next to the one who has a wish.
+    const follow = (i: number, from: number) => {
+      const [group, other] = [row[i], row[from]] as [Group, Group | undefined];
+      const unit = unitOf.get(group);
+      if (!other || !unit || wishes[i] != null || wishes[from] == null) return;
+      if (unitOf.get(other) !== unit) return;
+      wishes[i] = desired[i] =
+        from < i
+          ? (desired[from] as number) + (widths[from] as number) + GROUP_GAP
+          : (desired[from] as number) - (widths[i] as number) - GROUP_GAP;
+    };
+    for (let i = 1; i < row.length; i++) follow(i, i - 1);
+    for (let i = row.length - 2; i >= 0; i--) follow(i, i + 1);
     const left = desired.slice();
     for (let i = 1; i < row.length; i++) {
       left[i] = Math.max(
@@ -338,6 +455,38 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
         key: `child:${family.id}:${child}`,
         ...frame.line([anchor, [anchor[0], bus], [middle, bus], [middle, to.d]]),
       });
+    }
+  }
+
+  // Siblings with unknown parents: a line above them with a short stub, and no parent.
+  for (const family of data.families) {
+    if (family.partners.length > 0) continue;
+    const siblings = family.children
+      .map((id) => ({ id, place: at.get(id) }))
+      .filter((s): s is { id: number; place: { b: number; d: number } } => s.place !== undefined);
+    if (siblings.length < 2) continue;
+    const top = Math.min(...siblings.map(({ place }) => place.d));
+    const oldestRow = siblings.filter(({ place }) => place.d === top).map(({ place }) => place.b);
+    const [first, last] = [Math.min(...oldestRow), Math.max(...oldestRow)];
+    const middle = (first + last + boxBreadth) / 2;
+    const bus = top - SIBLING_BUS;
+    links.push({
+      key: `siblings:${family.id}`,
+      ...frame.line([
+        [middle, bus - SIBLING_STUB],
+        [middle, bus],
+      ]),
+    });
+    for (const { id, place } of siblings) {
+      const own = place.b + boxBreadth / 2;
+      const points: [number, number][] = [[middle, bus]];
+      if (place.d !== top) {
+        // In another row (reached by a shorter path): down beside the last of the siblings.
+        const beside = last + boxBreadth + PARTNER_GAP / 2;
+        points.push([beside, bus], [beside, place.d - SIBLING_BUS]);
+      }
+      points.push([own, place.d - SIBLING_BUS], [own, place.d]);
+      links.push({ key: `sibling:${family.id}:${id}`, ...frame.line(points) });
     }
   }
 

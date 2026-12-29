@@ -115,6 +115,115 @@ describe("the whole tree", () => {
     expect(xs[0]).toBeLessThan(Math.max(xs[1] as number, xs[2] as number));
   });
 
+  /** The people of a row, from left to right. */
+  const rowOf = (layout: ChartLayout, id: number) =>
+    layout.boxes
+      .filter((b) => b.y === box(layout, id).y)
+      .sort((a, b) => a.x - b.x)
+      .map((b) => b.person.id);
+
+  it("keeps siblings with unknown parents together, by birth, under a line without a parent", () => {
+    // 1, 2 and 3 are siblings; 2 + 4 → 5; 4's parents 6 + 7 and her brother 8.
+    const layout = layoutWhole({
+      people: [3, 2, 1, 4, 5, 6, 7, 8].map((id) => person(id)),
+      families: [
+        { id: 1, partners: [], children: [1, 2, 3] },
+        { id: 2, partners: [2, 4], children: [5] },
+        { id: 3, partners: [6, 7], children: [4, 8] },
+      ],
+    });
+    expect(layout.boxes).toHaveLength(8);
+    expectNoOverlaps(layout);
+    const row = rowOf(layout, 1).filter((id) => id !== 8);
+    expect(row.filter((id) => id !== 4)).toEqual([1, 2, 3]);
+    expect([0, 4]).toContain(rowOf(layout, 1).indexOf(8));
+    expect(Math.abs(box(layout, 2).x - box(layout, 4).x)).toBe(BOX_WIDTH + 32);
+    expect(box(layout, 5).x).toBeCloseTo((box(layout, 2).x + box(layout, 4).x) / 2, 0);
+    // The line starts at one place for all three, just above them; nobody is drawn there.
+    const lines = layout.links.filter((l) => l.key.startsWith("sibling:1:"));
+    expect(lines).toHaveLength(3);
+    expect(new Set(lines.map((l) => /^M[^HV]+/.exec(l.path)?.[0])).size).toBe(1);
+    for (const l of lines) {
+      expect(l.area.y1).toBe(box(layout, 1).y);
+      expect(l.area.y0).toBeLessThan(box(layout, 1).y);
+      expect(l.area.y0).toBeGreaterThan(box(layout, 6).y + BOX_HEIGHT);
+    }
+    expect(layout.links.filter((l) => l.key === "siblings:1")).toHaveLength(1);
+  });
+
+  it("has room for the line of siblings in the oldest row", () => {
+    // 1 has nobody else; 3 has a big family, which must not leave 1 behind.
+    const layout = layoutWhole({
+      people: [3, 1, 2, 4, 5, 6, 7, 8].map((id) => person(id)),
+      families: [
+        { id: 1, partners: [], children: [1, 2, 3] },
+        { id: 2, partners: [3, 4], children: [5, 6, 7, 8] },
+      ],
+    });
+    const top = Math.min(...layout.links.map((l) => l.area.y0));
+    expect(top).toBeLessThan(box(layout, 1).y);
+    expect(layout.bounds.y).toBe(top);
+    expect(box(layout, 2).x - box(layout, 1).x).toBeCloseTo(BOX_WIDTH + 48);
+  });
+
+  it("puts a couple of two such families between the siblings of both", () => {
+    const layout = layoutWhole({
+      people: [1, 2, 3, 4, 5, 6].map((id) => person(id)),
+      families: [
+        { id: 1, partners: [], children: [1, 2, 3] },
+        { id: 2, partners: [], children: [4, 5, 6] },
+        { id: 3, partners: [5, 2], children: [] },
+      ],
+    });
+    expect(rowOf(layout, 1)).toEqual([1, 3, 2, 5, 4, 6]);
+  });
+
+  it("lays out thousands of siblings with unknown parents quickly", () => {
+    // Everyone's partner is one of three siblings with unknown parents; each couple has
+    // three children.
+    let next = 1;
+    const people: PersonBrief[] = [];
+    const families: WholeTree["families"] = [];
+    const make = () => {
+      const p = person(next++);
+      people.push(p);
+      return p.id;
+    };
+    let row = [make()];
+    const siblings: number[][] = [];
+    while (people.length < 10_000) {
+      const children: number[] = [];
+      for (const id of row) {
+        const three = [make(), make(), make()];
+        siblings.push(three);
+        const own = [make(), make(), make()];
+        children.push(...own);
+        families.push({ id: families.length + 1, partners: [], children: three });
+        families.push({
+          id: families.length + 1,
+          partners: [id, three[1] as number],
+          children: own,
+        });
+      }
+      row = children;
+    }
+    const started = performance.now();
+    const layout = layoutWhole({ people, families });
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(layout.boxes).toHaveLength(people.length);
+    expectNoOverlaps(layout);
+    // No strangers between siblings: at most the partner of one of them.
+    const place = new Map<number, number>();
+    [...layout.boxes]
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+      .forEach((b, index) => place.set(b.person.id, index));
+    for (const three of siblings) {
+      const places = three.map((id) => place.get(id) as number);
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+      expect((places[2] as number) - (places[0] as number)).toBeLessThanOrEqual(3);
+    }
+  });
+
   it("lays out thousands of people quickly and without overlaps", () => {
     // Eight generations: every child marries someone from outside and has three children;
     // the last ones are not married.
