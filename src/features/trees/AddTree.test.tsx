@@ -100,6 +100,64 @@ describe("adding a tree into the open one", () => {
     expect(backend.people.size).toBe(2);
   });
 
+  it("switches to the first tab with new pairs, and the user can go on from there", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree();
+    const [banya] = [...backend.places.keys()] as [number];
+    // Only places are added; the old pair of people does not count.
+    backend.treeToAdd = () => {
+      const [place] = backend.addPlaces(placeData("Banya", "village")) as [number];
+      backend.addDuplicates("place", [banya, place]);
+    };
+    renderApp("/duplicates");
+    await user.click(await screen.findByRole("tab", { name: "Източници" }));
+    expect(await screen.findByText("0 двойки")).toBeVisible();
+
+    const dialog = await chooseFile(user);
+    const answer = backend.hold("duplicates");
+    await user.click(dialog.getByRole("button", { name: "Добави" }));
+    expect(await screen.findByRole("checkbox", { name: FILTER })).toBeChecked();
+    // Nothing is said about pairs until the tab is chosen.
+    expect(screen.queryByText(/двойк/)).toBeNull();
+    answer();
+    expect(await screen.findByRole("region", { name: "Двойка: Баня и Banya" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Места" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("1 двойка")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Източници" }));
+    expect(await screen.findByText("0 двойки")).toBeVisible();
+  });
+
+  it("keeps the tab when the add brings no pairs, and a tab the user clicks meanwhile", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree();
+    const { treeToAdd } = backend;
+    renderApp("/duplicates");
+    await user.click(await screen.findByRole("tab", { name: "Източници" }));
+
+    backend.treeToAdd = () => {};
+    await user.click((await chooseFile(user)).getByRole("button", { name: "Добави" }));
+    expect(
+      await screen.findByText("Няма вероятни дубликати между старите и добавените."),
+    ).toBeVisible();
+    const sources = screen.getByRole("tab", { name: "Източници" });
+    expect(sources).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    backend.treeToAdd = treeToAdd;
+    const dialog = await chooseFile(user);
+    const answer = backend.hold("duplicates");
+    await user.click(dialog.getByRole("button", { name: "Добави" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The page of the new visit is there: the text of the last one is gone.
+    await waitFor(() => expect(screen.queryByText(/^Няма вероятни дубликати/)).toBeNull());
+    const places = screen.getByRole("tab", { name: "Места" });
+    await user.click(places);
+    answer();
+    expect(await screen.findByRole("region", { name: "Двойка: Баня и Banya" })).toBeVisible();
+    expect(places).toHaveAttribute("aria-selected", "true");
+  });
+
   it("starts filtered again after another add, and is not filtered from the menu", async () => {
     const user = userEvent.setup();
     openTree();

@@ -60,8 +60,39 @@ export function DuplicatesPage() {
   const { index: sources } = useSourceIndex();
 
   const path = tree?.path;
+  const added = path ? addedRecords(location.state, path) : null;
+  // The visit whose tab is chosen: by the search below or by the user.
+  const [tabChosen, setTabChosen] = useState<string | null>(null);
+  const choosing = added !== null && tabChosen !== location.key;
   useEffect(() => {
-    if (!path) return;
+    if (!choosing || !path) return;
+    let cancelled = false;
+    // After an add the first tab with pairs is shown, not an empty one (spec 7.2).
+    const choose = async () => {
+      const last = addedRecords(location.state, path);
+      for (const of of DUPLICATE_KINDS) {
+        const list = await duplicatesApi.list(of);
+        if (cancelled) return;
+        if (last && list.some((pair) => isBetween(last, of, pair))) {
+          setKind(of);
+          setPairs({ kind: of, list });
+          setLimit(PAGE);
+          break;
+        }
+      }
+      setTabChosen(location.key);
+    };
+    choose().catch(() => {
+      // The tab then loads by itself and shows the error, if there still is one.
+      if (!cancelled) setTabChosen(location.key);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [choosing, path, location.key, location.state]);
+
+  useEffect(() => {
+    if (!path || choosing) return;
     let cancelled = false;
     duplicatesApi
       .list(kind)
@@ -76,7 +107,7 @@ export function DuplicatesPage() {
     return () => {
       cancelled = true;
     };
-  }, [path, revision, kind]);
+  }, [path, revision, kind, choosing]);
 
   if (!ready) {
     return (
@@ -124,9 +155,8 @@ export function DuplicatesPage() {
     }
   };
 
-  const added = addedRecords(location.state, tree.path);
   const between = added !== null && allOn !== location.key;
-  const loaded = pairs?.kind === kind ? pairs.list : null;
+  const loaded = !choosing && pairs?.kind === kind ? pairs.list : null;
   const shown = between ? (loaded?.filter((pair) => isBetween(added, kind, pair)) ?? null) : loaded;
   const notDuplicates = async (pair: DuplicatePair) => {
     try {
@@ -171,6 +201,7 @@ export function DuplicatesPage() {
         onChange={(value) => {
           if (!value) return;
           setKind(value as DuplicateKind);
+          setTabChosen(location.key);
           setLimit(PAGE);
         }}
       >
