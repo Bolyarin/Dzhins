@@ -31,6 +31,7 @@ import {
 } from "../api/media";
 import {
   emptyName,
+  type ConnectionMark,
   type EventData,
   type EventSummary,
   type NameFields,
@@ -527,6 +528,8 @@ export class FakeBackend {
       // The form does not change the profile photo nor the labels.
       photo: this.people.get(id)?.photo ?? null,
       labels: this.people.get(id)?.labels ?? [],
+      // Worked out when the person is read.
+      connection: null,
     });
     return id;
   }
@@ -1023,6 +1026,26 @@ export class FakeBackend {
     return { people: order.map((id) => this.brief(id)), families };
   }
 
+  /** Like `connection_marks` in `connections.rs`. */
+  private connectionMarks(): Map<number, ConnectionMark> {
+    const groups: number[][] = [];
+    for (const id of [...this.people.keys()].sort((a, b) => a - b)) {
+      if (groups.some((group) => group.includes(id))) continue;
+      groups.push(this.wholeTree(id).people.map((person) => person.id));
+    }
+    const main = this.mainPerson;
+    const mainGroup =
+      main === null
+        ? groups.reduce<number[]>((best, group) => (group.length > best.length ? group : best), [])
+        : groups.find((group) => group.includes(main));
+    const marks = new Map<number, ConnectionMark>();
+    for (const group of groups) {
+      if (group.length > 1 && group === mainGroup) continue;
+      for (const id of group) marks.set(id, group.length === 1 ? "unconnected" : "separateBranch");
+    }
+    return marks;
+  }
+
   /** Like `TreeFile::descendants`. */
   private descendants(personId: number, left: number): DescendantNode {
     const partners: PersonBrief[] = [];
@@ -1260,7 +1283,7 @@ export class FakeBackend {
     ];
   }
 
-  private toSummary(person: Person): PersonSummary {
+  private toSummary(person: Person, marks = new Map<number, ConnectionMark>()): PersonSummary {
     const summary = (kind: EventData["kind"]): EventSummary | null => {
       const event = person.events.find((e) => e.kind === kind);
       if (!event) return null;
@@ -1290,6 +1313,7 @@ export class FakeBackend {
       death: summary("death"),
       updatedAt: person.updatedAt,
       labels: [...person.labels],
+      connection: marks.get(person.id) ?? null,
     };
   }
 
@@ -1338,10 +1362,17 @@ export class FakeBackend {
     const data = args.person as PersonData;
     const short = (name: NameFields) => [name.given, name.surname].filter(Boolean).join(" ");
     switch (cmd) {
-      case "list_people":
-        return [...this.people.values()].sort((a, b) => a.id - b.id).map((p) => this.toSummary(p));
+      case "list_people": {
+        const marks = this.connectionMarks();
+        return [...this.people.values()]
+          .sort((a, b) => a.id - b.id)
+          .map((p) => this.toSummary(p, marks));
+      }
       case "get_person":
-        return structuredClone(this.getPerson(id));
+        return structuredClone({
+          ...this.getPerson(id),
+          connection: this.connectionMarks().get(id) ?? null,
+        });
       case "create_person": {
         let newId = 0;
         const history = this.edit("addPerson", short(data.name), () => {

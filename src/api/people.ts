@@ -142,6 +142,10 @@ export interface PersonData {
   nameCitations: CitationData[];
 }
 
+/** Marks of people not connected to the main tree (spec 6.3; `tree/connections.rs`). */
+export const CONNECTION_MARKS = ["unconnected", "separateBranch"] as const;
+export type ConnectionMark = (typeof CONNECTION_MARKS)[number];
+
 export interface Person extends PersonData {
   id: number;
   updatedAt: number;
@@ -149,6 +153,8 @@ export interface Person extends PersonData {
   photo: ProfilePhoto | null;
   /** Label ids (spec 5.12), changed with `relationsApi.setPersonLabels`. */
   labels: number[];
+  /** Worked out from the families; null for the people of the main tree. */
+  connection: ConnectionMark | null;
 }
 
 /** The date and place of a birth or a death, for the people list. */
@@ -175,6 +181,8 @@ export interface PersonSummary {
   updatedAt: number;
   /** Label ids (spec 5.12). */
   labels: number[];
+  /** Null for the people of the main tree. */
+  connection: ConnectionMark | null;
 }
 
 /** The result of a change plus the new state of the undo/redo buttons. */

@@ -47,6 +47,7 @@ import { LabelBadges, LabelsButton } from "../relations/Labels";
 import { useLabels } from "../relations/useLabels";
 import { useSourceIndex, type SourceIndex } from "../sources/useSourceIndex";
 import { useOpenTree } from "../trees/treeContext";
+import { ConnectionBadge } from "./ConnectionBadge";
 import { eventDateText, eventLabel } from "./eventText";
 import { formatName, useNameFormat } from "./names";
 import { PersonEditor, type EditorTab } from "./PersonEditor";
@@ -235,6 +236,7 @@ export function ProfilePage() {
             <Title order={2}>{name || t("people.unnamed")}</Title>
             {facts && <Text c="dimmed">{facts}</Text>}
             <LabelBadges ids={person.labels} labels={labels} />
+            <ConnectionBadge mark={person.connection} explained />
           </Stack>
         </Group>
         <Group gap="xs" wrap="nowrap">
