@@ -28,7 +28,7 @@ import { useBoxSettings } from "../family/boxSettings";
 import { ViewHeader } from "../family/FamilyViewPage";
 import { rememberFocus, useViewFocus } from "../family/focus";
 import { PersonPanel } from "../family/PersonPanel";
-import { useBlink, useShowPerson, type ShowPerson } from "../family/showPerson";
+import { useBlink, useShowPerson, type ShowPerson, type ShowRequest } from "../family/showPerson";
 import { usePersonActions } from "../family/usePersonActions";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
@@ -398,11 +398,19 @@ function Chart({
   // "Go to person" and "In tree" (spec 6.1), after the chart is fitted: it moves to the
   // person in the same zoom. The fan moves only if the place is outside the screen.
   const { request } = show;
-  const drawing = layout ?? fan;
+  const drawing = error === null ? (layout ?? fan) : null;
+  const [answered, setAnswered] = useState<ShowRequest | null>(null);
+  if (request && drawing && request !== answered) {
+    setAnswered(request);
+    if (nearestCopy(drawing, request.personId, focus)) {
+      setSelected(request.personId);
+      startBlink(request.personId);
+    }
+  }
   const showRequested = useEffectEvent(() => {
     if (!request) return;
     const svg = svgRef.current;
-    const point = error === null && drawing && nearestCopy(drawing, request.personId, focus);
+    const point = drawing && nearestCopy(drawing, request.personId, focus);
     if (!point) {
       show.elsewhere();
       return;
@@ -412,8 +420,6 @@ function Chart({
       const visible = x >= 0 && y >= 0 && x <= svg.clientWidth && y <= svg.clientHeight;
       if (!fan || !visible) select(svg).call(zoomRef.current.translateTo, point.x, point.y);
     }
-    setSelected(request.personId);
-    startBlink(request.personId);
     show.done();
   });
   const loaded = error !== null || drawing !== null;
