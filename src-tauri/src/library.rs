@@ -203,6 +203,24 @@ impl Library {
         Ok(new_path)
     }
 
+    /// Saves some people of the open tree as a new tree `<folder>\<name>.dzhins` and adds
+    /// it to the list (spec 4.4). The open tree stays open and does not change.
+    pub fn save_part(&mut self, people: &[i64], folder: &Path, name: &str) -> AppResult<PathBuf> {
+        let name = validate_tree_name(name)?;
+        let source = self.tree()?;
+        let path = tree_file_path(folder, &name);
+        let mut target = TreeFile::create(&path)?;
+        let copied = source.copy_people_to(people, &mut target);
+        // Closed before the file is deleted: Windows keeps an open file.
+        let closed = target.close();
+        if let Err(error) = copied.and(closed) {
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        self.recent.add(&path);
+        Ok(path)
+    }
+
     /// Moves a (closed) tree's file to the recycle bin and removes it from the list.
     pub fn trash(&mut self, path: &Path) -> AppResult<()> {
         self.ensure_closed(path)?;
@@ -405,6 +423,68 @@ mod tests {
         assert!(lib.tree().unwrap().list_people().unwrap().is_empty());
         lib.close().unwrap();
         assert_eq!(lib.tree().err().unwrap().code, ErrorCode::NoTreeOpen);
+    }
+
+    #[test]
+    fn saves_some_people_as_a_new_tree() {
+        use crate::tree::people::tests::person;
+        let dir = TempDir::new().unwrap();
+        let mut lib = library();
+        let error = lib.save_part(&[1], dir.path(), "part").unwrap_err();
+        assert_eq!(error.code, ErrorCode::NoTreeOpen);
+
+        let info = lib.create(dir.path(), "whole").unwrap();
+        let tree = lib.tree_mut().unwrap();
+        let [ivan, maria] =
+            ["Иван", "Мария"].map(|given| tree.create_person(person(given, "Желев")).unwrap());
+        tree.set_main_person(Some(ivan)).unwrap();
+        lib.close().unwrap();
+        lib.open(Path::new(&info.path)).unwrap();
+
+        let path = lib.save_part(&[ivan], dir.path(), " part ").unwrap();
+        lib.save_part(&[maria], dir.path(), "other").unwrap();
+        assert_eq!(path, dir.path().join("part.dzhins"));
+        // The old tree is still open and has no changes to back up.
+        assert_eq!(lib.current().unwrap().unwrap().path, info.path);
+        assert!(!lib.tree().unwrap().has_changes());
+        assert_eq!(lib.tree().unwrap().list_people().unwrap().len(), 2);
+        let mut listed = names(&lib);
+        listed.sort();
+        assert_eq!(listed, ["other", "part", "whole"]);
+
+        // The main person goes along only when chosen.
+        for (name, given, main) in [("part", "Иван", true), ("other", "Мария", false)] {
+            lib.open(&dir.path().join(format!("{name}.dzhins")))
+                .unwrap();
+            let people = lib.tree().unwrap().list_people().unwrap();
+            assert_eq!(people.len(), 1);
+            assert_eq!(people[0].name.given, given);
+            let expected = main.then_some(people[0].id);
+            assert_eq!(lib.tree().unwrap().main_person().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn a_part_that_cannot_be_saved_leaves_nothing_behind() {
+        use crate::tree::people::tests::person;
+        let dir = TempDir::new().unwrap();
+        let mut lib = library();
+        lib.create(dir.path(), "whole").unwrap();
+        let tree = lib.tree_mut().unwrap();
+        let ivan = tree.create_person(person("Иван", "")).unwrap();
+        let taken = dir.path().join("taken.dzhins");
+        fs::write(&taken, "precious").unwrap();
+
+        let mut code =
+            |people: &[i64], name: &str| lib.save_part(people, dir.path(), name).unwrap_err().code;
+        assert_eq!(code(&[ivan], "a/b"), ErrorCode::InvalidName);
+        assert_eq!(code(&[ivan], "taken"), ErrorCode::AlreadyExists);
+        assert_eq!(code(&[ivan], "whole"), ErrorCode::AlreadyExists);
+        assert_eq!(code(&[], "part"), ErrorCode::InvalidInput);
+        assert_eq!(code(&[ivan, 999], "part"), ErrorCode::RecordNotFound);
+        assert_eq!(fs::read(&taken).unwrap(), b"precious");
+        assert!(!dir.path().join("part.dzhins").exists());
+        assert_eq!(names(&lib), ["whole"]);
     }
 
     #[test]

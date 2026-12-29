@@ -72,6 +72,20 @@ pub async fn duplicate_tree(
     Ok(new_path.to_string_lossy().into_owned())
 }
 
+/// Saves some people of the open tree as a new tree, which is not opened. Returns its path.
+#[tauri::command]
+pub async fn save_people_as_tree(
+    state: State<'_, AppState>,
+    people: Vec<i64>,
+    folder: String,
+    name: String,
+) -> AppResult<String> {
+    let path = state
+        .library()
+        .save_part(&people, Path::new(&folder), &name)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub async fn trash_tree(state: State<'_, AppState>, path: String) -> AppResult<()> {
     state.library().trash(Path::new(&path))
