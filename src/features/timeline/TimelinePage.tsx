@@ -52,7 +52,11 @@ export function TimelinePage() {
 
   return (
     <Stack gap="md" maw={960}>
-      <ViewHeader title={t("nav.timeline")} people={people} base="/timeline" />
+      <ViewHeader
+        title={t("nav.timeline")}
+        people={people}
+        onGoTo={(personId) => void navigate(`/timeline/${personId}`)}
+      />
       {!known ? (
         <Center h={200}>
           <Loader />

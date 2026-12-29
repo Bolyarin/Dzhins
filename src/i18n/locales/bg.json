@@ -713,7 +713,10 @@
   "search": {
     "placeholder": "Търси човек по име…",
     "nothingFound": "Никой не отговаря на търсенето.",
-    "loading": "Зареждане…"
+    "loading": "Зареждане…",
+    "inTree": "В дървото",
+    "inTreeOf": "В дървото: {{name}}",
+    "inTreeHint": "Покажи в дървото (Shift+Enter)"
   },
   "sources": {
     "title": "Източници",
@@ -1165,6 +1168,7 @@
   },
   "shortcuts": {
     "search": "Търсене на човек",
+    "showInTree": "В търсенето: покажи човека в дървото",
     "undo": "Отмяна",
     "redo": "Повтаряне",
     "newPerson": "Нов човек",

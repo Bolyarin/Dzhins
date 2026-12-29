@@ -100,10 +100,11 @@ export function TreeFolderSection() {
 
 /** The keys of each shortcut: alternatives, each a list of keys pressed together. */
 const SHORTCUTS: readonly {
-  action: "search" | "undo" | "redo" | "newPerson" | "views" | "export" | "settings";
+  action: "search" | "showInTree" | "undo" | "redo" | "newPerson" | "views" | "export" | "settings";
   keys: string[][];
 }[] = [
   { action: "search", keys: [["Ctrl", "K"]] },
+  { action: "showInTree", keys: [["Shift", "Enter"]] },
   { action: "undo", keys: [["Ctrl", "Z"]] },
   {
     action: "redo",
