@@ -38,9 +38,9 @@ export function reversed<P extends KinshipPath>(path: P): KinshipPath {
 /** One letter per step: up to a parent, down to a child, across to a sibling, marriage. */
 const LETTER: Record<StepKind, string> = { parent: "u", child: "d", sibling: "s", partner: "m" };
 
-type Gender = "m" | "f" | "n";
+export type Gender = "m" | "f" | "n";
 
-function gender(sex: Sex | undefined): Gender {
+export function gender(sex: Sex | undefined): Gender {
   return sex === "male" ? "m" : sex === "female" ? "f" : "n";
 }
 
@@ -316,6 +316,30 @@ function enWord(part: Part): string | null {
   }
 }
 
+/** The part of the path between two of its people, by their places on it. */
+function partOf({ sexes, steps }: KinshipPath, start: number, end: number): Part {
+  const shape = steps
+    .slice(start, end)
+    .map((step) => LETTER[step.kind])
+    .join("");
+  return {
+    shape,
+    sexes: sexes.slice(start, end + 1).map(gender),
+    half: steps[start]?.half === true && shape === "s",
+    couple: shape === "m" ? (steps[start]?.couple ?? null) : null,
+  };
+}
+
+/** The Bulgarian word for a whole path, or null if only a chain of words says it. */
+export function singleBgWord(path: KinshipPath, words: BgWords): BgWord | null {
+  return bgWord(partOf(path, 0, path.steps.length), words);
+}
+
+/** The English word for a whole path, or null if only a chain of words says it. */
+export function singleEnWord(path: KinshipPath): string | null {
+  return enWord(partOf(path, 0, path.steps.length));
+}
+
 /** How much a part is avoided in a chain: cousins are welcome, uncles and in-laws less. */
 function weight(shape: string): number {
   if (/^u+sd+$/.test(shape)) return -shape.length;
@@ -329,9 +353,7 @@ function weight(shape: string): number {
  * each part's words. Every single step has a word, so a cut always exists.
  */
 function cut<T>(path: KinshipPath, word: (part: Part) => T | null): T[] {
-  const letters = path.steps.map((step) => LETTER[step.kind]).join("");
-  const sexes = path.sexes.map(gender);
-  const n = letters.length;
+  const n = path.steps.length;
   const best: ({ count: number; weight: number; words: T[] } | null)[] = [
     { count: 0, weight: 0, words: [] },
   ];
@@ -340,17 +362,12 @@ function cut<T>(path: KinshipPath, word: (part: Part) => T | null): T[] {
     for (let start = 0; start < end; start++) {
       const before = best[start];
       if (!before) continue;
-      const shape = letters.slice(start, end);
-      const found = word({
-        shape,
-        sexes: sexes.slice(start, end + 1),
-        half: path.steps[start]?.half === true && shape === "s",
-        couple: shape === "m" ? (path.steps[start]?.couple ?? null) : null,
-      });
+      const part = partOf(path, start, end);
+      const found = word(part);
       if (found === null) continue;
       const candidate = {
         count: before.count + 1,
-        weight: before.weight + (end - start < n ? weight(shape) : 0),
+        weight: before.weight + (end - start < n ? weight(part.shape) : 0),
         words: [...before.words, found],
       };
       const current = best[end];
