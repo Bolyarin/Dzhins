@@ -1366,6 +1366,8 @@ impl TreeFile {
         partial.push(".partial");
         let partial = PathBuf::from(partial);
         let mut out = io::BufWriter::new(File::create_new(&partial)?);
+        // The mark stays with the file when it is renamed.
+        mark_of_the_web(&partial);
         let written = self
             .write_file(file_id, &mut out)
             .and_then(|()| Ok(out.flush()?))
@@ -1395,6 +1397,8 @@ impl TreeFile {
         for (id, file_id, file_name) in &items {
             let path = unique_name(folder, &safe_file_name(file_name, *id), &mut used);
             let mut out = io::BufWriter::new(File::create_new(&path)?);
+            // Marked first, so a file left by a failed export has the mark too.
+            mark_of_the_web(&path);
             self.write_file(*file_id, &mut out)?;
             out.flush()?;
         }
@@ -2637,12 +2641,46 @@ mod tests {
     fn temporary_copies_are_marked_as_from_the_internet() {
         let (dir, mut tree) = new_tree();
         let id = add_named(&mut tree, dir.path(), "note.txt");
-        let mut stream = tree.temp_copy(id).unwrap().into_os_string();
+        assert_marked(&tree.temp_copy(id).unwrap());
+    }
+
+    #[cfg(windows)]
+    fn assert_marked(path: &Path) {
+        let mut stream = path.as_os_str().to_owned();
         stream.push(":Zone.Identifier");
         assert_eq!(
             fs::read_to_string(stream).unwrap(),
-            "[ZoneTransfer]\r\nZoneId=3\r\n"
+            "[ZoneTransfer]\r\nZoneId=3\r\n",
+            "{}",
+            path.display()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn saved_files_are_marked_as_from_the_internet() {
+        let (dir, mut tree) = new_tree();
+        let id = add_named(&mut tree, dir.path(), "note.txt");
+        let out = dir.path().join("saved.txt");
+        // Once as a new file, once over a file without the mark.
+        tree.save_media(id, &out).unwrap();
+        assert_marked(&out);
+        fs::remove_file(&out).unwrap();
+        fs::write(&out, b"old").unwrap();
+        tree.save_media(id, &out).unwrap();
+        assert_marked(&out);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exported_files_are_marked_as_from_the_internet() {
+        let (dir, mut tree) = new_tree();
+        add_named(&mut tree, dir.path(), "note.txt");
+        add_named(&mut tree, dir.path(), "run.bat");
+        let out = dir.path().join("export");
+        assert_eq!(tree.export_files(&out).unwrap(), 2);
+        assert_marked(&out.join("note.txt"));
+        assert_marked(&out.join("run.bat"));
     }
 
     #[test]
