@@ -52,6 +52,7 @@ export type HistoryAction =
   | "deleteTask"
   | "completeTask"
   | "reopenTask"
+  | "addTree"
   | "addSamplePeople";
 
 export interface ChangeLabel {

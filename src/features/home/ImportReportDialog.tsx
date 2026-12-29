@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import type { ImportReport, ImportWarning } from "../../api/gedcom";
 
 interface ImportReportDialogProps {
-  name: string;
+  title: string;
   report: ImportReport;
   onClose: () => void;
 }
@@ -34,7 +34,7 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 /** The report after a GEDCOM import (spec 8.1.1). */
-export function ImportReportDialog({ name, report, onClose }: ImportReportDialogProps) {
+export function ImportReportDialog({ title, report, onClose }: ImportReportDialogProps) {
   const { t } = useTranslation();
   const warningText = (warning: ImportWarning) => {
     const text = t(`import.warnings.${warning.kind}`, { text: warning.text });
@@ -43,7 +43,7 @@ export function ImportReportDialog({ name, report, onClose }: ImportReportDialog
   const warnings = report.warnings.length + report.moreWarnings;
 
   return (
-    <Modal opened onClose={onClose} title={t("import.doneTitle", { name })} size="lg">
+    <Modal opened onClose={onClose} title={title} size="lg">
       <Stack>
         <SimpleGrid cols={3} spacing="xs" aria-label={t("import.contents")}>
           <Count label={t("import.people")} value={report.people} />

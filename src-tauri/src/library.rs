@@ -3,13 +3,20 @@
 
 use crate::backup::{self, BackupConfig, BackupInfo, BackupSettings};
 use crate::error::{AppError, AppResult, ErrorCode};
+use crate::gedcom::package::TempFolder;
+use crate::gedcom::{self, ImportOptions, ImportReport};
 use crate::names::{same_path, tree_file_path, validate_tree_name};
 use crate::recent::RecentTrees;
+use crate::tree::copy::AddedTree;
+use crate::tree::history::HistoryState;
 use crate::tree::{TreeFile, now_millis, tree_name};
+use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Moves a file to the recycle bin. Replaceable so tests don't touch the real one.
 pub type TrashFn = fn(&Path) -> Result<(), String>;
@@ -35,6 +42,52 @@ pub struct OpenTreeInfo {
     pub name: String,
     pub folder: String,
     pub schema_version: u32,
+}
+
+/// A tree to be added into the open one (spec 8.3): a temporary copy of a `.dzhins` or
+/// a GEDCOM file imported into a temporary tree. The chosen file is only read.
+pub struct TreeToAdd {
+    // Dropped in this order: Windows keeps the files of an open tree.
+    tree: TreeFile,
+    _folder: TempFolder,
+    /// The name of the chosen file, without the extension.
+    name: String,
+    /// For GEDCOM.
+    pub report: Option<ImportReport>,
+}
+
+impl TreeToAdd {
+    /// `options` are for GEDCOM; without them the file is a `.dzhins`.
+    pub fn prepare(path: &Path, options: Option<&ImportOptions>) -> AppResult<Self> {
+        Self::prepare_in(TempFolder::new("add"), path, options)
+    }
+
+    fn prepare_in(
+        folder: TempFolder,
+        path: &Path,
+        options: Option<&ImportOptions>,
+    ) -> AppResult<Self> {
+        ensure_exists(path)?;
+        fs::create_dir_all(folder.path())?;
+        let target = tree_file_path(folder.path(), "tree");
+        let (tree, report) = match options {
+            Some(options) => {
+                let (tree, report) = gedcom::import(path, &target, options)?;
+                (tree, Some(report))
+            }
+            None => {
+                copy_read_only(path, &target)?;
+                // Upgrades an older file format, with its backup in the same folder.
+                (TreeFile::open(&target)?, None)
+            }
+        };
+        Ok(Self {
+            tree,
+            _folder: folder,
+            name: tree_name(path),
+            report,
+        })
+    }
 }
 
 pub struct Library {
@@ -221,6 +274,35 @@ impl Library {
         Ok(path)
     }
 
+    /// Whether the tree in `path` can be added into the open tree, which must be
+    /// `expected`: the user may have opened another one in the meantime.
+    pub fn check_can_add(&self, expected: &Path, path: &Path) -> AppResult<()> {
+        if !self.is_open(expected) {
+            return Err(no_tree_open());
+        }
+        if self.is_open(path) {
+            return Err(AppError::new(
+                ErrorCode::InvalidInput,
+                "a tree cannot be added into itself",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Adds a tree into the open one, which must still be `expected` (spec 8.3).
+    pub fn add_tree(
+        &mut self,
+        expected: &Path,
+        source: &TreeToAdd,
+    ) -> AppResult<(AddedTree, HistoryState)> {
+        if !self.is_open(expected) {
+            return Err(no_tree_open());
+        }
+        let tree = self.tree_mut()?;
+        let added = tree.add_tree(&source.tree, &source.name)?;
+        Ok((added, tree.history_state()))
+    }
+
     /// Moves a (closed) tree's file to the recycle bin and removes it from the list.
     pub fn trash(&mut self, path: &Path) -> AppResult<()> {
         self.ensure_closed(path)?;
@@ -314,6 +396,43 @@ fn copy_new_file(from: &Path, to: &Path) -> AppResult<()> {
         return Err(error.into());
     }
     Ok(())
+}
+
+/// Copies a closed tree without writing to it or next to it; a tree open elsewhere is
+/// refused, so the copy is never of a half-written file.
+fn copy_read_only(source: &Path, target: &Path) -> AppResult<()> {
+    let copied = Connection::open_with_flags(
+        source,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .and_then(|conn| {
+        conn.busy_timeout(Duration::ZERO)?;
+        conn.execute("VACUUM INTO ?1", [target.to_string_lossy()])
+    });
+    match copied {
+        Ok(_) => Ok(()),
+        Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ReadOnly) => {
+            // A crash left a journal, which SQLite must first write back into the file:
+            // it does that in the copy when the copy is opened.
+            if target.exists() {
+                fs::remove_file(target)?;
+            }
+            copy_new_file(source, target)?;
+            let journal = journal_of(source);
+            if journal.is_file() {
+                copy_new_file(&journal, &journal_of(target))?;
+            }
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The rollback journal of SQLite: "<file>-journal".
+fn journal_of(path: &Path) -> PathBuf {
+    let mut name = OsString::from(path);
+    name.push("-journal");
+    name.into()
 }
 
 #[cfg(test)]
@@ -808,28 +927,29 @@ mod tests {
         assert_eq!(lib.list_backups(&new_path).unwrap().len(), 1);
     }
 
+    /// A tree as v0.3.0 made it (schema 13).
+    fn make_version_13(path: &Path) {
+        let mut conn = rusqlite::Connection::open(path).unwrap();
+        conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")
+            .unwrap();
+        crate::tree::schema::migrate(&mut conn, &crate::tree::schema::MIGRATIONS[..13]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO person (id, sex, created_at, updated_at)
+             VALUES (1, 'male', 0, 0), (2, 'male', 0, 0);
+             INSERT INTO event (id, person_id, kind, description) VALUES (1, 1, 'birth', 'о');
+             INSERT INTO family (id, partner1_id) VALUES (1, 1);
+             INSERT INTO family_child (family_id, person_id) VALUES (1, 2);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "application_id", crate::tree::APPLICATION_ID)
+            .unwrap();
+    }
+
     #[test]
     fn opening_an_older_file_format_makes_a_copy_first() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("Старо.dzhins");
-        {
-            // A tree as v0.3.0 made it (schema 13).
-            let mut conn = rusqlite::Connection::open(&path).unwrap();
-            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")
-                .unwrap();
-            crate::tree::schema::migrate(&mut conn, &crate::tree::schema::MIGRATIONS[..13])
-                .unwrap();
-            conn.execute_batch(
-                "INSERT INTO person (id, sex, created_at, updated_at)
-                 VALUES (1, 'male', 0, 0), (2, 'male', 0, 0);
-                 INSERT INTO event (id, person_id, kind, description) VALUES (1, 1, 'birth', 'о');
-                 INSERT INTO family (id, partner1_id) VALUES (1, 1);
-                 INSERT INTO family_child (family_id, person_id) VALUES (1, 2);",
-            )
-            .unwrap();
-            conn.pragma_update(None, "application_id", crate::tree::APPLICATION_ID)
-                .unwrap();
-        }
+        make_version_13(&path);
         let mut lib = library_with_backups(None);
         lib.open(&path).unwrap();
         let backups = lib.list_backups(&path).unwrap();
@@ -864,5 +984,265 @@ mod tests {
         };
         tree.create_clan(clan, Some(1)).unwrap();
         assert_eq!(tree.clans().unwrap().people[&2][0].founder, Some(1));
+    }
+
+    // ---- adding a tree into the open one (spec 8.3) ------------------------------
+
+    use crate::tree::duplicates::{DuplicateKind, DuplicatePair};
+    use crate::tree::merge::{MergeBoth, MergeSide, PersonMerge};
+    use crate::tree::people::tests::person;
+
+    /// A folder with the open tree "Наши" and Иван Петров in it, and another folder.
+    fn open_tree() -> (TempDir, TempDir, Library, PathBuf) {
+        let dir = TempDir::new().unwrap();
+        let mut lib = library_with_backups(None);
+        let info = lib.create(dir.path(), "Наши").unwrap();
+        let mut ivan = person("Иван", "Петров");
+        ivan.note = "<p>Наша бележка</p>".into();
+        lib.tree_mut().unwrap().create_person(ivan).unwrap();
+        (dir, TempDir::new().unwrap(), lib, PathBuf::from(info.path))
+    }
+
+    fn gedcom_options() -> ImportOptions {
+        ImportOptions {
+            encoding: None,
+            split_patronymic: false,
+            language: "bg".into(),
+        }
+    }
+
+    fn add(
+        lib: &mut Library,
+        tree: &Path,
+        path: &Path,
+        options: Option<&ImportOptions>,
+    ) -> AppResult<AddedTree> {
+        lib.check_can_add(tree, path)?;
+        let source = TreeToAdd::prepare(path, options)?;
+        Ok(lib.add_tree(tree, &source)?.0)
+    }
+
+    fn people(lib: &Library) -> usize {
+        lib.tree().unwrap().list_people().unwrap().len()
+    }
+
+    /// Preparing the file fails with `code`, writes nothing and leaves no temporary files.
+    fn assert_refused(path: &Path, options: Option<&ImportOptions>, code: ErrorCode) {
+        let bytes = fs::read(path).ok();
+        let around = files(path.parent().unwrap());
+        let folder = TempFolder::new("add");
+        let temp = folder.path().to_path_buf();
+        let error = TreeToAdd::prepare_in(folder, path, options).err().unwrap();
+        assert_eq!(error.code, code, "{error}");
+        assert!(!temp.exists());
+        assert_eq!(fs::read(path).ok(), bytes);
+        assert_eq!(files(path.parent().unwrap()), around);
+    }
+
+    /// Adds the file, which has Иван Петров and one more person, merges the two Ivans
+    /// and undoes both.
+    fn add_merge_and_undo(file: &Path, options: Option<&ImportOptions>, dir: &TempDir) {
+        let (_dir, _, mut lib, tree) = open_tree();
+        let bytes = fs::read(file).unwrap();
+        let around = files(dir.path());
+        let added = add(&mut lib, &tree, file, options).unwrap();
+        assert_eq!((added.people, added.last.person), (2, 1));
+        assert_eq!(people(&lib), 3);
+        assert_eq!(fs::read(file).unwrap(), bytes, "the file is the same");
+        assert_eq!(files(dir.path()), around, "nothing new next to it");
+
+        let backups = lib.list_backups(&tree).unwrap();
+        assert_eq!(backups.len(), 1);
+        assert!(backups[0].before_add && !backups[0].before_merge);
+        assert!(backups[0].file_name.ends_with(" преди добавяне.dzhins"));
+        let copy = TreeFile::open(Path::new(&backups[0].path)).unwrap();
+        assert_eq!(copy.list_people().unwrap().len(), 1);
+        copy.close().unwrap();
+
+        let open = lib.tree_mut().unwrap();
+        let pairs = open.duplicates(DuplicateKind::Person).unwrap();
+        let [DuplicatePair { first, second }] = pairs[..] else {
+            panic!("{pairs:?}");
+        };
+        assert!(first <= added.last.person && added.last.person < second);
+        let choice = PersonMerge {
+            name: MergeSide::Keep,
+            sex: MergeSide::Other,
+            living: MergeSide::Keep,
+            photo: MergeSide::Keep,
+            note: MergeBoth::Both,
+            birth: MergeBoth::Other,
+            death: MergeBoth::Keep,
+        };
+        open.merge_people(first, second, choice).unwrap();
+        let merged = open.get_person(first).unwrap();
+        assert!(merged.data.note.contains("Наша бележка"));
+        assert!(merged.data.note.contains("Тяхна бележка"));
+        assert_eq!(merged.data.events.len(), 1);
+        assert_eq!(open.list_people().unwrap().len(), 2);
+
+        assert!(open.undo().unwrap());
+        assert_eq!(open.list_people().unwrap().len(), 3);
+        assert!(open.undo().unwrap());
+        assert_eq!(open.list_people().unwrap().len(), 1);
+        assert!(open.duplicates(DuplicateKind::Person).unwrap().is_empty());
+        assert_eq!(open.list_places().unwrap().len(), 0);
+    }
+
+    const GED: &str = "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n\
+        0 @I1@ INDI\n1 NAME Иван /Петров/\n1 SEX M\n1 NOTE Тяхна бележка\n\
+        1 BIRT\n2 DATE 1901\n2 PLAC Баня\n\
+        0 @I2@ INDI\n1 NAME Мария /Колева/\n1 SEX F\n0 TRLR\n";
+
+    #[test]
+    fn adds_a_gedcom_file_and_merges_a_pair() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("Петрови.ged");
+        fs::write(&file, GED).unwrap();
+        add_merge_and_undo(&file, Some(&gedcom_options()), &dir);
+        let source = TreeToAdd::prepare(&file, Some(&gedcom_options())).unwrap();
+        assert_eq!(source.report.as_ref().unwrap().people, 2);
+        assert_eq!(source.name, "Петрови");
+    }
+
+    #[test]
+    fn adds_a_tree_file_and_merges_a_pair() {
+        let dir = TempDir::new().unwrap();
+        let ged = dir.path().join("a.ged");
+        fs::write(&ged, GED).unwrap();
+        let file = dir.path().join("Петрови.dzhins");
+        let (tree, _) = gedcom::import(&ged, &file, &gedcom_options()).unwrap();
+        tree.close().unwrap();
+        add_merge_and_undo(&file, None, &dir);
+    }
+
+    #[test]
+    fn adds_a_tree_of_an_older_version_without_changing_it() {
+        let (_dir, other, mut lib, tree) = open_tree();
+        let old = other.path().join("Старо.dzhins");
+        make_version_13(&old);
+        let bytes = fs::read(&old).unwrap();
+
+        let added = add(&mut lib, &tree, &old, None).unwrap();
+        assert_eq!((added.people, people(&lib)), (2, 3));
+        assert_eq!(fs::read(&old).unwrap(), bytes);
+        assert_eq!(files(other.path()), ["Старо.dzhins"]);
+        // Only the copy of the open tree, not one of the temporary tree.
+        assert_eq!(lib.list_backups(&tree).unwrap().len(), 1);
+        let label = lib.tree().unwrap().history_state().undo.unwrap();
+        assert_eq!(label.subject, "Старо");
+    }
+
+    #[test]
+    fn the_temporary_files_are_deleted_after_the_add() {
+        let (_dir, other, mut lib, tree) = open_tree();
+        let old = other.path().join("Старо.dzhins");
+        make_version_13(&old);
+        let source = TreeToAdd::prepare(&old, None).unwrap();
+        let temp = source._folder.path().to_path_buf();
+        assert!(temp.is_dir());
+        lib.add_tree(&tree, &source).unwrap();
+        drop(source);
+        assert!(!temp.exists());
+    }
+
+    #[test]
+    fn files_that_cannot_be_added_are_refused_and_stay_as_they_are() {
+        let dir = TempDir::new().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        assert_refused(&path("няма.dzhins"), None, ErrorCode::NotFound);
+
+        fs::write(path("junk.dzhins"), "not a tree ".repeat(500)).unwrap();
+        assert_refused(&path("junk.dzhins"), None, ErrorCode::NotATree);
+        fs::write(path("empty.dzhins"), "").unwrap();
+        assert_refused(&path("empty.dzhins"), None, ErrorCode::NotATree);
+        assert_refused(
+            &path("junk.dzhins"),
+            Some(&gedcom_options()),
+            ErrorCode::NotGedcom,
+        );
+
+        make_version_13(&path("new.dzhins"));
+        let conn = Connection::open(path("new.dzhins")).unwrap();
+        conn.pragma_update(None, "user_version", 9999).unwrap();
+        conn.close().unwrap();
+        assert_refused(&path("new.dzhins"), None, ErrorCode::TooNew);
+
+        // Open in another window.
+        let locked = TreeFile::create(&path("locked.dzhins")).unwrap();
+        let error = TreeToAdd::prepare(&path("locked.dzhins"), None)
+            .err()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::InUse);
+        locked.close().unwrap();
+        TreeToAdd::prepare(&path("locked.dzhins"), None).unwrap();
+    }
+
+    #[test]
+    fn a_file_left_by_a_crash_is_repaired_only_in_the_copy() {
+        let dir = TempDir::new().unwrap();
+        let whole = dir.path().join("цяло.dzhins");
+        make_version_13(&whole);
+        let conn = Connection::open(&whole).unwrap();
+        conn.execute_batch(
+            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+             INSERT INTO place (kind, name, note) SELECT 'town', 'преди ' || i, '' FROM n;
+             PRAGMA cache_size = 5;
+             BEGIN;
+             UPDATE place SET name = 'по средата ' || id;",
+        )
+        .unwrap();
+        // The file and its journal as they are in the middle of the change.
+        let crashed_dir = TempDir::new().unwrap();
+        let crashed = crashed_dir.path().join("срив.dzhins");
+        fs::copy(&whole, &crashed).unwrap();
+        fs::copy(journal_of(&whole), journal_of(&crashed)).unwrap();
+        conn.execute_batch("ROLLBACK").unwrap();
+        let bytes = || {
+            let read = |path: &Path| fs::read(path).unwrap();
+            (read(&crashed), read(&journal_of(&crashed)))
+        };
+        let before = bytes();
+        assert_ne!(before.0, fs::read(&whole).unwrap(), "half written");
+
+        let source = TreeToAdd::prepare(&crashed, None).unwrap();
+        let places = source.tree.list_places().unwrap();
+        assert_eq!(places.len(), 2000);
+        assert!(places.iter().all(|place| place.name.starts_with("преди")));
+        assert_eq!(bytes(), before);
+        assert_eq!(files(crashed_dir.path()).len(), 2);
+    }
+
+    #[test]
+    fn only_the_tree_that_was_open_gets_the_added_one() {
+        let (dir, other, mut lib, tree) = open_tree();
+        let old = other.path().join("Старо.dzhins");
+        make_version_13(&old);
+        let error = lib.check_can_add(&tree, &tree).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+
+        let source = TreeToAdd::prepare(&old, None).unwrap();
+        lib.create(dir.path(), "Друго").unwrap();
+        let code = |result: AppResult<_>| result.err().unwrap().code;
+        assert_eq!(code(lib.add_tree(&tree, &source)), ErrorCode::NoTreeOpen);
+        assert_eq!(people(&lib), 0);
+        lib.close().unwrap();
+        assert_eq!(code(lib.add_tree(&tree, &source)), ErrorCode::NoTreeOpen);
+        assert_eq!(
+            lib.check_can_add(&tree, &old).unwrap_err().code,
+            ErrorCode::NoTreeOpen
+        );
+    }
+
+    #[test]
+    fn renaming_a_tree_keeps_the_copies_from_before_adding() {
+        let (_dir, other, mut lib, tree) = open_tree();
+        let old = other.path().join("Старо.dzhins");
+        make_version_13(&old);
+        add(&mut lib, &tree, &old, None).unwrap();
+        lib.close().unwrap();
+        let renamed = lib.rename(&tree, "Нови").unwrap();
+        let backups = lib.list_backups(&renamed).unwrap();
+        assert_eq!(backups.iter().filter(|b| b.before_add).count(), 1);
     }
 }

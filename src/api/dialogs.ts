@@ -20,6 +20,16 @@ export async function pickGedcomFile(filterName: string): Promise<string | null>
   return path ?? null;
 }
 
+/** Asks for a `.dzhins` or a GEDCOM file. Returns its path, or null if cancelled. */
+export async function pickTreeOrGedcomFile(filterName: string): Promise<string | null> {
+  const path = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: filterName, extensions: ["dzhins", "ged", "gdz", "zip"] }],
+  });
+  return path ?? null;
+}
+
 /** Asks for any number of files. Returns their paths (none if cancelled). */
 export async function pickFiles(): Promise<string[]> {
   const paths = await open({ multiple: true, directory: false });

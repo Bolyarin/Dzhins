@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use zip::ZipArchive;
 
 /// The `.ged` inside a GEDZIP (GEDCOM 7.0).
@@ -129,7 +130,7 @@ impl Package {
                 base,
                 by_path,
                 by_name,
-                temp: TempFolder::new(),
+                temp: TempFolder::new("import"),
             },
             bytes,
         ))
@@ -301,20 +302,28 @@ fn not_gedcom(message: &str) -> AppError {
     AppError::new(ErrorCode::NotGedcom, message.to_string())
 }
 
-/// A folder for files taken out of an archive; deleted when dropped.
+/// A folder for temporary files (taken out of an archive, or a tree to add); deleted
+/// when dropped. It is made when the first file goes in.
 pub struct TempFolder {
     path: PathBuf,
 }
 
 impl TempFolder {
-    fn new() -> Self {
+    pub(crate) fn new(prefix: &str) -> Self {
+        // Two folders made in the same millisecond must differ too.
+        static NUMBER: AtomicU32 = AtomicU32::new(0);
         Self {
             path: std::env::temp_dir().join("Dzhins").join(format!(
-                "import-{}-{}",
+                "{prefix}-{}-{}-{}",
                 std::process::id(),
-                now_millis()
+                now_millis(),
+                NUMBER.fetch_add(1, Ordering::Relaxed)
             )),
         }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
     }
 
     fn file(&self, index: usize, name: &str) -> AppResult<PathBuf> {

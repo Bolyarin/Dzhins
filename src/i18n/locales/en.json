@@ -128,6 +128,17 @@
       "decoding": "Some characters cannot be read with the chosen character set."
     }
   },
+  "addTree": {
+    "title": "Add a tree into this one",
+    "fileFilter": "Tree or GEDCOM (.dzhins, .ged, .gdz, .zip)",
+    "text": "Everything from “{{file}}” is added into “{{tree}}”. Labels and clans with the same name become one.",
+    "hint": "First a backup of the open tree is made. The add is one undo step, and the chosen file is not changed.",
+    "submit": "Add",
+    "itself": "“{{tree}}” is the open tree. Choose another file.",
+    "reportTitle": "“{{file}}” was added",
+    "done_one": "{{count, number}} person was added into “{{tree}}”.",
+    "done_other": "{{count, number}} people were added into “{{tree}}”."
+  },
   "export": {
     "title": "Export (GEDCOM)",
     "format": "Format",
@@ -734,6 +745,8 @@
     "count_one": "{{count, number}} pair",
     "count_other": "{{count, number}} pairs",
     "none": "No likely duplicates.",
+    "between": "Only between the old and the added ones",
+    "noneBetween": "No likely duplicates between the old and the added ones.",
     "pair": "Pair: {{first}} and {{second}}",
     "merge": "Merge…",
     "notDuplicates": "Not duplicates",
@@ -1059,6 +1072,7 @@
     "none": "No backups yet. A copy is made when the tree is closed after changes.",
     "beforeUpgrade": "before upgrade",
     "beforeMerge": "before merging",
+    "beforeAdd": "before adding",
     "secondFolder": "second folder",
     "restore": "Restore",
     "restoreTitle": "Restore from a backup",
@@ -1140,6 +1154,7 @@
       "editPerson": "edit {{subject}}",
       "deletePerson": "delete {{subject}}",
       "addSamplePeople": "add {{subject, number}} made-up people",
+      "addTree": "adding the tree {{subject}}",
       "addPlace": "add place {{subject}}",
       "editPlace": "edit place {{subject}}",
       "deletePlace": "delete place {{subject}}",

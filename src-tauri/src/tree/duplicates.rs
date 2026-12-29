@@ -465,6 +465,25 @@ pub(super) fn forget_not_duplicates(
     Ok(())
 }
 
+/// Forgets the marks left by deleted records with ids above `last`, the highest one in use:
+/// the next records of the kind get these ids.
+pub(super) fn forget_marks_above(
+    edit: &mut Edit<'_>,
+    kind: DuplicateKind,
+    last: i64,
+) -> AppResult<()> {
+    // The first id of a pair is the lower one.
+    let ids: Vec<i64> = edit
+        .conn()
+        .prepare("SELECT id FROM not_duplicate WHERE kind = ?1 AND second_id > ?2 ORDER BY id")?
+        .query_map((kind.as_str(), last), |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in ids {
+        edit.delete("not_duplicate", id)?;
+    }
+    Ok(())
+}
+
 impl TreeFile {
     /// The likely duplicates of a kind (spec 7.2), without those marked "not duplicates".
     pub fn duplicates(&self, kind: DuplicateKind) -> AppResult<Vec<DuplicatePair>> {

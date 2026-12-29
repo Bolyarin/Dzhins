@@ -80,6 +80,7 @@ pub fn run() {
             commands::trees::rename_tree,
             commands::trees::duplicate_tree,
             commands::trees::save_people_as_tree,
+            commands::trees::add_tree,
             commands::trees::trash_tree,
             commands::trees::forget_tree,
             commands::trees::reveal_tree,

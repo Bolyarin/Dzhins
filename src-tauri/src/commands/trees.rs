@@ -3,7 +3,11 @@
 use super::AppState;
 use crate::backup::{self, BackupInfo, BackupSettings, RestoreSuggestion};
 use crate::error::{AppError, AppResult, ErrorCode};
-use crate::library::{OpenTreeInfo, TreeListItem};
+use crate::gedcom::{ImportOptions, ImportReport};
+use crate::library::{OpenTreeInfo, TreeListItem, TreeToAdd};
+use crate::tree::copy::AddedTree;
+use crate::tree::history::HistoryState;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 
@@ -84,6 +88,36 @@ pub async fn save_people_as_tree(
         .library()
         .save_part(&people, Path::new(&folder), &name)?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddTreeResult {
+    pub history: HistoryState,
+    #[serde(flatten)]
+    pub added: AddedTree,
+    /// For a GEDCOM file.
+    pub report: Option<ImportReport>,
+}
+
+/// Adds the file in `path` into the open tree `tree` (spec 8.3): GEDCOM with `options`,
+/// else a `.dzhins`. The file is read without holding the lock on the open tree.
+#[tauri::command]
+pub async fn add_tree(
+    state: State<'_, AppState>,
+    tree: String,
+    path: String,
+    options: Option<ImportOptions>,
+) -> AppResult<AddTreeResult> {
+    let (tree, path) = (Path::new(&tree), Path::new(&path));
+    state.library().check_can_add(tree, path)?;
+    let mut source = TreeToAdd::prepare(path, options.as_ref())?;
+    let (added, history) = state.library().add_tree(tree, &source)?;
+    Ok(AddTreeResult {
+        history,
+        added,
+        report: source.report.take(),
+    })
 }
 
 #[tauri::command]
