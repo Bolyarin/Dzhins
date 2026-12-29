@@ -30,12 +30,15 @@ import {
   type Relationship,
   type StepKind,
 } from "../../api/relationship";
-import { DEFAULT_LANGUAGE, isLanguage, type Language } from "../../i18n";
+import { currentLanguage, type Language } from "../../i18n";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
 import { useOpenTree } from "../trees/treeContext";
+import { Explained } from "./Explained";
+import { GlossaryButton } from "./GlossaryButton";
 import { kinshipPath, kinshipTerm, reversed, stepTerms } from "./kinship";
+import { explainPath, explainSteps } from "./kinshipExplanations";
 import { useKinshipWords } from "./kinshipWordSets";
 
 /** Marks the words of the relationship in a translated sentence. */
@@ -53,18 +56,26 @@ function idParam(value: string | null): number | null {
   return value !== null && Number.isInteger(id) && id > 0 ? id : null;
 }
 
-/** A sentence with the words between the marks in bold. */
-function Sentence({ text }: { text: string }) {
+/** A sentence with the words between the marks in bold and explained. */
+function Sentence({ text, explanation }: { text: string; explanation: string }) {
   return (
     <Text>
-      {text.split(MARK).map((part, index) => (index % 2 === 1 ? <b key={index}>{part}</b> : part))}
+      {text.split(MARK).map((part, index) =>
+        index % 2 === 1 ? (
+          <Explained key={index} explanation={explanation}>
+            <b>{part}</b>
+          </Explained>
+        ) : (
+          part
+        ),
+      )}
     </Text>
   );
 }
 
 /** How two people are related (spec 7.3). */
 export function RelationshipPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { tree, ready, revision } = useOpenTree();
   const people = usePeopleIndex();
   const [params, setParams] = useSearchParams();
@@ -129,11 +140,15 @@ export function RelationshipPage() {
     if (second !== null) next.set("b", String(second));
     setParams(next, { replace: true });
   };
+  const language = currentLanguage();
   const current = found && found.a === a && found.b === b ? found : null;
 
   return (
     <Stack gap="md" maw={800}>
-      <Title order={2}>{t("relationship.title")}</Title>
+      <Group justify="space-between">
+        <Title order={2}>{t("relationship.title")}</Title>
+        <GlossaryButton language={language} />
+      </Group>
       {!people ? (
         <Center h={80}>
           <Loader />
@@ -185,7 +200,7 @@ export function RelationshipPage() {
       ) : (
         <Answer
           relationship={current.relationship}
-          language={isLanguage(i18n.resolvedLanguage) ? i18n.resolvedLanguage : DEFAULT_LANGUAGE}
+          language={language}
           a={people?.byId.get(a)?.name ?? ""}
           b={people?.byId.get(b)?.name ?? ""}
         />
@@ -245,6 +260,7 @@ function PathCard({
   const term = kinshipTerm(kinship, language, local);
   const back = kinshipTerm(reversed(kinship), language, local);
   const steps = stepTerms(kinship, language, local);
+  const explanations = explainSteps(kinship, language, local);
   const standardTerm = kinshipTerm(kinship, language);
   const standardBack = kinshipTerm(reversed(kinship), language);
   const marked = (words: string) => `${MARK}${words}${MARK}`;
@@ -256,8 +272,14 @@ function PathCard({
           {title}
         </Text>
         <div>
-          <Sentence text={t("relationship.sentence", { a, b, term: marked(term) })} />
-          <Sentence text={t("relationship.sentence", { a: b, b: a, term: marked(back) })} />
+          <Sentence
+            text={t("relationship.sentence", { a, b, term: marked(term) })}
+            explanation={explainPath(kinship, language, local)}
+          />
+          <Sentence
+            text={t("relationship.sentence", { a: b, b: a, term: marked(back) })}
+            explanation={explainPath(reversed(kinship), language, local)}
+          />
           <Text size="sm" c="dimmed">
             {(term !== standardTerm || back !== standardBack) &&
               `${t("relationship.inStandard", { term: standardTerm, back: standardBack })} · `}
@@ -276,7 +298,10 @@ function PathCard({
                 {Icon ? <Icon size={16} aria-hidden /> : <span style={{ width: 16 }} />}
                 {step && (
                   <Text size="sm" c="dimmed">
-                    {steps[index - 1]}:
+                    <Explained explanation={explanations[index - 1] ?? ""}>
+                      {steps[index - 1]}
+                    </Explained>
+                    :
                   </Text>
                 )}
                 <Anchor component={Link} to={`/people/${person.id}`} size="sm">
