@@ -638,6 +638,7 @@
     "noNote": "Няма описание",
     "editNote": "Редактирай описанието",
     "saveNote": "Запази",
+    "noteNotSaved": "Описанието на {{name}} не е запазено. {{error}}",
     "nameOf": "Име на джинса {{name}}",
     "colorOf": "Цвят на {{name}}",
     "count_one": "{{count, number}} човек",
