@@ -808,6 +808,7 @@
     "path": "Path",
     "commonParent": "common parent: {{names}}",
     "commonParents": "common parents: {{names}}",
+    "unknownParents": "Parents unknown",
     "inStandard": "Standard: {{term}} / {{back}}"
   },
   "search": {

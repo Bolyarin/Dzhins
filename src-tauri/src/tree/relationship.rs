@@ -57,6 +57,10 @@ struct Graph {
     parents: HashMap<i64, Vec<i64>>,
     children: HashMap<i64, Vec<i64>>,
     partners: HashMap<i64, Vec<(i64, FamilyKind)>>,
+    /// The families with no partners each child is in (siblings with unknown parents),
+    /// and their children.
+    unknown: HashMap<i64, Vec<i64>>,
+    unknown_children: HashMap<i64, Vec<i64>>,
 }
 
 /// A step as the graph knows it, before the people are looked up.
@@ -71,7 +75,7 @@ impl Graph {
         let mut graph = Self::default();
         let mut stmt = conn.prepare(
             "SELECT family_child.person_id, family_child.relation1, family_child.relation2,
-                    family.partner1_id, family.partner2_id
+                    family.partner1_id, family.partner2_id, family.id
              FROM family_child JOIN family ON family.id = family_child.family_id
              ORDER BY family_child.id",
         )?;
@@ -82,10 +86,19 @@ impl Graph {
                 row.get::<_, String>(2)?,
                 row.get::<_, Option<i64>>(3)?,
                 row.get::<_, Option<i64>>(4)?,
+                row.get::<_, i64>(5)?,
             ))
         })?;
         for row in rows {
-            let (child, relation1, relation2, partner1, partner2) = row?;
+            let (child, relation1, relation2, partner1, partner2, family) = row?;
+            if partner1.is_none() && partner2.is_none() {
+                graph.unknown.entry(child).or_default().push(family);
+                graph
+                    .unknown_children
+                    .entry(family)
+                    .or_default()
+                    .push(child);
+            }
             for (relation, parent) in [(relation1, partner1), (relation2, partner2)] {
                 let counts = matches!(relation.as_str(), "biological" | "adopted" | "unknown");
                 if let (true, Some(parent)) = (counts, parent) {
@@ -127,14 +140,29 @@ impl Graph {
         self.children.get(&person).map_or(&[], Vec::as_slice)
     }
 
-    /// Everyone with a parent in common with `person`.
+    fn unknown_of(&self, person: i64) -> &[i64] {
+        self.unknown.get(&person).map_or(&[], Vec::as_slice)
+    }
+
+    /// Both are children of one family with no partners.
+    fn unknown_parents_in_common(&self, a: i64, b: i64) -> bool {
+        let theirs = self.unknown_of(b);
+        self.unknown_of(a)
+            .iter()
+            .any(|family| theirs.contains(family))
+    }
+
+    /// Everyone with a parent, or a family with no partners, in common with `person`.
     fn siblings_of(&self, person: i64) -> Vec<i64> {
         let mut siblings = Vec::new();
-        for &parent in self.parents_of(person) {
-            for &child in self.children_of(parent) {
-                if child != person && !siblings.contains(&child) {
-                    siblings.push(child);
-                }
+        let by_parent = self.parents_of(person).iter().map(|&p| self.children_of(p));
+        let by_family = self
+            .unknown_of(person)
+            .iter()
+            .map(|family| self.unknown_children[family].as_slice());
+        for &child in by_parent.chain(by_family).flatten() {
+            if child != person && !siblings.contains(&child) {
+                siblings.push(child);
             }
         }
         siblings
@@ -151,19 +179,22 @@ impl Graph {
     }
 
     fn half_siblings(&self, a: i64, b: i64) -> bool {
-        self.common_parents(a, b).len() == 1
+        !self.unknown_parents_in_common(a, b)
+            && self.common_parents(a, b).len() == 1
             && self.parents_of(a).len() == 2
             && self.parents_of(b).len() == 2
     }
 
     /// Every ancestor of `person` (and `person`), with how many generations up and the
-    /// child it was reached from.
+    /// child it was reached from. A family with no partners counts as one ancestor of its
+    /// children, under the negated family id; it is not a person and never a step.
     fn ancestors(&self, person: i64) -> HashMap<i64, (usize, Option<i64>)> {
         let mut found = HashMap::from([(person, (0, None))]);
         let mut queue = VecDeque::from([person]);
         while let Some(current) = queue.pop_front() {
             let depth = found[&current].0;
-            for &parent in self.parents_of(current) {
+            let unknown = self.unknown_of(current).iter().map(|&family| -family);
+            for parent in self.parents_of(current).iter().copied().chain(unknown) {
                 found.entry(parent).or_insert_with(|| {
                     queue.push_back(parent);
                     (depth + 1, Some(current))
@@ -174,16 +205,16 @@ impl Graph {
     }
 
     /// The path through the closest common ancestor: up, across to a brother or sister
-    /// and down. The fewest generations win, then the most even.
+    /// and down. The fewest generations win, then the most even, then a known ancestor.
     fn blood_path(&self, a: i64, b: i64) -> Option<Vec<RawStep>> {
         let from_a = self.ancestors(a);
         let from_b = self.ancestors(b);
-        let (_, _, top) = from_a
+        let (_, _, _, top) = from_a
             .iter()
             .filter_map(|(&id, &(up, _))| {
                 from_b
                     .get(&id)
-                    .map(|&(down, _)| (up + down, up.abs_diff(down), id))
+                    .map(|&(down, _)| (up + down, up.abs_diff(down), id < 0, id))
             })
             .min()?;
         // The line from `top` down to a person: [top, …, person].
@@ -539,6 +570,148 @@ mod tests {
             family.kinds(found.marriage.as_ref().unwrap()),
             named(&[(Partner, "Вера")])
         );
+    }
+
+    /// Пробчо and Тестимир are siblings with unknown parents (family 9). Пробчо is the
+    /// great-great-grandfather of Иван through his sons; Тестимир has a daughter Пробка with
+    /// Тестина. Макетко shares the family and also has a known father Моделин, who has
+    /// Примерко too.
+    fn with_unknown_parents() -> Family {
+        let mut family = family();
+        for (given, sex) in [
+            ("Пробчо", Sex::Male),
+            ("Тестимир", Sex::Male),
+            ("Макетко", Sex::Male),
+            ("Моделин", Sex::Male),
+            ("Примерко", Sex::Male),
+            ("Пробка", Sex::Female),
+            ("Тестина", Sex::Female),
+        ] {
+            let mut data = person(given, "");
+            data.sex = sex;
+            family
+                .ids
+                .insert(given, family.tree.create_person(data).unwrap());
+        }
+        let ids = &family.ids;
+        let insert = |id: i64, partner: Option<&str>, children: &[&str]| {
+            let partner = partner.map_or("NULL".to_string(), |name| ids[name].to_string());
+            let mut sql = format!(
+                "INSERT INTO family (id, kind, partner1_id) VALUES ({id}, 'unknown', {partner});"
+            );
+            for name in children {
+                sql += &format!(
+                    "INSERT INTO family_child (family_id, person_id, relation1, relation2)
+                     VALUES ({id}, {}, 'biological', 'biological');",
+                    ids[name]
+                );
+            }
+            sql
+        };
+        // Пробчо → Самуил → Никола (the great-grandfather of Иван is Самуил's son).
+        let sql = [
+            insert(9, None, &["Пробчо", "Тестимир", "Макетко"]),
+            insert(10, Some("Пробчо"), &["Самуил"]),
+            insert(11, Some("Самуил"), &["Никола"]),
+            insert(12, Some("Тестимир"), &["Пробка"]),
+            insert(13, Some("Моделин"), &["Макетко", "Примерко"]),
+            insert(14, Some("Тестина"), &["Пробка"]),
+        ]
+        .concat();
+        family.tree.conn.execute_batch(&sql).unwrap();
+        family
+    }
+
+    #[test]
+    fn siblings_with_unknown_parents_are_full_siblings() {
+        use StepKind::*;
+        let family = with_unknown_parents();
+        let found = family.between("Пробчо", "Тестимир");
+        let path = found.blood.unwrap();
+        assert_eq!(family.kinds(&path), named(&[(Sibling, "Тестимир")]));
+        assert!(!path.steps[0].half);
+        assert!(path.steps[0].via.is_empty());
+        assert_eq!(path.people.len(), 2);
+        assert_eq!(found.marriage, None);
+    }
+
+    #[test]
+    fn kinship_goes_through_siblings_with_unknown_parents() {
+        use StepKind::*;
+        let family = with_unknown_parents();
+        // The brother of a great-great-grandfather, and the other way round.
+        let found = family.between("Иван", "Тестимир");
+        assert_eq!(
+            family.kinds(found.blood.as_ref().unwrap()),
+            named(&[
+                (Parent, "Петър"),
+                (Parent, "Никола"),
+                (Parent, "Самуил"),
+                (Parent, "Пробчо"),
+                (Sibling, "Тестимир"),
+            ])
+        );
+        assert_eq!(found.marriage, None);
+        let back = family.between("Тестимир", "Самуил").blood.unwrap();
+        assert_eq!(
+            family.kinds(&back),
+            named(&[(Sibling, "Пробчо"), (Child, "Самуил")])
+        );
+        // Cousins: the children of two such siblings.
+        let cousins = family.between("Самуил", "Пробка").blood.unwrap();
+        assert_eq!(
+            family.kinds(&cousins),
+            named(&[(Parent, "Пробчо"), (Sibling, "Тестимир"), (Child, "Пробка")])
+        );
+        assert!(!cousins.steps[1].half);
+    }
+
+    #[test]
+    fn blood_through_unknown_parents_wins_over_a_longer_in_law_path() {
+        use StepKind::*;
+        let family = with_unknown_parents();
+        // Пробка marries Самуил's son: a partner path that is shorter is still shown.
+        let sql = format!(
+            "INSERT INTO family (id, kind, partner1_id, partner2_id) VALUES (15, 'marriage', {}, {});",
+            family.id("Никола"),
+            family.id("Пробка")
+        );
+        family.tree.conn.execute_batch(&sql).unwrap();
+        let found = family.between("Пробчо", "Тестимир");
+        assert!(found.blood.is_some());
+        assert_eq!(found.marriage, None);
+        let found = family.between("Никола", "Пробка");
+        assert_eq!(found.blood.unwrap().steps.len(), 4);
+        assert_eq!(
+            family.kinds(found.marriage.as_ref().unwrap()),
+            named(&[(Partner, "Пробка")])
+        );
+    }
+
+    #[test]
+    fn a_sibling_with_unknown_and_known_parents_keeps_both_links() {
+        use StepKind::*;
+        let family = with_unknown_parents();
+        for other in ["Примерко", "Пробчо"] {
+            let path = family.between("Макетко", other).blood.unwrap();
+            assert_eq!(family.kinds(&path), named(&[(Sibling, other)]));
+        }
+        let path = family.between("Примерко", "Пробчо").marriage.unwrap();
+        assert_eq!(
+            family.kinds(&path),
+            named(&[(Sibling, "Макетко"), (Sibling, "Пробчо")])
+        );
+        // Also in the same family with a known father: still one step, not half.
+        let sql = format!(
+            "INSERT INTO family_child (family_id, person_id, relation1, relation2)
+             VALUES (13, {}, 'biological', 'biological');",
+            family.id("Пробчо")
+        );
+        family.tree.conn.execute_batch(&sql).unwrap();
+        let path = family.between("Макетко", "Пробчо").blood.unwrap();
+        assert_eq!(family.kinds(&path), named(&[(Sibling, "Пробчо")]));
+        assert!(!path.steps[0].half);
+        assert_eq!(path.steps[0].via.len(), 1);
     }
 
     #[test]

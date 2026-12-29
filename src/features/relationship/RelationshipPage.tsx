@@ -282,15 +282,17 @@ function PathCard({
                 <Anchor component={Link} to={`/people/${person.id}`} size="sm">
                   {name(person)}
                 </Anchor>
-                {step && step.kind === "sibling" && step.via.length > 0 && (
+                {step && step.kind === "sibling" && (
                   <Text size="xs" c="dimmed">
                     (
-                    {t(
-                      step.via.length === 1
-                        ? "relationship.commonParent"
-                        : "relationship.commonParents",
-                      { names: step.via.map(name).join(", ") },
-                    )}
+                    {step.via.length === 0
+                      ? t("relationship.unknownParents")
+                      : t(
+                          step.via.length === 1
+                            ? "relationship.commonParent"
+                            : "relationship.commonParents",
+                          { names: step.via.map(name).join(", ") },
+                        )}
                     )
                   </Text>
                 )}

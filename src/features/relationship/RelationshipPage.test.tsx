@@ -64,6 +64,24 @@ describe("the relationship calculator", () => {
     expect(await screen.findByRole("heading", { name: "Петър Петров" })).toBeVisible();
   });
 
+  it("says the parents of siblings in a family with no partners are unknown", async () => {
+    const { backend, samuil } = openTree();
+    const [sibling] = backend.addPeople(personData("Тестимир", "Примеров", { sex: "male" })) as [
+      number,
+    ];
+    backend.addFamilies(familyData(null, null, [samuil, sibling]));
+    backend.setRelationship(samuil, sibling, [["sibling", sibling]]);
+    renderApp(`/relationship?a=${samuil}&b=${sibling}`);
+
+    const blood = await screen.findByRole("region", { name: "Кръвно родство" });
+    expect(blood).toHaveTextContent("Тестимир Примеров е брат на Самуил Илиев.");
+    const steps = within(within(blood).getByRole("list", { name: "Път" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Самуил Илиев",
+      "брат:Тестимир Примеров(Родителите са неизвестни)",
+    ]);
+  });
+
   it("opens from a profile and says when there is no connection", async () => {
     const user = userEvent.setup();
     const { samuil } = openTree();

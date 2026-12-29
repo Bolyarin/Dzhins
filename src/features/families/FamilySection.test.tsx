@@ -12,7 +12,7 @@ function born(given: string, surname: string, sex: PersonData["sex"], birthYear:
 }
 
 function openTree(...people: PersonData[]) {
-  const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
+  const backend = new FakeBackend([treeItem("Примерови", { isOpen: true })]).install();
   const ids = backend.addPeople(...people);
   return { backend, ids };
 }
@@ -86,19 +86,19 @@ describe("family section", () => {
 
   it("says that the parents of siblings are unknown", async () => {
     const { backend, ids } = openTree(
-      personData("Стоян", "Желев", { sex: "male" }),
-      personData("Христо", "Желев", { sex: "male" }),
+      personData("Тестимир", "Примеров", { sex: "male" }),
+      personData("Пробчо", "Примеров", { sex: "male" }),
     );
     backend.addFamilies(familyData(null, null, ids));
     renderApp(`/people/${ids[0]}`);
 
     expect(await screen.findByText("Неизвестни")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Христо Желев" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Пробчо Примеров" })).toBeVisible();
     expect(screen.queryByText("Няма въведени родители.")).not.toBeInTheDocument();
   });
 
   it("says that no parents are entered without a family of the parents", async () => {
-    const { ids } = openTree(personData("Стоян", "Желев", { sex: "male" }));
+    const { ids } = openTree(personData("Тестимир", "Примеров", { sex: "male" }));
     renderApp(`/people/${ids[0]}`);
 
     expect(await screen.findByText("Няма въведени родители.")).toBeVisible();

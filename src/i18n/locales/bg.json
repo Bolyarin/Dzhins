@@ -808,6 +808,7 @@
     "path": "Път",
     "commonParent": "общ родител: {{names}}",
     "commonParents": "общи родители: {{names}}",
+    "unknownParents": "Родителите са неизвестни",
     "inStandard": "Книжовно: {{term}} / {{back}}"
   },
   "search": {
