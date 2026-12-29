@@ -143,7 +143,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
   );
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" className={classes.page}>
       <ViewHeader
         title={t(`nav.${kind}`)}
         people={people}
