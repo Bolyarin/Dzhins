@@ -60,8 +60,7 @@ export function TreeProvider({ children }: { children: ReactNode }) {
             notifications.show({
               color: "red",
               title: t("backups.failed"),
-              message:
-                warning.code === "backupFolder" ? errorMessage(t, warning) : warning.message,
+              message: warning.code === "backupFolder" ? errorMessage(t, warning) : warning.message,
               autoClose: false,
             });
           }
