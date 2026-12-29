@@ -253,6 +253,135 @@ describe("the family view", () => {
   });
 });
 
+describe("the siblings in the family view", () => {
+  const OLDER = "По-големи братя и сестри";
+  const YOUNGER = "По-малки братя и сестри";
+  const toggle = () => screen.findByRole("checkbox", { name: "Братя и сестри" });
+  /** The labels of the boxes of a group, in the order of the page. */
+  const labels = async (name: string) =>
+    (await group(name)).getAllByRole("button").map((box) => box.getAttribute("aria-label"));
+
+  /** Иван (1890, or undated) with Мария and Петър, a half-sister Анна and, if asked, Тодор. */
+  function openSiblings({ ivanBorn = true, undated = false } = {}) {
+    const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
+    const born = (year: number) => [eventData("birth", { kind: "plain", start: { year } })];
+    const [georgi, elena, vera, ivan, petar, maria, anna, todor] = backend.addPeople(
+      personData("Георги", "Петров", { sex: "male" }),
+      personData("Елена", "Петрова", { sex: "female" }),
+      personData("Вера", "Иванова", { sex: "female" }),
+      personData("Иван", "Петров", { sex: "male", events: ivanBorn ? born(1890) : [] }),
+      personData("Петър", "Петров", { sex: "male", events: born(1893) }),
+      personData("Мария", "Петрова", { sex: "female", events: born(1887) }),
+      personData("Анна", "Петрова", { sex: "female", events: born(1899) }),
+      personData("Тодор", "Петров", { sex: "male" }),
+    ) as number[];
+    const full = [ivan, petar, maria, ...(undated ? [todor] : [])] as number[];
+    backend.addFamilies(
+      familyData(georgi as number, elena as number, full),
+      familyData(georgi as number, vera as number, [anna as number]),
+    );
+    return { ivan: ivan as number, petar: petar as number };
+  }
+
+  it("shows 2 full and 1 half-sibling by birth around the couple, and hides them", async () => {
+    const user = userEvent.setup();
+    const { ivan } = openSiblings();
+    const { unmount } = renderApp(`/family/${ivan}`);
+
+    expect(await labels(OLDER)).toEqual(["Мария Петрова, р. 1887"]);
+    expect(await labels(YOUNGER)).toEqual([
+      "Петър Петров, р. 1893",
+      "Анна Петрова, р. 1899, полусестра",
+    ]);
+    const boxes = (await chart()).querySelectorAll("[data-small]");
+    expect(boxes).toHaveLength(3);
+    // Only the half-sister has the mark.
+    expect(
+      [...boxes].map((box) => within(box as HTMLElement).queryAllByText("полу").length),
+    ).toEqual([0, 0, 1]);
+    const couple = within(await chart()).getByRole("group", { name: "Двойка" });
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(boxes[0] as Element, couple)).toBe(true);
+    expect(follows(couple, boxes[1] as Element)).toBe(true);
+
+    expect(await toggle()).toBeChecked();
+    await user.click(await toggle());
+    expect((await chart()).querySelectorAll("[data-small]")).toHaveLength(0);
+    expect(within(await chart()).queryByRole("group", { name: OLDER })).toBeNull();
+
+    // The choice is kept when the app starts again.
+    unmount();
+    renderApp(`/family/${ivan}`);
+    await chart();
+    expect(await toggle()).not.toBeChecked();
+    expect((await chart()).querySelectorAll("[data-small]")).toHaveLength(0);
+  });
+
+  it("selects, opens the menu and centres like the other boxes", async () => {
+    const user = userEvent.setup();
+    const { ivan } = openSiblings();
+    renderApp(`/family/${ivan}`);
+    const petar = async () => (await group(YOUNGER)).getByRole("button", { name: /Петър/ });
+
+    await user.click(await petar());
+    expect(await petar()).toHaveAttribute("data-selected");
+    expect(await screen.findByRole("complementary", { name: "Петър Петров" })).toBeInTheDocument();
+
+    // Hiding the selected sibling selects the person in the centre again.
+    await user.click(await toggle());
+    expect(await screen.findByRole("complementary", { name: "Иван Петров" })).toBeInTheDocument();
+    await user.click(await toggle());
+
+    fireEvent.contextMenu(await petar(), { clientX: 100, clientY: 100 });
+    expect(await screen.findByRole("menuitem", { name: "Добави дете" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    await user.dblClick(await petar());
+    await waitFor(async () =>
+      expect(await boxNames("Двойка")).toEqual(["Петър Петров, р. 1893, в центъра"]),
+    );
+    expect(await labels(OLDER)).toEqual(["Мария Петрова, р. 1887", "Иван Петров, р. 1890"]);
+  });
+
+  it("puts an undated sibling last on the right", async () => {
+    const { ivan } = openSiblings({ undated: true });
+    renderApp(`/family/${ivan}`);
+    expect(await labels("По-малки и без дата на раждане")).toEqual([
+      "Петър Петров, р. 1893",
+      "Анна Петрова, р. 1899, полусестра",
+      "Тодор Петров, без дата",
+    ]);
+    expect(await labels(OLDER)).toEqual(["Мария Петрова, р. 1887"]);
+  });
+
+  it("puts all siblings on the right when the person has no birth date", async () => {
+    const { ivan } = openSiblings({ ivanBorn: false });
+    renderApp(`/family/${ivan}`);
+    expect(await labels("Братя и сестри")).toEqual([
+      "Мария Петрова, р. 1887",
+      "Петър Петров, р. 1893",
+      "Анна Петрова, р. 1899, полусестра",
+    ]);
+    expect(within(await chart()).queryByRole("group", { name: OLDER })).toBeNull();
+  });
+
+  it("keeps the checkbox without siblings, but not in an empty tree", async () => {
+    const { ids } = openTree();
+    const { unmount } = renderApp(`/family/${ids.georgi}`);
+    await chart();
+    expect(await toggle()).toBeInTheDocument();
+    expect((await chart()).querySelectorAll("[data-small]")).toHaveLength(0);
+    unmount();
+
+    sessionStorage.clear();
+    new FakeBackend([treeItem("Празно", { isOpen: true })]).install();
+    renderApp("/family");
+    await screen.findByText("В дървото още няма хора.");
+    expect(screen.queryByRole("checkbox", { name: "Братя и сестри" })).toBeNull();
+  });
+});
+
 describe("person box settings", () => {
   it("hide the years and the photo, and keep valid colours only", async () => {
     const user = userEvent.setup();

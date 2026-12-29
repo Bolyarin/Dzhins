@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Center,
+  Checkbox,
   Group,
   Loader,
   Paper,
@@ -24,6 +25,7 @@ import {
   type PersonBrief,
   type PersonFamily,
   type RelativeKind,
+  type SiblingBrief,
 } from "../../api/families";
 import { useFormatDate } from "../dates/dateFormat";
 import { relationNote } from "../families/relatives";
@@ -31,14 +33,16 @@ import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
 import { PersonPicker } from "../people/PersonPicker";
 import type { PeopleIndex, PersonOption } from "../people/usePeopleIndex";
+import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./FamilyView.module.css";
 import { rememberFocus, useViewFocus } from "./focus";
 import { PersonPanel } from "./PersonPanel";
 import { EmptyBox, PersonBox } from "./PersonBox";
+import { siblingsSetting } from "./siblings";
 import { usePersonActions } from "./usePersonActions";
 
-/** The family view (spec 6.10): parents, the person with a partner, their children. */
+/** The family view (spec 6.10): parents, the person with siblings and a partner, children. */
 export function FamilyViewPage() {
   const { t } = useTranslation();
   const { id } = useParams();
@@ -46,6 +50,7 @@ export function FamilyViewPage() {
   const { tree, ready } = useOpenTree();
   const { ready: known, focus, mainPerson, people } = useViewFocus(id);
   const [creating, setCreating] = useState(false);
+  const showSiblings = useStoredValue(siblingsSetting);
 
   if (!ready) {
     return (
@@ -65,7 +70,17 @@ export function FamilyViewPage() {
 
   return (
     <Stack gap="md">
-      <ViewHeader title={t("nav.family")} people={people} base="/family" centre={focus} />
+      <ViewHeader title={t("nav.family")} people={people} base="/family" centre={focus}>
+        {focus !== null && (
+          <div className={classes.siblingsToggle}>
+            <Checkbox
+              label={t("relatives.siblings")}
+              checked={showSiblings}
+              onChange={(event) => siblingsSetting.set(event.currentTarget.checked)}
+            />
+          </div>
+        )}
+      </ViewHeader>
 
       {focus === null ? (
         <Paper withBorder p="xl">
@@ -82,6 +97,7 @@ export function FamilyViewPage() {
           path={tree.path}
           focus={focus}
           mainPerson={mainPerson}
+          showSiblings={showSiblings}
           onCentre={(personId) => void navigate(`/family/${personId}`)}
           onMissing={() => {
             rememberFocus(tree.path, null);
@@ -179,12 +195,14 @@ function FamilyChart({
   path,
   focus,
   mainPerson,
+  showSiblings,
   onCentre,
   onMissing,
 }: {
   path: string;
   focus: number;
   mainPerson: number | null;
+  showSiblings: boolean;
   onCentre: (personId: number) => void;
   onMissing: () => void;
 }) {
@@ -197,6 +215,14 @@ function FamilyChart({
   const [parentIndex, setParentIndex] = useState(0);
   const [coupleIndex, setCoupleIndex] = useState(0);
   const [selected, setSelected] = useState(focus);
+  const [siblingsShown, setSiblingsShown] = useState(showSiblings);
+  if (siblingsShown !== showSiblings) {
+    setSiblingsShown(showSiblings);
+    // The selected box disappears: the selection goes back to the centre.
+    if (!showSiblings && family?.siblings.some(({ person }) => person.id === selected)) {
+      setSelected(focus);
+    }
+  }
   const actions = usePersonActions({ mainPerson, centred: focus, onCentre });
 
   useEffect(() => {
@@ -253,18 +279,38 @@ function FamilyChart({
   const childNote = (each: FamilyBrief, relations: [ChildRelation, ChildRelation]) =>
     relationNote(relations, [nameOf(each.partner1), nameOf(each.partner2)], t);
 
-  const box = (brief: PersonBrief, note?: string) => (
+  const box = (
+    brief: PersonBrief,
+    look: { note?: string; small?: boolean; half?: boolean } = {},
+  ) => (
     <PersonBox
       key={brief.id}
       person={brief}
       selected={selected === brief.id}
       central={brief.id === person.id}
-      note={note}
+      {...look}
       onSelect={(chosen) => setSelected(chosen.id)}
       onOpen={(chosen) => onCentre(chosen.id)}
       onMenu={actions.openMenu}
     />
   );
+
+  const siblings = showSiblings ? family.siblings : [];
+  const older = siblings.filter((sibling) => sibling.position === "older");
+  const younger = siblings.filter((sibling) => sibling.position !== "older");
+  const undated = younger.filter((sibling) => sibling.position === "unknown");
+  const youngerLabel =
+    undated.length === 0
+      ? t("familyView.siblingsYounger")
+      : undated.length === siblings.length
+        ? t("relatives.siblings")
+        : t("familyView.siblingsYoungerUndated");
+  const siblingGroup = (group: SiblingBrief[], className: string | undefined, label: string) =>
+    group.length > 0 && (
+      <div className={`${classes.siblings} ${className}`} role="group" aria-label={label}>
+        {group.map((sibling) => box(sibling.person, { small: true, half: sibling.half }))}
+      </div>
+    );
 
   const parentSlot = (
     slot: PersonBrief | null,
@@ -304,48 +350,63 @@ function FamilyChart({
         )}
         <div className={classes.connector} />
 
-        {family.couples.length > 1 && (
-          <SegmentedControl
-            size="xs"
-            mb="xs"
-            aria-label={t("familyView.couplesSwitch")}
-            value={String(Math.min(coupleIndex, family.couples.length - 1))}
-            onChange={(value) => setCoupleIndex(Number(value))}
-            data={family.couples.map((each, index) => {
-              const other = each.partner1?.id === person.id ? each.partner2 : each.partner1;
-              return {
-                value: String(index),
-                label: nameOf(other) ?? t("relatives.noPartner"),
-              };
-            })}
-          />
-        )}
-        <div className={classes.row} role="group" aria-label={t("familyView.couple")}>
-          {box(person)}
-          <div className={classes.coupleLink}>
-            <div className={classes.coupleLine} />
-            {couple && (
-              <Text size="xs" c="dimmed" ta="center">
-                {[t(`familyKinds.${couple.kind}`), formatDate(couple.date)]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            )}
-          </div>
-          {partner ? (
-            box(partner)
-          ) : (
-            <EmptyBox
-              label={t("relatives.add.partner")}
-              onClick={() => actions.add(person, "partner", couple?.id ?? null)}
+        <div
+          className={classes.middle}
+          data-siblings={siblings.length > 0 || undefined}
+          data-older={older.length > 0 || undefined}
+          data-younger={younger.length > 0 || undefined}
+        >
+          {siblingGroup(older, classes.older, t("familyView.siblingsOlder"))}
+          {siblings.length > 0 && <div className={classes.spine} />}
+          {family.couples.length > 1 && (
+            <SegmentedControl
+              size="xs"
+              mb="xs"
+              className={classes.switch}
+              aria-label={t("familyView.couplesSwitch")}
+              value={String(Math.min(coupleIndex, family.couples.length - 1))}
+              onChange={(value) => setCoupleIndex(Number(value))}
+              data={family.couples.map((each, index) => {
+                const other = each.partner1?.id === person.id ? each.partner2 : each.partner1;
+                return {
+                  value: String(index),
+                  label: nameOf(other) ?? t("relatives.noPartner"),
+                };
+              })}
             />
           )}
+          <div
+            className={`${classes.row} ${classes.couple}`}
+            role="group"
+            aria-label={t("familyView.couple")}
+          >
+            {box(person)}
+            <div className={classes.coupleLink}>
+              <div className={classes.coupleLine} />
+              {couple && (
+                <Text size="xs" c="dimmed" ta="center">
+                  {[t(`familyKinds.${couple.kind}`), formatDate(couple.date)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              )}
+            </div>
+            {partner ? (
+              box(partner)
+            ) : (
+              <EmptyBox
+                label={t("relatives.add.partner")}
+                onClick={() => actions.add(person, "partner", couple?.id ?? null)}
+              />
+            )}
+          </div>
+          {siblingGroup(younger, classes.younger, youngerLabel)}
+          <div className={`${classes.connector} ${classes.down}`} />
         </div>
-        <div className={classes.connector} />
 
         <div className={classes.row} role="group" aria-label={t("relatives.children")}>
           {couple?.children.map((child) =>
-            box(child.person, childNote(couple, [child.relation1, child.relation2])),
+            box(child.person, { note: childNote(couple, [child.relation1, child.relation2]) }),
           )}
           <EmptyBox
             label={t("relatives.add.child")}

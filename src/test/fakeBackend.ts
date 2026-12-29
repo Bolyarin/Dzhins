@@ -12,6 +12,7 @@ import type {
   NewRelative,
   PersonBrief,
   PersonFamily,
+  SiblingBrief,
 } from "../api/families";
 import type { ExportReport, ImportPreview, ImportReport, TextEncoding } from "../api/gedcom";
 import type { ChangeLabel, HistoryAction, HistoryState } from "../api/history";
@@ -1106,8 +1107,15 @@ export class FakeBackend {
       siblings: this.byBirth(siblings, (s) => s.id).map((s) => ({
         person: this.brief(s.id),
         half: s.half,
+        position: this.siblingPosition(s.id, personId),
       })),
     };
+  }
+
+  private siblingPosition(sibling: number, person: number): SiblingBrief["position"] {
+    const [theirs, own] = [this.birthDay(sibling), this.birthDay(person)];
+    if (theirs === null || own === null) return "unknown";
+    return theirs < own || (theirs === own && sibling < person) ? "older" : "younger";
   }
 
   /** Like `add_relative` on the Rust side, without most of its checks. */

@@ -138,7 +138,7 @@ describe("report documents", () => {
         },
         otherNames: [],
         parents: [georgi, mara],
-        siblings: [{ person: stoyanka, half: true }],
+        siblings: [{ person: stoyanka, half: true, position: "older" }],
         couples: [
           {
             family: 10,

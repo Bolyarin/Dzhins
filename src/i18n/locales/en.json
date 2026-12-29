@@ -873,7 +873,12 @@
     "born": "Birth",
     "died": "Death",
     "deceased": "Deceased, no date of death",
-    "whichCouple": "Which couple of {{name}} is the child of?"
+    "whichCouple": "Which couple of {{name}} is the child of?",
+    "halfMark": "half",
+    "noBirthDate": "no date",
+    "siblingsOlder": "Older siblings",
+    "siblingsYounger": "Younger siblings",
+    "siblingsYoungerUndated": "Younger and without a birth date"
   },
   "charts": {
     "generations": "Generations",
