@@ -243,9 +243,9 @@ describe("report documents", () => {
       person: { person: ivan, events: [] },
       otherNames: [],
       clans: [
-        { name: "Ангелови", founder: null },
-        { name: "Желеви", founder: georgi },
-        { name: "Баневи", founder: petko },
+        { name: "Ангелови", note: "", founder: null },
+        { name: "Желеви", note: "От <b>Жельо</b>,\nкойто дошъл от Баня.", founder: georgi },
+        { name: "Баневи", note: "", founder: petko },
       ],
       parents: [],
       siblings: [],
@@ -253,11 +253,13 @@ describe("report documents", () => {
       note: "",
       sources: [],
     };
-    const clans = () => lines(profileDoc(report, ctx)).slice(2, 7);
+    const clans = () => lines(profileDoc(report, ctx)).slice(2, 8);
     expect(clans()).toEqual([
       "Джинсове",
       "Баневи — наследен по бащина линия от Петко Петров (р. 1970)",
       "Желеви — наследен по бащина линия от Георги Петров (1860–1920)",
+      // Plain text with its lines; nothing is drawn for a clan without a description.
+      "От <b>Жельо</b>,\nкойто дошъл от Баня.",
       "Ангелови — добавен ръчно",
       "Събития",
     ]);

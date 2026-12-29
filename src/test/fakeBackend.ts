@@ -789,6 +789,7 @@ export class FakeBackend {
       })),
       clans: (clanHolders(this).get(personId) ?? []).map(({ clanId, founder }) => ({
         name: this.clans.get(clanId)?.name ?? "",
+        note: this.clans.get(clanId)?.note ?? "",
         founder: founder === null ? null : this.brief(founder),
       })),
       parents,

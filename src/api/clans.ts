@@ -8,12 +8,13 @@ import type { LabelColor } from "./relations";
 
 /** Longest clan name (`MAX_CLAN_CHARS` on the Rust side). */
 export const MAX_CLAN_CHARS = 50;
-/** Longest note of a clan (`MAX_CLAN_NOTE_CHARS` on the Rust side). */
+/** Longest description of a clan (`MAX_CLAN_NOTE_CHARS` on the Rust side). */
 export const MAX_CLAN_NOTE_CHARS = 2000;
 
 export interface ClanData {
   name: string;
   color: LabelColor;
+  /** The description: plain text, "" for none. */
   note: string;
 }
 
