@@ -72,8 +72,16 @@ function bySex(g: Gender, male: BgWord, female: BgWord): BgWord {
   return pick(g, male, female, either(male, female));
 }
 
+/** "пра" before a word; a local word's capital moves to the start: "Дедо" — "Прадедо". */
 function prefixed(prefix: string, word: BgWord): BgWord {
-  return w(prefix + word.word, prefix + word.definite);
+  const add = (form: string) =>
+    prefix && /^\p{Lu}/u.test(form)
+      ? prefix.charAt(0).toUpperCase() +
+        prefix.slice(1) +
+        form.charAt(0).toLowerCase() +
+        form.slice(1)
+      : prefix + form;
+  return w(add(word.word), add(word.definite));
 }
 
 /**
