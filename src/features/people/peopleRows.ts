@@ -63,6 +63,7 @@ export const OPTIONAL_COLUMNS = [
   "deathDate",
   "deathPlace",
   "labels",
+  "connection",
   "updatedAt",
 ] as const;
 export type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number];
@@ -83,6 +84,7 @@ export const DEFAULT_COLUMNS: ColumnChoice = {
   deathDate: true,
   deathPlace: false,
   labels: false,
+  connection: false,
   updatedAt: false,
 };
 

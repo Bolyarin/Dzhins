@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PersonData } from "../../api/people";
-import { FakeBackend, nameOf, personData, treeItem } from "../../test/fakeBackend";
+import { FakeBackend, familyData, nameOf, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
 
 function openTree(...people: PersonData[]): FakeBackend {
@@ -188,6 +188,62 @@ describe("people list", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Грешка в базата данни: disk I/O error",
     );
+  });
+});
+
+describe("marks of unconnected people", () => {
+  /** Иван (the main person) with his son; a separate couple; Самуил without relatives. */
+  function openMarkedTree() {
+    const backend = openTree();
+    const [ivan, petar, georgi, maria] = backend.addPeople(
+      personData("Иван", ""),
+      personData("Петър", ""),
+      personData("Георги", ""),
+      personData("Мария", ""),
+      personData("Самуил", ""),
+    ) as [number, number, number, number, number];
+    backend.addFamilies(familyData(ivan, null, [petar]), familyData(georgi, maria, []));
+    backend.mainPerson = ivan;
+  }
+
+  async function choose(option: string) {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("combobox", { name: "Отметка за връзка" }));
+    await user.click(await screen.findByRole("option", { name: option }));
+  }
+
+  it("filters the list by mark", async () => {
+    openMarkedTree();
+    renderApp("/people");
+    await expectNames(["Георги", "Иван", "Мария", "Петър", "Самуил"]);
+
+    await choose("Отделен клон");
+    await expectNames(["Георги", "Мария"]);
+    expect(screen.getByText("2 от 5")).toBeVisible();
+    await choose("Несвързан");
+    await expectNames(["Самуил"]);
+  });
+
+  it("says when nobody has the mark", async () => {
+    openTree(personData("Иван", ""));
+    renderApp("/people");
+    await expectNames(["Иван"]);
+    await choose("Отделен клон");
+    expect(await screen.findByText("Никой няма тази отметка.")).toBeVisible();
+  });
+
+  it("shows the marks in a column of the list", async () => {
+    const user = userEvent.setup();
+    openMarkedTree();
+    renderApp("/people");
+    await expectNames(["Георги", "Иван", "Мария", "Петър", "Самуил"]);
+    await user.click(screen.getByRole("button", { name: "Колони" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Връзка с дървото" }));
+
+    const row = (name: RegExp) => within(screen.getByRole("row", { name }));
+    expect(await screen.findAllByRole("cell", { name: "Отделен клон" })).toHaveLength(2);
+    expect(row(/^Самуил/).getByText("Несвързан")).toBeInTheDocument();
+    expect(row(/^Иван/).queryByText(/Несвързан|Отделен клон/)).not.toBeInTheDocument();
   });
 });
 

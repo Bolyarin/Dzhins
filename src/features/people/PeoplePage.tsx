@@ -22,7 +22,12 @@ import { useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import type { SortingState } from "@tanstack/react-table";
 import { errorMessage } from "../../api/errors";
-import { peopleApi, type PersonSummary } from "../../api/people";
+import {
+  CONNECTION_MARKS,
+  peopleApi,
+  type ConnectionMark,
+  type PersonSummary,
+} from "../../api/people";
 import { matchesKeys, queryKeys } from "../../lib/search";
 import { useFormatDate } from "../dates/dateFormat";
 import { useStoredValue } from "../settings/preferences";
@@ -48,6 +53,8 @@ export function PeoplePage() {
   const labels = useLabels();
   // Only people with this label (spec 6.3).
   const [labelFilter, setLabelFilter] = useState<number | null>(null);
+  // Only people with this mark (spec 6.3).
+  const [markFilter, setMarkFilter] = useState<ConnectionMark | null>(null);
   const navigate = useNavigate();
   const [editor, setEditor] = useState<{ personId: number | null; tab?: EditorTab } | null>(null);
   // A click on a row opens the profile (spec 6.3).
@@ -101,9 +108,10 @@ export function PeoplePage() {
     return rows.filter(
       (row) =>
         (activeLabel === null || row.person.labels.includes(activeLabel)) &&
+        (markFilter === null || row.person.connection === markFilter) &&
         (keys.length === 0 || matchesKeys(row.searchKey, keys)),
     );
-  }, [rows, deferredQuery, activeLabel]);
+  }, [rows, deferredQuery, activeLabel, markFilter]);
 
   if (!ready) {
     return (
@@ -115,7 +123,7 @@ export function PeoplePage() {
   if (!tree) return <Navigate to="/" replace />;
 
   const total = rows.length;
-  const filtering = queryKeys(query).length > 0 || activeLabel !== null;
+  const filtering = queryKeys(query).length > 0 || activeLabel !== null || markFilter !== null;
 
   return (
     <Stack
@@ -170,6 +178,15 @@ export function PeoplePage() {
             w={240}
           />
         )}
+        <Select
+          aria-label={t("connection.filter")}
+          placeholder={t("connection.filterAll")}
+          data={CONNECTION_MARKS.map((mark) => ({ value: mark, label: t(`connection.${mark}`) }))}
+          value={markFilter}
+          onChange={setMarkFilter}
+          clearable
+          w={200}
+        />
       </Group>
 
       {error !== null && (
@@ -198,7 +215,11 @@ export function PeoplePage() {
           <Text c="dimmed" ta="center">
             {query.trim()
               ? t("people.noResults", { query: query.trim() })
-              : t("people.noOneLabelled")}
+              : markFilter === null
+                ? t("people.noOneLabelled")
+                : activeLabel === null
+                  ? t("people.noOneMarked")
+                  : t("people.noOneFiltered")}
           </Text>
         </Paper>
       ) : (

@@ -5,6 +5,7 @@
 
 use super::associations::remove_associations;
 use super::checks::forget_dismissed;
+use super::connections::{ConnectionMark, connection_marks};
 use super::dates::{self, DateValue, date_from_column, date_values};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
 use super::families::{PersonBrief, remove_person_from_families};
@@ -236,6 +237,8 @@ pub struct Person {
     pub photo: Option<ProfilePhoto>,
     /// Label ids (spec 5.12), changed through `set_person_labels`.
     pub labels: Vec<i64>,
+    /// Worked out from the families of the whole file (spec 6.3).
+    pub connection: Option<ConnectionMark>,
 }
 
 /// The date and place of a birth or a death, for the people list.
@@ -265,6 +268,8 @@ pub struct PersonSummary {
     pub updated_at: i64,
     /// Label ids (spec 5.12).
     pub labels: Vec<i64>,
+    /// Not connected to the main tree (spec 6.3).
+    pub connection: Option<ConnectionMark>,
 }
 
 /// What the birth and death events of a person tell (see `list_people`).
@@ -525,6 +530,7 @@ impl TreeFile {
         }
 
         let mut labels = all_person_labels(&self.conn)?;
+        let marks = connection_marks(&self.conn)?;
         let mut people = Vec::new();
         for_everybody(&self.conn, |row| {
             let life = life_events.remove(&row.id).unwrap_or_default();
@@ -538,6 +544,7 @@ impl TreeFile {
                 death: life.death,
                 updated_at: row.updated_at,
                 labels: labels.remove(&row.id).unwrap_or_default(),
+                connection: marks.get(&row.id).copied(),
             });
             Ok(())
         })?;
@@ -609,6 +616,7 @@ impl TreeFile {
             updated_at,
             photo: self.profile_photo(id)?,
             labels: person_labels(&self.conn, id)?,
+            connection: connection_marks(&self.conn)?.remove(&id),
         })
     }
 

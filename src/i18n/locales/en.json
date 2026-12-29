@@ -215,6 +215,8 @@
     "empty": "There is nobody in this tree yet.",
     "noResults": "Nobody matches “{{query}}”.",
     "noOneLabelled": "Nobody has this label.",
+    "noOneMarked": "Nobody has this mark.",
+    "noOneFiltered": "Nobody matches the chosen filters.",
     "unnamed": "(no name)",
     "chooseColumns": "Columns",
     "columns": {
@@ -233,11 +235,20 @@
       "deathDate": "Death",
       "deathPlace": "Place of death",
       "labels": "Labels",
+      "connection": "Link to the tree",
       "updatedAt": "Last changed"
     },
     "sampleData": "Sample data",
     "devOnly": "Development only",
     "addSamples": "Add {{count, number}} made-up people"
+  },
+  "connection": {
+    "filter": "Connection mark",
+    "filterAll": "Everyone",
+    "unconnected": "Unconnected",
+    "unconnectedHint": "Has no parent, partner, child, brother or sister.",
+    "separateBranch": "Separate branch",
+    "separateBranchHint": "Has relatives, but no path to the main person (or to the largest group, if there is no main person)."
   },
   "sex": {
     "male": "Male",

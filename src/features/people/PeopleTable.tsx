@@ -24,6 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { EventSummary, NameFields } from "../../api/people";
 import { compareText } from "../../lib/collation";
+import { ConnectionBadge } from "./ConnectionBadge";
 import classes from "./PeopleTable.module.css";
 import type { ColumnChoice, PersonRow } from "./peopleRows";
 
@@ -76,6 +77,7 @@ const LAYOUT: Record<string, { basis: number; grow: number }> = {
   birthPlace: { basis: 200, grow: 2 },
   deathPlace: { basis: 200, grow: 2 },
   labels: { basis: 200, grow: 1 },
+  connection: { basis: 150, grow: 0 },
   updatedAt: { basis: 170, grow: 0 },
 };
 const DEFAULT_LAYOUT = { basis: 150, grow: 1 };
@@ -184,6 +186,15 @@ function buildColumns(t: TFunction, language: string) {
       ),
       ...byText,
     }),
+    helper.accessor(
+      (row) => (row.person.connection ? t(`connection.${row.person.connection}`) : undefined),
+      {
+        id: "connection",
+        header: t("people.columns.connection"),
+        cell: (info) => <ConnectionBadge mark={info.row.original.person.connection} />,
+        ...byText,
+      },
+    ),
     helper.accessor((row) => row.person.updatedAt, {
       id: "updatedAt",
       header: t("people.columns.updatedAt"),

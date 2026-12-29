@@ -65,6 +65,45 @@ async function openProfile(name: string) {
 }
 
 describe("profile", () => {
+  it("shows the mark of an unconnected person until a parent is added, and again after undo", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree();
+    const [rada] = backend.addPeople(personData("Рада", "Колева", { sex: "female" })) as [number];
+    backend.mainPerson = rada;
+    renderApp(`/people/${rada}`);
+    expect(await screen.findByText("Несвързан")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Семейство" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Редакция на човек" }));
+    await user.click(await dialog.findByRole("button", { name: "Добави баща" }));
+    await user.type(await dialog.findByRole("textbox", { name: "Име" }), "Кольо");
+    await user.click(dialog.getByRole("button", { name: "Добави" }));
+    await dialog.findByRole("button", { name: "Кольо Колев" });
+    await waitFor(() => expect(screen.queryByText("Несвързан")).not.toBeInTheDocument());
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.keyboard("{Control>}z{/Control}");
+    expect(await screen.findByText("Несвързан")).toBeVisible();
+  });
+
+  it("shows the mark of a separate branch and nothing in the main tree", async () => {
+    const { backend, ivan } = openTree();
+    const [rada, kolyo] = backend.addPeople(
+      personData("Рада", "Колева"),
+      personData("Кольо", "Колев"),
+    ) as [number, number];
+    backend.addFamilies(familyData(kolyo, null, [rada]));
+    backend.mainPerson = ivan;
+    const first = renderApp(`/people/${rada}`);
+    expect(await screen.findByText("Отделен клон")).toBeVisible();
+    first.unmount();
+
+    renderApp(`/people/${ivan}`);
+    expect(await screen.findByRole("heading", { name: "Иван Петров", level: 2 })).toBeVisible();
+    expect(screen.queryByText("Отделен клон")).not.toBeInTheDocument();
+  });
+
   it("has Back, which goes to the people list when the profile was opened first", async () => {
     const user = userEvent.setup();
     const { ivan } = openTree();
