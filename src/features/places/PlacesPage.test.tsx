@@ -1,7 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { FakeBackend, eventData, personData, placeData, treeItem } from "../../test/fakeBackend";
+import {
+  FakeBackend,
+  eventData,
+  familyData,
+  personData,
+  placeData,
+  treeItem,
+} from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
 
 /**
@@ -25,9 +32,18 @@ function openTree() {
   return { backend, bulgaria, plovdiv, banya, asenovgrad };
 }
 
+/** Clicks a place in the hierarchy; returns the view with its events. */
+async function viewPlace(name: string, title: string) {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name }));
+  return within(await screen.findByRole("dialog", { name: title }));
+}
+
+/** Clicks a place and then "Редактирай"; returns the form. */
 async function openPlace(name: string) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name }));
+  await user.click(await screen.findByRole("button", { name: "Редактирай" }));
   return within(await screen.findByRole("dialog", { name: "Редакция на място" }));
 }
 
@@ -64,6 +80,166 @@ const visibleCounts = () =>
       within(row).queryByText(/събити[ея]$/)?.textContent ?? null,
     ];
   });
+
+/** България > София > Света Неделя, with events of Иван, Мария and the two as a couple. */
+function openTreeWithEvents() {
+  const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
+  const [bulgaria] = backend.addPlaces(placeData("България", "country")) as [number];
+  const [sofia] = backend.addPlaces(placeData("София", "town", bulgaria)) as [number];
+  const [church] = backend.addPlaces(placeData("Света Неделя", "other", sofia)) as [number];
+  const inYear = (year: number) => ({ kind: "plain", start: { year } }) as const;
+  const [ivan, maria] = backend.addPeople(
+    personData("Иван", "Петров", {
+      events: [
+        eventData("residence", null, { id: sofia }),
+        eventData("death", inYear(1960), { id: sofia }),
+        eventData("birth", inYear(1890), { id: sofia }),
+      ],
+    }),
+    personData("Мария", "Петрова", {
+      events: [eventData("baptism", inYear(1895), { id: church })],
+    }),
+  ) as [number, number];
+  backend.addFamilies(
+    familyData(ivan, maria, [], {
+      events: [{ ...eventData("civil_marriage", inYear(1915), { id: church }), bothRites: true }],
+    }),
+  );
+  return { backend, bulgaria, sofia, church, ivan, maria };
+}
+
+const rowTexts = (dialog: Awaited<ReturnType<typeof viewPlace>>) =>
+  dialog
+    .getAllByRole("listitem")
+    .map((item) => [...item.children].map((line) => line.textContent).join(" | "));
+
+describe("events of a place", () => {
+  it("lists the events in the place and in the places inside it, by date", async () => {
+    openTreeWithEvents();
+    renderApp("/places");
+
+    const dialog = await viewPlace("София", "София, България");
+    expect(await dialog.findByText("5 събития: 3 тук, 2 в местата в него")).toBeVisible();
+    expect(dialog.getByText("град")).toBeVisible();
+    expect(dialog.getByRole("list", { name: "Събития в „София“" })).toBeVisible();
+    expect(rowTexts(dialog)).toEqual([
+      "Иван Петров | Раждане · 1890",
+      "Мария Петрова | Кръщене · 1895 · Света Неделя",
+      "Иван Петров и Мария Петрова | Граждански и църковен брак · 1915 · Света Неделя",
+      "Иван Петров | Смърт · 1960",
+      "Иван Петров | Местоживеене",
+    ]);
+    // Read-only: the form opens only with the button.
+    expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("shows a plain count for a place with only its own events", async () => {
+    const user = userEvent.setup();
+    openTreeWithEvents();
+    renderApp("/places");
+
+    await user.click(await screen.findByRole("button", { name: "Разгъни всички" }));
+    const dialog = await viewPlace("Света Неделя", "Света Неделя, София, България");
+    expect(await dialog.findByText("2 събития")).toBeVisible();
+    expect(rowTexts(dialog)[0]).toBe("Мария Петрова | Кръщене · 1895");
+  });
+
+  it("links each partner of a couple to their own profile", async () => {
+    const user = userEvent.setup();
+    const { ivan, maria } = openTreeWithEvents();
+    renderApp("/places");
+
+    const dialog = await viewPlace("София", "София, България");
+    const couple = within((await dialog.findAllByRole("listitem"))[2] as HTMLElement);
+    expect(couple.getByRole("link", { name: "Иван Петров" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(new RegExp(`/people/${ivan}$`)),
+    );
+    const link = couple.getByRole("link", { name: "Мария Петрова" });
+    expect(link).toHaveAttribute("href", expect.stringMatching(new RegExp(`/people/${maria}$`)));
+    await user.click(link);
+    expect(await screen.findByRole("heading", { name: "Мария Петрова" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says when a place has no events and still offers to edit it", async () => {
+    const user = userEvent.setup();
+    openTree();
+    renderApp("/places");
+
+    await expandPlovdiv();
+    const dialog = await viewPlace("Асеновград", "Асеновград, Пловдив, България");
+    expect(await dialog.findByText("Не се използва в събития.")).toBeVisible();
+    expect(dialog.queryByRole("list")).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Редактирай" }));
+    const form = within(await screen.findByRole("dialog", { name: "Редакция на място" }));
+    expect(await form.findByRole("textbox", { name: "Име" })).toHaveValue("Асеновград");
+  });
+
+  it("opens with Enter and gives the focus back to the place, also after the form", async () => {
+    const user = userEvent.setup();
+    openTree();
+    renderApp("/places");
+
+    const row = await screen.findByRole("button", { name: "Пловдив" });
+    row.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Пловдив, България" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(row).toHaveFocus());
+
+    const form = await openPlace("Пловдив");
+    await waitFor(() => expect(form.getByRole("textbox", { name: "Име" })).toHaveFocus());
+    await user.click(form.getByRole("button", { name: "Отказ" }));
+    await waitFor(() => expect(row).toHaveFocus());
+
+    // "Add place" gets the focus back itself, not the place opened before it.
+    const add = screen.getByRole("button", { name: "Добави място" });
+    await user.click(add);
+    await user.click(await screen.findByRole("button", { name: "Отказ" }));
+    await waitFor(() => expect(add).toHaveFocus());
+  });
+
+  it("opens from a link, and its form can be closed", async () => {
+    const user = userEvent.setup();
+    const { sofia } = openTreeWithEvents();
+    renderApp(`/places?place=${sofia}`);
+
+    const dialog = within(await screen.findByRole("dialog", { name: "София, България" }));
+    await user.click(await dialog.findByRole("button", { name: "Редактирай" }));
+    const form = within(await screen.findByRole("dialog", { name: "Редакция на място" }));
+    await user.click(await form.findByRole("button", { name: "Отказ" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("shows an error when the events cannot be loaded", async () => {
+    const { backend } = openTreeWithEvents();
+    backend.failNext("place_events", "recordNotFound");
+    renderApp("/places");
+
+    const dialog = await viewPlace("София", "София, България");
+    expect(await dialog.findByRole("alert")).toBeVisible();
+  });
+
+  it("keeps only the visible rows of a long list in the page", async () => {
+    const { backend, bulgaria } = openTree();
+    backend.addPeople(
+      ...Array.from({ length: 800 }, (_, position) =>
+        personData("Човек", String(position), {
+          events: [eventData("residence", null, { id: bulgaria })],
+        }),
+      ),
+    );
+    renderApp("/places");
+
+    const dialog = await viewPlace("България", "България");
+    expect(await dialog.findByText("801 събития: 800 тук, 1 в местата в него")).toBeVisible();
+    const rows = dialog.getAllByRole("listitem");
+    expect(rows.length).toBeLessThan(50);
+    expect(rows[0]).toHaveAttribute("aria-setsize", "801");
+  });
+});
 
 describe("places view", () => {
   it("shows the places as a hierarchy that opens and closes", async () => {

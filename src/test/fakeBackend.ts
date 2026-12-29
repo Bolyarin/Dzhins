@@ -41,7 +41,7 @@ import {
   type PersonSummary,
   type SelectionStep,
 } from "../api/people";
-import type { Place, PlaceData, PlaceKind, PlaceSummary } from "../api/places";
+import type { Place, PlaceData, PlaceEvent, PlaceKind, PlaceSummary } from "../api/places";
 import type { Association, AssociationData, Label, LabelData } from "../api/relations";
 import type { Issue, IssueEvent, IssueKind } from "../api/checks";
 import type { DuplicateKind, PersonMerge, PlaceMerge, SourceMerge } from "../api/duplicates";
@@ -1315,9 +1315,12 @@ export class FakeBackend {
     return place;
   }
 
-  private eventsAt(
-    placeId: number,
-  ): { personId: number | null; familyId: number | null; names: NameFields[]; event: EventData }[] {
+  private eventsAt(placeId: number): {
+    personId: number | null;
+    familyId: number | null;
+    people: PlaceEvent["people"];
+    event: EventData;
+  }[] {
     const at = (event: EventData) =>
       event.place !== null && "id" in event.place && event.place.id === placeId;
     return [
@@ -1325,7 +1328,7 @@ export class FakeBackend {
         person.events.filter(at).map((event) => ({
           personId: person.id,
           familyId: null,
-          names: [{ ...person.name }],
+          people: [{ id: person.id, name: { ...person.name } }],
           event,
         })),
       ),
@@ -1333,9 +1336,9 @@ export class FakeBackend {
         family.events.filter(at).map((event) => ({
           personId: null,
           familyId: family.id,
-          names: [family.partner1, family.partner2]
+          people: [family.partner1, family.partner2]
             .filter((id): id is number => id !== null)
-            .map((id) => ({ ...this.getPerson(id).name })),
+            .map((id) => ({ id, name: { ...this.getPerson(id).name } })),
           event,
         })),
       ),
@@ -1737,10 +1740,10 @@ export class FakeBackend {
       case "get_place": {
         const place: Place = {
           ...structuredClone(this.getPlace(id)),
-          usage: this.eventsAt(id).map(({ personId, familyId, names, event }) => ({
+          usage: this.eventsAt(id).map(({ personId, familyId, people, event }) => ({
             personId,
             familyId,
-            names,
+            names: people.map(({ name }) => name),
             kind: event.kind,
             customKind: event.customKind,
             bothRites: event.bothRites,
@@ -1748,6 +1751,37 @@ export class FakeBackend {
           })),
         };
         return place;
+      }
+      case "place_events": {
+        this.getPlace(id);
+        const inside = [id];
+        for (const parent of inside) {
+          for (const place of this.places.values()) {
+            if (place.parentId === parent) inside.push(place.id);
+          }
+        }
+        const day = ({ date }: PlaceEvent) =>
+          date?.start
+            ? dayNumber(
+                date.calendar ?? "gregorian",
+                date.start.year,
+                date.start.month ?? 1,
+                date.start.day ?? 1,
+              )
+            : Infinity;
+        return inside
+          .flatMap((placeId) =>
+            this.eventsAt(placeId).map(({ people, event }): PlaceEvent => ({
+              id: event.id as number,
+              placeId,
+              people,
+              kind: event.kind,
+              customKind: event.customKind,
+              bothRites: event.bothRites,
+              date: event.date,
+            })),
+          )
+          .sort((a, b) => (day(a) === day(b) ? a.id - b.id : day(a) - day(b)));
       }
       case "create_place": {
         let newId = 0;

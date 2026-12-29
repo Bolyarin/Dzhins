@@ -58,6 +58,20 @@ export interface PlaceUse {
   date: DateValue | null;
 }
 
+/** An event at a place or at a place inside it, shown in the view of the place. */
+export interface PlaceEvent {
+  id: number;
+  /** Where it happened: the place itself or a place inside it. */
+  placeId: number;
+  /** The person the event belongs to, or each partner of the couple. */
+  people: { id: number; name: NameFields }[];
+  kind: EventKind;
+  customKind: string;
+  /** One event for a civil and a church marriage. */
+  bothRites: boolean;
+  date: DateValue | null;
+}
+
 export interface Place extends PlaceData {
   id: number;
   /** The events at this place, by date. */
@@ -80,6 +94,8 @@ export interface PlaceSummary {
 export const placesApi = {
   list: () => invoke<PlaceSummary[]>("list_places"),
   get: (id: number) => invoke<Place>("get_place", { id }),
+  /** The events at a place and at every place inside it, by date (undated last). */
+  events: (id: number) => invoke<PlaceEvent[]>("place_events", { id }),
   create: (place: PlaceData) => invoke<Edited<number>>("create_place", { place }),
   update: (id: number, place: PlaceData) => invoke<HistoryState>("update_place", { id, place }),
   delete: (id: number) => invoke<HistoryState>("delete_place", { id }),
