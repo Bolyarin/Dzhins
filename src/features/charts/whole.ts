@@ -20,6 +20,10 @@ const BUS_STAGGER = [0, -10, 10];
 /** Above siblings with unknown parents: their line, closer than the lines of the couples, and its stub. */
 const SIBLING_BUS = 12;
 const SIBLING_STUB = 6;
+/** Between the lines of such families that overlap in a row; more than a stub. */
+const SIBLING_LANE = 10;
+/** The least space between a stub and the lines of others that come down to the row. */
+const STUB_CLEAR = 12;
 /** Rounds of ordering the rows and of moving the groups under their parents. */
 const ORDER_SWEEPS = 4;
 const PLACE_SWEEPS = 4;
@@ -188,6 +192,135 @@ function siblingUnits(row: Group[], siblings: number[][]): Group[][] {
     units.push(unit);
   }
   return units;
+}
+
+/** Where a person is: the start along the row, the row and the group. */
+interface Spot {
+  b: number;
+  r: number;
+  group: Group;
+}
+
+/** The horizontal part of a line in a row; lane 0 is the closest to the boxes. */
+interface Span {
+  from: number;
+  to: number;
+  lane: number;
+}
+
+/** The line that joins siblings with unknown parents; `b` are middles of boxes. */
+interface SiblingLine {
+  family: WholeTree["families"][number];
+  siblings: { id: number; b: number; r: number }[];
+  /** The row of the oldest generation, with the stub. */
+  top: number;
+  stub: number;
+  /** Where the line goes down to siblings in other rows (reached by a shorter path). */
+  beside: number;
+  /** The horizontal part in each row. */
+  spans: Map<number, Span>;
+}
+
+/** Different lanes for lines that overlap; the shorter ones are closer to the boxes. */
+function setLanes(spans: Span[]) {
+  spans.sort((a, b) => a.to - a.from - (b.to - b.from) || a.from - b.from);
+  spans.forEach((span, index) => {
+    const taken = new Set<number>();
+    for (const other of spans.slice(0, index)) {
+      if (other.from <= span.to && span.from <= other.to) taken.add(other.lane);
+    }
+    while (taken.has(span.lane)) span.lane++;
+  });
+}
+
+/**
+ * The lines of the families without partners (spec 6.13). Lines that overlap in a row are
+ * in different lanes, and no stub is at a line that comes down to someone else.
+ */
+function siblingLines(
+  families: WholeTree["families"],
+  spots: Map<number, Spot>,
+  boxBreadth: number,
+  groupWidth: (group: Group) => number,
+): SiblingLine[] {
+  const lines: SiblingLine[] = [];
+  // The families of the lines that come down in each row, by place in steps of STUB_CLEAR.
+  type Family = WholeTree["families"][number];
+  const drops = new Map<number, Map<number, { b: number; family: Family }[]>>();
+  const drop = (r: number, b: number, family: Family) => {
+    const row = drops.get(r) ?? new Map<number, { b: number; family: Family }[]>();
+    drops.set(r, row);
+    const step = Math.floor(b / STUB_CLEAR);
+    const list = row.get(step);
+    if (list) list.push({ b, family });
+    else row.set(step, [{ b, family }]);
+  };
+  const besideGroup = new Map<Group, number>();
+  for (const family of families) {
+    const siblings: SiblingLine["siblings"] = [];
+    let last: Spot | undefined;
+    for (const id of family.children) {
+      const spot = spots.get(id);
+      if (!spot) continue;
+      const b = spot.b + boxBreadth / 2;
+      siblings.push({ id, b, r: spot.r });
+      drop(spot.r, b, family);
+      if (!last || spot.r < last.r || (spot.r === last.r && spot.b > last.b)) last = spot;
+    }
+    if (family.partners.length > 0 || siblings.length < 2 || !last) continue;
+    const top = last.r;
+    const lowest = siblings.reduce((r, sibling) => Math.max(r, sibling.r), top);
+    let beside = Number.NaN;
+    if (lowest > top) {
+      // After the whole group, because the line of a couple to its children is inside it.
+      const before = besideGroup.get(last.group) ?? 0;
+      besideGroup.set(last.group, before + 1);
+      beside = last.group.b + groupWidth(last.group) + Math.min(12 + before * 8, GROUP_GAP - 8);
+      for (let r = top; r <= lowest; r++) drop(r, beside, family);
+    }
+    lines.push({ family, siblings, top, stub: 0, beside, spans: new Map() });
+  }
+
+  const spansAt = new Map<number, Span[]>();
+  for (const line of lines) {
+    const inTop = line.siblings.filter(({ r }) => r === line.top).map(({ b }) => b);
+    const middle = (Math.min(...inTop) + Math.max(...inTop)) / 2;
+    const row = drops.get(line.top);
+    const free = (b: number) => {
+      const step = Math.floor(b / STUB_CLEAR);
+      return ![step - 1, step, step + 1].some((near) =>
+        row
+          ?.get(near)
+          ?.some((other) => other.family !== line.family && Math.abs(other.b - b) < STUB_CLEAR),
+      );
+    };
+    line.stub = [0, 1, -1, 2, -2].map((step) => middle + step * STUB_CLEAR).find(free) ?? middle;
+    for (const r of new Set(line.siblings.map((sibling) => sibling.r))) {
+      const places = line.siblings.filter((sibling) => sibling.r === r).map(({ b }) => b);
+      if (r === line.top) places.push(line.stub);
+      if (!Number.isNaN(line.beside)) places.push(line.beside);
+      const span = { from: Math.min(...places), to: Math.max(...places), lane: 0 };
+      line.spans.set(r, span);
+      const list = spansAt.get(r);
+      if (list) list.push(span);
+      else spansAt.set(r, [span]);
+    }
+  }
+  for (const spans of spansAt.values()) {
+    spans.sort((a, b) => a.from - b.from);
+    for (let start = 0; start < spans.length;) {
+      // The lines that overlap, directly or through others.
+      let end = start;
+      let to = -Infinity;
+      while (end < spans.length && (end === start || (spans[end] as Span).from <= to)) {
+        to = Math.max(to, (spans[end] as Span).to);
+        end++;
+      }
+      setLanes(spans.slice(start, end));
+      start = end;
+    }
+  }
+  return lines;
 }
 
 /**
@@ -393,10 +526,33 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
     }
   }
 
+  const spots = new Map<number, Spot>();
+  rows.forEach((row, r) => {
+    for (const group of row) {
+      group.members.forEach((id, index) =>
+        spots.set(id, { b: group.b + memberOffset(index), r, group }),
+      );
+    }
+  });
+  const siblingsLines = siblingLines(data.families, spots, boxBreadth, groupWidth);
+  // More room above a row where such lines overlap, so that they stay under those of the couples.
+  const extra = rows.map(() => 0);
+  for (const { spans } of siblingsLines) {
+    for (const [r, { lane }] of spans) {
+      extra[r] = Math.max(extra[r] as number, lane * SIBLING_LANE);
+    }
+  }
+  const depths: number[] = [];
+  rows.forEach((_, r) => {
+    depths.push(
+      r === 0 ? 0 : (depths[r - 1] as number) + boxDepth + ROW_GAP + (extra[r] as number),
+    );
+  });
+
   const boxes: PlacedBox[] = [];
   const at = new Map<number, { b: number; d: number }>();
   rows.forEach((row, r) => {
-    const d = r * (boxDepth + ROW_GAP);
+    const d = depths[r] as number;
     for (const group of row) {
       group.members.forEach((id, index) => {
         const person = byId.get(id);
@@ -450,7 +606,7 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
       const to = at.get(child);
       if (!to) continue;
       const middle = to.b + boxBreadth / 2;
-      const bus = to.d - ROW_GAP / 2 + stagger;
+      const bus = to.d - (extra[spots.get(child)?.r ?? 0] as number) - ROW_GAP / 2 + stagger;
       links.push({
         key: `child:${family.id}:${child}`,
         ...frame.line([anchor, [anchor[0], bus], [middle, bus], [middle, to.d]]),
@@ -459,33 +615,21 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
   }
 
   // Siblings with unknown parents: a line above them with a short stub, and no parent.
-  for (const family of data.families) {
-    if (family.partners.length > 0) continue;
-    const siblings = family.children
-      .map((id) => ({ id, place: at.get(id) }))
-      .filter((s): s is { id: number; place: { b: number; d: number } } => s.place !== undefined);
-    if (siblings.length < 2) continue;
-    const top = Math.min(...siblings.map(({ place }) => place.d));
-    const oldestRow = siblings.filter(({ place }) => place.d === top).map(({ place }) => place.b);
-    const [first, last] = [Math.min(...oldestRow), Math.max(...oldestRow)];
-    const middle = (first + last + boxBreadth) / 2;
-    const bus = top - SIBLING_BUS;
+  for (const { family, siblings, top, stub, beside, spans } of siblingsLines) {
+    const busAt = (r: number) =>
+      (depths[r] as number) - SIBLING_BUS - (spans.get(r)?.lane ?? 0) * SIBLING_LANE;
+    const bus = busAt(top);
     links.push({
       key: `siblings:${family.id}`,
       ...frame.line([
-        [middle, bus - SIBLING_STUB],
-        [middle, bus],
+        [stub, bus - SIBLING_STUB],
+        [stub, bus],
       ]),
     });
-    for (const { id, place } of siblings) {
-      const own = place.b + boxBreadth / 2;
-      const points: [number, number][] = [[middle, bus]];
-      if (place.d !== top) {
-        // In another row (reached by a shorter path): down beside the last of the siblings.
-        const beside = last + boxBreadth + PARTNER_GAP / 2;
-        points.push([beside, bus], [beside, place.d - SIBLING_BUS]);
-      }
-      points.push([own, place.d - SIBLING_BUS], [own, place.d]);
+    for (const { id, b, r } of siblings) {
+      const points: [number, number][] = [[stub, bus]];
+      if (r !== top) points.push([beside, bus], [beside, busAt(r)]);
+      points.push([b, busAt(r)], [b, depths[r] as number]);
       links.push({ key: `sibling:${family.id}:${id}`, ...frame.line(points) });
     }
   }

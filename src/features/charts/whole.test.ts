@@ -178,6 +178,159 @@ describe("the whole tree", () => {
     expect(rowOf(layout, 1)).toEqual([1, 3, 2, 5, 4, 6]);
   });
 
+  type Part = { family: string; x0: number; x1: number; y0: number; y1: number };
+  /** The straight parts of the lines whose key starts so. */
+  const parts = (layout: ChartLayout, prefix: string): Part[] =>
+    layout.links
+      .filter((l) => l.key.startsWith(prefix))
+      .flatMap((l) => {
+        const found: Part[] = [];
+        let [x, y] = [0, 0];
+        for (const [, command, rest] of l.path.matchAll(/([MLHV])([^MLHV]*)/g)) {
+          const values = (rest as string)
+            .trim()
+            .split(/[\s,]+/)
+            .map(Number);
+          const from = [x, y] as [number, number];
+          if (command === "H") x = values[0] as number;
+          else if (command === "V") y = values[0] as number;
+          else [x, y] = values as [number, number];
+          if (command === "M") continue;
+          found.push({
+            family: l.key.split(":")[1] as string,
+            x0: Math.min(from[0], x),
+            x1: Math.max(from[0], x),
+            y0: Math.min(from[1], y),
+            y1: Math.max(from[1], y),
+          });
+        }
+        return found;
+      });
+
+  /** The lines of different families without partners do not merge, nor with those of couples. */
+  function expectSeparateLines(layout: ChartLayout) {
+    const siblings = parts(layout, "sibling:");
+    const others = [...siblings, ...parts(layout, "child:")];
+    const horizontal = (part: Part) => part.y0 === part.y1 && part.x1 > part.x0;
+    expect(siblings.filter(horizontal).length).toBeGreaterThan(0);
+    for (const a of siblings.filter(horizontal)) {
+      for (const b of others.filter(horizontal)) {
+        if (a.family === b.family || a.y0 !== b.y0) continue;
+        expect(a.x1 < b.x0 || b.x1 < a.x0, `${a.family} and ${b.family} merge`).toBe(true);
+      }
+    }
+    for (const stub of parts(layout, "siblings:")) {
+      for (const b of others) {
+        if (stub.family === b.family) continue;
+        const touches = b.x0 <= stub.x1 && stub.x0 <= b.x1 && b.y0 <= stub.y1 && stub.y0 <= b.y1;
+        expect(touches, `the stub of ${stub.family} is on a line of ${b.family}`).toBe(false);
+      }
+    }
+  }
+
+  const family = (id: number, partners: number[], children: number[] = []) => ({
+    id,
+    partners,
+    children,
+  });
+  const range = (count: number) => Array.from({ length: count }, (_, i) => person(i + 1));
+
+  it.each<[string, WholeTree]>([
+    [
+      "two brothers married to two sisters",
+      {
+        people: range(6),
+        families: [
+          family(1, [], [1, 2, 3]),
+          family(2, [], [4, 5, 6]),
+          family(3, [2, 5]),
+          family(4, [3, 6]),
+        ],
+      },
+    ],
+    [
+      "two families of two, married to each other",
+      {
+        people: range(4),
+        families: [
+          family(1, [], [1, 2]),
+          family(2, [], [3, 4]),
+          family(3, [1, 3]),
+          family(4, [2, 4]),
+        ],
+      },
+    ],
+    [
+      "three siblings married into three families",
+      {
+        people: range(9),
+        families: [
+          family(1, [], [1, 2, 3]),
+          family(2, [], [4, 5]),
+          family(3, [], [6, 7]),
+          family(4, [], [8, 9]),
+          family(5, [1, 4]),
+          family(6, [2, 6]),
+          family(7, [3, 8]),
+        ],
+      },
+    ],
+    [
+      "overlapping families below couples with children",
+      {
+        // 1 + 3 and 2 + 4 as above; 3 and 4 have half siblings by known parents.
+        people: range(12),
+        families: [
+          family(1, [], [1, 2]),
+          family(2, [], [3, 4]),
+          family(3, [1, 3], [5]),
+          family(4, [2, 4], [6]),
+          family(5, [7, 8], [3, 9]),
+          family(6, [10, 11], [4, 12]),
+        ],
+      },
+    ],
+  ])("keeps the lines of overlapping families apart: %s", (_, data) => {
+    const layout = layoutWhole(data);
+    expect(layout.boxes).toHaveLength(data.people.length);
+    expectNoOverlaps(layout);
+    expectSeparateLines(layout);
+    const row = layout.boxes.filter((b) => b.y === box(layout, 1).y);
+    const heights = parts(layout, "sibling:").filter((p) => p.y0 === p.y1 && p.x1 > p.x0);
+    expect(new Set(heights.map((p) => p.y0)).size).toBeGreaterThan(1);
+    // All of them are above the boxes and below the row before.
+    for (const { y0 } of heights) {
+      expect(y0).toBeLessThan((row[0] as { y: number }).y);
+      for (const b of layout.boxes) expect(y0 > b.y && y0 < b.y + b.height).toBe(false);
+    }
+  });
+
+  it("keeps the lines apart when siblings are in different generations", () => {
+    // 3 is the daughter of 1 + 4 and was married to both her uncles: 2, a brother of 1,
+    // and 5, a brother of 4. Seen from her they are in her generation. 6 is her sister.
+    const layout = layoutWhole({
+      people: [3, 1, 2, 4, 5, 6].map((id) => person(id)),
+      families: [
+        family(1, [], [1, 2]),
+        family(2, [], [4, 5]),
+        family(3, [1, 4], [3, 6]),
+        family(4, [2, 3]),
+        family(5, [3, 5]),
+      ],
+    });
+    expect(box(layout, 2).y).toBeGreaterThan(box(layout, 1).y);
+    expect(box(layout, 5).y).toBeGreaterThan(box(layout, 4).y);
+    expectNoOverlaps(layout);
+    expectSeparateLines(layout);
+    // The lines down are not on the line from the couple to its children, nor on each other.
+    const down = [...parts(layout, "sibling:"), ...parts(layout, "child:")].filter(
+      (p) => p.x0 === p.x1 && p.y1 > p.y0 && p.y1 - p.y0 > 40,
+    );
+    const xs = new Map(down.map((p) => [`${p.family}:${p.x0}`, p.x0]));
+    expect(xs.size).toBeGreaterThanOrEqual(2);
+    expect(new Set(xs.values()).size).toBe(xs.size);
+  });
+
   it("lays out thousands of siblings with unknown parents quickly", () => {
     // Everyone's partner is one of three siblings with unknown parents; each couple has
     // three children.
