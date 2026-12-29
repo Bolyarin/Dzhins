@@ -227,6 +227,39 @@ describe("the media view", () => {
     expect(await screen.findByText("3 файла са изнесени в D:\\Архив.")).toBeInTheDocument();
   });
 
+  it("does not open a program, but saves it where the user chooses", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree();
+    const [program] = backend.addMedia(mediaData("снимка.jpg.exe")) as [number];
+    renderApp("/media");
+
+    await user.click(within(await gallery()).getByRole("listitem", { name: "снимка.jpg.exe" }));
+    const dialog = await screen.findByRole("dialog", { name: "Медия" });
+    await user.click(await within(dialog).findByRole("button", { name: "Отвори" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Този вид файл не се отваря от Джинс, за да не се пусне програма. Можеш да го запазиш и да го провериш.",
+    );
+
+    // Cancelling the dialog saves nothing and keeps the message.
+    backend.dialogResult = null;
+    await user.click(within(alert).getByRole("button", { name: "Запази като…" }));
+    await waitFor(() => expect(backend.callsTo("plugin:dialog|save")).toHaveLength(1));
+    expect(backend.callsTo("save_media")).toEqual([]);
+
+    backend.dialogResult = "D:\\Архив\\снимка.jpg.exe";
+    await user.click(within(alert).getByRole("button", { name: "Запази като…" }));
+    await waitFor(() =>
+      expect(backend.callsTo("save_media")).toEqual([
+        { id: program, path: "D:\\Архив\\снимка.jpg.exe" },
+      ]),
+    );
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      "Файлът е запазен в D:\\Архив\\снимка.jpg.exe.",
+    );
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("says when the tree has no media", async () => {
     new FakeBackend([treeItem("Празно", { isOpen: true })]).install();
     renderApp("/media");

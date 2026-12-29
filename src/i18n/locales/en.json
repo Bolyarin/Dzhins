@@ -913,6 +913,8 @@
       "place": "Place",
       "description": "Description"
     },
+    "saveAs": "Save as…",
+    "saved": "The file is saved to {{path}}.",
     "viewFull": "Show full screen",
     "closeFull": "Close",
     "linkedWith": "Linked with",
@@ -1228,6 +1230,7 @@
     "recordNotFound": "This record no longer exists. It may have been deleted.",
     "invalidInput": "The data cannot be saved: {{details}}",
     "notGedcom": "The file is not GEDCOM: {{details}}",
+    "blockedType": "Dzhins does not open this type of file, so that no program runs. You can save it and check it.",
     "io": "File error: {{details}}",
     "database": "Database error: {{details}}",
     "unknown": "Unexpected error: {{details}}",

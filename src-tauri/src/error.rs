@@ -40,6 +40,8 @@ pub enum ErrorCode {
     InvalidInput,
     /// The file to import is not GEDCOM (nor a GEDZIP or ZIP with a `.ged` in it).
     NotGedcom,
+    /// A media file of this type is not opened, so that no program from a tree runs.
+    BlockedType,
     /// Any other file system error.
     Io,
     /// Any other database error.

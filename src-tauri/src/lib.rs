@@ -184,6 +184,7 @@ pub fn run() {
             commands::media::set_profile_photo,
             commands::media::media_link_targets,
             commands::media::open_media,
+            commands::media::save_media,
             commands::media::export_media,
             commands::people::history_state,
             commands::people::undo,

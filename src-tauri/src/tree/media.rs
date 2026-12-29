@@ -494,6 +494,33 @@ pub fn safe_file_name(name: &str, id: i64) -> String {
     }
 }
 
+/// The only types Windows is asked to open (spec 5.8): none of them runs as a program.
+const OPENABLE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif",
+    "pdf", "mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus", "wma", "mp4", "m4v", "mov",
+    "avi", "mkv", "webm", "wmv", "mpg", "mpeg", "3gp", "txt", "rtf", "doc", "docx", "odt", "xls",
+    "xlsx", "ods",
+];
+
+/// Whether a file written under `name` (see [`safe_file_name`]) may be opened.
+fn is_openable(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        OPENABLE_EXTENSIONS
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(extension))
+    })
+}
+
+/// Marks a file as downloaded from the internet (zone 3), so that Windows and Office
+/// treat it with care. File systems without streams cannot keep the mark.
+fn mark_of_the_web(path: &Path) {
+    if cfg!(windows) {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
+
 /// "IMG.jpg", or "IMG (2).jpg", "IMG (3).jpg"… if that name is taken in `folder` or
 /// in `used` (compared ignoring case, as Windows does).
 fn unique_name(folder: &Path, name: &str, used: &mut HashSet<String>) -> PathBuf {
@@ -1282,6 +1309,7 @@ impl TreeFile {
 
     /// Writes a media item's file to the temporary folder of this tree (deleted when
     /// the tree closes) and returns its path, for opening it in another program.
+    /// Fails with [`ErrorCode::BlockedType`] for a type that is not safe to open.
     pub fn temp_copy(&mut self, id: i64) -> AppResult<PathBuf> {
         let (file_id, file_name, sha256): (i64, String, Vec<u8>) = self
             .conn
@@ -1293,11 +1321,15 @@ impl TreeFile {
             )
             .optional()?
             .ok_or_else(|| missing("media", id))?;
+        let name = safe_file_name(&file_name, id);
+        if !is_openable(&name) {
+            return Err(AppError::new(ErrorCode::BlockedType, name));
+        }
         let folder = self
             .temp_folder
             .get_or_insert_with(new_temp_folder)
             .join(&file_key(&sha256)[..16]);
-        let path = folder.join(safe_file_name(&file_name, id));
+        let path = folder.join(name);
         if !path.is_file() {
             fs::create_dir_all(&folder)?;
             // Written under another name first, so a half-written copy is never opened.
@@ -1307,9 +1339,44 @@ impl TreeFile {
             out.into_inner()
                 .map_err(|error| error.into_error())?
                 .sync_all()?;
+            // The mark stays with the file when it is renamed.
+            mark_of_the_web(&partial);
             fs::rename(&partial, &path)?;
         }
         Ok(path)
+    }
+
+    /// Writes a media item's file to `path`, the place the user chose. Nothing is
+    /// replaced unless the whole file could be written.
+    pub fn save_media(&self, id: i64, path: &Path) -> AppResult<()> {
+        if !path.is_absolute() {
+            return Err(AppError::new(
+                ErrorCode::InvalidInput,
+                format!("not a full path: {}", path.display()),
+            ));
+        }
+        let file_id: i64 = self
+            .conn
+            .query_row("SELECT file_id FROM media WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| missing("media", id))?;
+        let mut partial = path.as_os_str().to_owned();
+        partial.push(".partial");
+        let partial = PathBuf::from(partial);
+        let mut out = io::BufWriter::new(File::create_new(&partial)?);
+        let written = self
+            .write_file(file_id, &mut out)
+            .and_then(|()| Ok(out.flush()?))
+            .and_then(|()| {
+                drop(out);
+                Ok(fs::rename(&partial, path)?)
+            });
+        if written.is_err() {
+            let _ = fs::remove_file(&partial);
+        }
+        written
     }
 
     /// Writes the file of every media item into `folder` under its original name.
@@ -2463,6 +2530,139 @@ mod tests {
         assert_eq!(tree.temp_copy(id).unwrap(), copy, "made once");
         tree.close().unwrap();
         assert!(!copy.exists());
+    }
+
+    fn add_named(tree: &mut TreeFile, dir: &Path, name: &str) -> i64 {
+        let path = data_file(dir, "source.bin", b"@echo off");
+        let facts = inspect_file(&path).unwrap();
+        let file = StoredFile {
+            file_id: tree.store_file(&path, &facts).unwrap(),
+            // As an imported or shared tree may name it.
+            file_name: name.into(),
+            kind: facts.kind,
+        };
+        tree.create_media(vec![file], None).unwrap()[0]
+    }
+
+    #[test]
+    fn only_safe_types_are_openable() {
+        for name in [
+            "a.jpg",
+            "a.JPEG",
+            "a.pdf",
+            "a.Mp4",
+            "a.docx",
+            "a.ods",
+            "a.exe.txt",
+            ".png",
+        ] {
+            assert!(is_openable(name), "{name}");
+        }
+        for name in [
+            "a.exe",
+            "a.EXE",
+            "a.jpg.exe",
+            "a.bat",
+            "a.cmd",
+            "a.lnk",
+            "a.hta",
+            "a.js",
+            "a.vbs",
+            "a.ps1",
+            "a.scr",
+            "a.msi",
+            "a.url",
+            "a.html",
+            "a.svg",
+            "a.docm",
+            "a.zip",
+            "jpg",
+            "a",
+            "a.",
+            "a.jpg ",
+            "a.jpg\u{a0}",
+            "a.ex\u{435}",
+            "",
+        ] {
+            assert!(!is_openable(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_program_in_a_tree_gets_no_copy_to_open() {
+        let (dir, mut tree) = new_tree();
+        let long = format!("{}.jpg.exe", "a".repeat(MAX_FILE_NAME_CHARS - 8));
+        for name in [
+            "run.bat",
+            "снимка.jpg.exe",
+            "RUN.EXE",
+            "run.exe. . ",
+            "run.bat\u{a0}",
+            "snimka.jpg/run.cmd",
+            "snimka.jpg:run.js",
+            "run",
+            "...",
+            &long,
+        ] {
+            let id = add_named(&mut tree, dir.path(), name);
+            let error = tree.temp_copy(id).unwrap_err();
+            assert_eq!(error.code, ErrorCode::BlockedType, "{name:?}");
+        }
+        assert_eq!(tree.temp_folder, None, "nothing was written");
+    }
+
+    #[test]
+    fn the_name_that_is_written_decides() {
+        let (dir, mut tree) = new_tree();
+        for name in ["photo.jpg. ", r"C:\x\run.exe\photo.jpg"] {
+            let id = add_named(&mut tree, dir.path(), name);
+            let copy = tree.temp_copy(id).unwrap();
+            assert_eq!(copy.extension().unwrap(), "jpg", "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_name_is_checked_after_the_cut() {
+        // Longer than a tree of ours holds, but another one may.
+        let start = "a".repeat(MAX_FILE_NAME_CHARS - 4);
+        assert!(is_openable(&safe_file_name(&format!("{start}.jpg.exe"), 1)));
+        assert!(!is_openable(&safe_file_name(
+            &format!("{start}.exe.jpg"),
+            1
+        )));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn temporary_copies_are_marked_as_from_the_internet() {
+        let (dir, mut tree) = new_tree();
+        let id = add_named(&mut tree, dir.path(), "note.txt");
+        let mut stream = tree.temp_copy(id).unwrap().into_os_string();
+        stream.push(":Zone.Identifier");
+        assert_eq!(
+            fs::read_to_string(stream).unwrap(),
+            "[ZoneTransfer]\r\nZoneId=3\r\n"
+        );
+    }
+
+    #[test]
+    fn any_type_can_be_saved_where_the_user_chooses() {
+        let (dir, mut tree) = new_tree();
+        let id = add_named(&mut tree, dir.path(), "run.bat");
+        let out = dir.path().join("saved.bat");
+        fs::write(&out, b"old").unwrap();
+        tree.save_media(id, &out).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"@echo off");
+        assert!(!dir.path().join("saved.bat.partial").exists());
+        let code = |result: AppResult<()>| result.unwrap_err().code;
+        assert_eq!(
+            code(tree.save_media(id, Path::new("run.bat"))),
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(
+            code(tree.save_media(id + 1, &out)),
+            ErrorCode::RecordNotFound
+        );
     }
 
     #[test]

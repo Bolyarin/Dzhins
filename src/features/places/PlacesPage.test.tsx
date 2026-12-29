@@ -32,11 +32,21 @@ function openTree() {
   return { backend, bulgaria, plovdiv, banya, asenovgrad };
 }
 
+/**
+ * The dialog with this name, once it can be seen: it is in the page before its opening
+ * transition starts, still transparent, so `toBeVisible` would fail on what it holds.
+ */
+async function findDialog(name: string) {
+  const dialog = await screen.findByRole("dialog", { name });
+  await waitFor(() => expect(dialog).toBeVisible());
+  return within(dialog);
+}
+
 /** Clicks a place in the hierarchy; returns the view with its events. */
 async function viewPlace(name: string, title: string) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name }));
-  return within(await screen.findByRole("dialog", { name: title }));
+  return findDialog(title);
 }
 
 /** Clicks a place and then "Редактирай"; returns the form. */
@@ -44,7 +54,7 @@ async function openPlace(name: string) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name }));
   await user.click(await screen.findByRole("button", { name: "Редактирай" }));
-  return within(await screen.findByRole("dialog", { name: "Редакция на място" }));
+  return findDialog("Редакция на място");
 }
 
 async function expandPlovdiv() {
@@ -172,7 +182,7 @@ describe("events of a place", () => {
     expect(await dialog.findByText("Не се използва в събития.")).toBeVisible();
     expect(dialog.queryByRole("list")).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Редактирай" }));
-    const form = within(await screen.findByRole("dialog", { name: "Редакция на място" }));
+    const form = await findDialog("Редакция на място");
     expect(await form.findByRole("textbox", { name: "Име" })).toHaveValue("Асеновград");
   });
 
@@ -206,9 +216,9 @@ describe("events of a place", () => {
     const { sofia } = openTreeWithEvents();
     renderApp(`/places?place=${sofia}`);
 
-    const dialog = within(await screen.findByRole("dialog", { name: "София, България" }));
+    const dialog = await findDialog("София, България");
     await user.click(await dialog.findByRole("button", { name: "Редактирай" }));
-    const form = within(await screen.findByRole("dialog", { name: "Редакция на място" }));
+    const form = await findDialog("Редакция на място");
     await user.click(await form.findByRole("button", { name: "Отказ" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -375,7 +385,7 @@ describe("places view", () => {
     renderApp("/places");
 
     await user.click(await screen.findByRole("button", { name: "Добави място" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Ново място" }));
+    const dialog = await findDialog("Ново място");
     await user.type(dialog.getByRole("textbox", { name: "Име" }), "Карлово");
     await user.type(dialog.getByLabelText("Част от"), "Плов");
     await user.click(await screen.findByRole("option", { name: /^Пловдив, България/ }));
@@ -403,7 +413,7 @@ describe("places view", () => {
     renderApp("/places");
 
     await user.click(await screen.findByRole("button", { name: "Добави място" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Ново място" }));
+    const dialog = await findDialog("Ново място");
     await user.type(dialog.getByRole("textbox", { name: "Име" }), "Карлово");
     await user.type(dialog.getByLabelText("Част от"), "Нямамясто");
     expect(dialog.getByText("Изберете място от списъка.")).toBeVisible();
