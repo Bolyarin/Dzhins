@@ -3,6 +3,7 @@ import type { FamilyKind } from "../../api/families";
 import type { Sex } from "../../api/people";
 import type { StepKind } from "../../api/relationship";
 import { kinshipTerm, reversed, stepTerms, type KinshipPath } from "./kinship";
+import { withLocalWords } from "./kinshipWords";
 
 const KIND: Record<string, StepKind> = { u: "parent", d: "child", s: "sibling", m: "partner" };
 const SEX: Record<string, Sex> = { m: "male", f: "female", u: "unknown" };
@@ -53,6 +54,21 @@ describe("words for relationships", () => {
       "потомка от 6-о поколение",
       "4th great-granddaughter",
     ]);
+  });
+
+  it("move the capital of a local word to the start of the prefix", () => {
+    const local = withLocalWords({
+      grandfather: { word: "Дедо" },
+      grandson: { word: "Унук", definite: "Унука" },
+    });
+    const term = (of: KinshipPath) => kinshipTerm(of, "bg", local);
+    expect(term(path("uu", "mmm"))).toBe("Дедо");
+    expect(term(path("uuu", "mmmm"))).toBe("Прадедо");
+    expect(term(path("uuuu", "mmmmm"))).toBe("Прапрадедо");
+    expect(term(path("ddd", "mmmm"))).toBe("Праунук");
+    // The definite form, in a chain.
+    expect(term(path("uuum", "mmmmf"))).toBe("съпруга на Прадедото");
+    expect(term(path("dddm", "mmmmf"))).toBe("съпруга на Праунука");
   });
 
   it("name brothers, sisters, uncles, aunts, nephews and nieces", () => {
