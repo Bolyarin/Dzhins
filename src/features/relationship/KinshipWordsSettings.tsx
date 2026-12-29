@@ -40,6 +40,14 @@ import {
 /** The value of the standard words in the choice of a set. */
 const STANDARD = "standard";
 
+/** The start of a text, at most `max` long, without half a character or a space at the end. */
+function shorten(text: string, max: number): string {
+  return text
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd();
+}
+
 /** "Local kinship words" in the settings (spec 9): the sets and which one is used. */
 export function KinshipWordsSettings() {
   const { t } = useTranslation();
@@ -55,11 +63,20 @@ export function KinshipWordsSettings() {
       (set) => set.id !== except && set.name.toLowerCase() === name.trim().toLowerCase(),
     );
 
+  const copyName = (name: string, number: number) =>
+    number === 1
+      ? t("kinshipWords.copyName", { name })
+      : t("kinshipWords.copyNameNumbered", { name, number });
+
   const copy = (set: WordSet) => {
-    let name = t("kinshipWords.copyName", { name: set.name });
-    for (let number = 2; isTaken(name); number++) {
-      name = t("kinshipWords.copyNameNumbered", { name: set.name, number });
-    }
+    let name;
+    let number = 1;
+    do {
+      // The old name is shortened to leave room for what marks the copy.
+      const room = MAX_SET_NAME_CHARS - copyName("", number).length;
+      name = copyName(shorten(set.name, room), number);
+      number++;
+    } while (isTaken(name));
     addSet(name, set.words);
   };
 
