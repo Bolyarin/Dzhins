@@ -7,7 +7,9 @@
 //! [`Edit`]. A new table or column must be added to [`TABLES`]; a test checks that.
 
 use super::TreeFile;
-use super::clans::{Holders, Lines, held, holders, set_mark};
+use super::clans::{Holders, Lines, MAX_CLAN_NOTE_CHARS, held, holders, set_mark};
+use super::duplicates::{DuplicateKind, forget_marks_above};
+use super::exchange::clip;
 use super::history::{Action, ChangeLabel, Edit};
 use super::merge::{MergeBoth, notes};
 use super::people::{person_missing, tree_note};
@@ -639,7 +641,8 @@ fn copy_table(
 }
 
 /// Copies labels or clans. One whose name is already there (ignoring case, as the app
-/// compares them) becomes that one, which keeps its colour; the notes of both clans stay.
+/// compares them) becomes that one, which keeps its colour; the notes of both clans stay,
+/// up to the longest note the form of a clan takes.
 fn copy_or_join(
     source: &Connection,
     edit: &mut Edit<'_>,
@@ -670,6 +673,7 @@ fn copy_or_join(
                     note(edit.conn(), same)?,
                     note(source, old)?,
                 );
+                let both = clip(&both, MAX_CLAN_NOTE_CHARS);
                 edit.update(table.name, same, &[("note", both.into())])?;
             }
             continue;
@@ -891,6 +895,16 @@ impl TreeFile {
         })?;
         let files = copy_media_files(&source.conn, &mut self.conn, &plan)?;
         self.edit(ChangeLabel::new(Action::AddTree, name), |edit| {
+            for (kind, last) in [
+                (DuplicateKind::Person, added.last.person),
+                (DuplicateKind::Place, added.last.place),
+                (DuplicateKind::Source, added.last.source),
+            ] {
+                // The kinds are named like the tables.
+                if !plan.rows(kind.as_str()).is_empty() {
+                    forget_marks_above(edit, kind, last)?;
+                }
+            }
             copy_records(&source.conn, edit, &plan, files)?;
             let both = notes(MergeBoth::Both, tree_note(edit.conn())?, note);
             edit.update("tree_setting", 1, &[("note", both.into())])
@@ -1708,6 +1722,107 @@ mod tests {
         tree.undo().unwrap();
         assert_eq!(read(&tree, "SELECT note FROM clan"), ["Наши"]);
         assert_eq!(tree.tree_note().unwrap(), "Старо");
+    }
+
+    #[test]
+    fn joined_clan_notes_fit_the_form() {
+        let with_note = |letter: &str| {
+            let (dir, mut tree) = new_tree();
+            let mut data = clan("Желеви");
+            data.note = letter.repeat(MAX_CLAN_NOTE_CHARS - 10);
+            let id = tree.create_clan(data, None).unwrap();
+            (dir, tree, id)
+        };
+        let (_dir, source, _) = with_note("б");
+        let (_dir2, mut tree, id) = with_note("а");
+        tree.add_tree(&source, "x").unwrap();
+        let note = tree.clans().unwrap().clans[0].data.note.clone();
+        assert_eq!(note.chars().count(), MAX_CLAN_NOTE_CHARS);
+        assert!(note.starts_with('а') && note.ends_with("а\nббббббббб"));
+        let mut data = clan("Желеви");
+        data.note = note;
+        tree.update_clan(id, data).unwrap();
+    }
+
+    const KINDS: [DuplicateKind; 3] = [
+        DuplicateKind::Person,
+        DuplicateKind::Place,
+        DuplicateKind::Source,
+    ];
+
+    /// `count` people, places and sources that look the same, with ids from 1.
+    fn alike(count: i64) -> (TempDir, TreeFile) {
+        let (dir, tree) = new_tree();
+        for id in 1..=count {
+            tree.conn
+                .execute_batch(&format!(
+                    "INSERT INTO person (id, sex, created_at, updated_at)
+                         VALUES ({id}, 'male', 0, 0);
+                     INSERT INTO person_name (person_id, kind, given, surname)
+                         VALUES ({id}, 'main', 'Иван', 'Петров');
+                     INSERT INTO place (id, kind, name, note) VALUES ({id}, 'town', 'Елена', '');
+                     INSERT INTO source (id, title, author, publication, note)
+                         VALUES ({id}, 'Регистър', '', '', '');"
+                ))
+                .unwrap();
+        }
+        (dir, tree)
+    }
+
+    fn mark_first_two(tree: &mut TreeFile) {
+        for kind in KINDS {
+            tree.mark_not_duplicates(kind, 1, 2).unwrap();
+        }
+    }
+
+    fn delete_alike(tree: &mut TreeFile, id: i64) {
+        tree.delete_person(id).unwrap();
+        tree.delete_place(id).unwrap();
+        tree.delete_source(id).unwrap();
+    }
+
+    #[test]
+    fn marks_of_deleted_records_do_not_hide_new_pairs() {
+        let (_dir, source) = alike(1);
+        let (_dir2, mut tree) = alike(3);
+        mark_first_two(&mut tree);
+        for kind in KINDS {
+            tree.mark_not_duplicates(kind, 1, 3).unwrap();
+        }
+        // The added ones get the id 3; the mark of 1 and 2 is still needed.
+        delete_alike(&mut tree, 3);
+        let before = records(&tree);
+        tree.add_tree(&source, "x").unwrap();
+        for kind in KINDS {
+            let pairs: Vec<_> = tree.duplicates(kind).unwrap();
+            let pairs: Vec<_> = pairs.iter().map(|pair| (pair.first, pair.second)).collect();
+            assert_eq!(pairs, [(1, 3), (2, 3)], "{kind:?}");
+        }
+        assert!(tree.undo().unwrap());
+        assert_eq!(records(&tree), before);
+    }
+
+    #[test]
+    fn marks_of_deleted_records_do_not_stop_the_add() {
+        let (_dir, mut source) = alike(2);
+        mark_first_two(&mut source);
+        let (_dir2, mut tree) = alike(2);
+        mark_first_two(&mut tree);
+        delete_alike(&mut tree, 2);
+        delete_alike(&mut tree, 1);
+        let before = records(&tree);
+        tree.add_tree(&source, "x").unwrap();
+        assert_eq!(
+            read(
+                &tree,
+                "SELECT kind, first_id, second_id FROM not_duplicate ORDER BY kind"
+            ),
+            ["person|1|2", "place|1|2", "source|1|2"]
+        );
+        assert!(tree.undo().unwrap());
+        assert_eq!(records(&tree), before);
+        assert!(tree.redo().unwrap());
+        assert_eq!(count(&tree, "not_duplicate"), 3);
     }
 
     #[test]
