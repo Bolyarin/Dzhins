@@ -16,6 +16,7 @@ import {
 import { IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { clansApi } from "../../api/clans";
 import { errorMessage } from "../../api/errors";
 import {
   CHILD_RELATIONS,
@@ -23,10 +24,14 @@ import {
   familiesApi,
   type ChildData,
   type ChildRelation,
+  type FamilyData,
   type FamilyKind,
+  type ClanInherit,
 } from "../../api/families";
 import { COUPLE_EVENT_KINDS } from "../../api/people";
 import { placesApi } from "../../api/places";
+import { ClanWarning, ConfirmDelete } from "../clans/ClanWarning";
+import { useClans } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { eventFromRow, eventToRow, type EventRow } from "../people/eventRows";
 import { EventsEditor } from "../people/EventsEditor";
@@ -63,6 +68,7 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
   const people = usePeopleIndex();
   const { index: places } = usePlaceIndex();
   const { index: sources } = useSourceIndex();
+  const { index: clans } = useClans();
   const nextKey = useRef(0);
   const newKey = () => nextKey.current++;
   const [form, setForm] = useState<FormState | null>(null);
@@ -70,6 +76,8 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // How many people would lose a clan by saving, while that is being asked.
+  const [losing, setLosing] = useState<number | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
 
   useEffect(() => {
@@ -151,85 +159,151 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
     }
   };
 
-  const save = (event: FormEvent) => {
+  const data = (): FamilyData => ({
+    kind: form.kind,
+    partner1: form.partner1,
+    partner2: form.partner2,
+    events: form.events.map(eventFromRow),
+    children: form.children,
+    note: form.note,
+    citations: citationsFromRows(form.citations),
+  });
+  const store = () => run(async () => changed(await familiesApi.update(familyId, data())));
+
+  const save = async (event: FormEvent) => {
     event.preventDefault();
     if (nobody) return;
-    void run(async () => {
-      changed(
-        await familiesApi.update(familyId, {
-          kind: form.kind,
-          partner1: form.partner1,
-          partner2: form.partner2,
-          events: form.events.map(eventFromRow),
-          children: form.children,
-          note: form.note,
-          citations: citationsFromRows(form.citations),
-        }),
-      );
-    });
+    setBusy(true);
+    setError(null);
+    try {
+      const count = await clansApi.previewUpdateFamily(familyId, data());
+      if (count > 0) {
+        setLosing(count);
+        setBusy(false);
+        return;
+      }
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+      return;
+    }
+    await store();
   };
 
-  if (confirmDelete) {
+  if (losing !== null) {
     return (
       <Stack>
-        <Title order={4}>{t("family.deleteTitle")}</Title>
-        <Text>{t("family.deleteText")}</Text>
+        <Title order={4}>{t("clans.saveTitle")}</Title>
+        <Text>{t("clans.saveText")}</Text>
+        <ClanWarning text={t("clans.warnLinks", { count: losing })} />
         {error !== null && (
           <Alert color="red" role="alert">
             {errorMessage(t, error)}
           </Alert>
         )}
         <Group justify="flex-end">
-          <Button variant="default" onClick={() => setConfirmDelete(false)} disabled={busy}>
+          <Button
+            variant="default"
+            onClick={() => {
+              setLosing(null);
+              setError(null);
+            }}
+            disabled={busy}
+          >
             {t("person.cancel")}
           </Button>
-          <Button
-            color="red"
-            loading={busy}
-            onClick={() => void run(async () => changed(await familiesApi.delete(familyId)))}
-          >
-            {t("family.deleteConfirm")}
+          <Button loading={busy} onClick={() => void store()}>
+            {t("person.save")}
           </Button>
         </Group>
       </Stack>
     );
   }
 
+  if (confirmDelete) {
+    return (
+      <ConfirmDelete
+        title={t("family.deleteTitle")}
+        text={t("family.deleteText")}
+        confirmLabel={t("family.deleteConfirm")}
+        preview={() => clansApi.previewDeleteFamily(familyId)}
+        warning={(count) => t("clans.warnLinks", { count })}
+        busy={busy}
+        error={error}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => void run(async () => changed(await familiesApi.delete(familyId)))}
+      />
+    );
+  }
+
+  const updateChild = (personId: number, change: Partial<ChildData>) =>
+    update({
+      children: form.children.map((child) =>
+        child.personId === personId ? { ...child, ...change } : child,
+      ),
+    });
+  // What was chosen about the clan of one father says nothing about another.
+  const changePartner = (slot: 1 | 2, id: number | null) => {
+    if (id === (slot === 1 ? form.partner1 : form.partner2)) return;
+    update({
+      [`partner${slot}`]: id,
+      children: form.children.map((child) => ({ ...child, [`inherit${slot}`]: "auto" })),
+    });
+  };
+
   const relationSelect = (child: ChildData, slot: 1 | 2) => (
     <Select
       label={t("family.relationTo", { name: partnerLabel(slot) })}
       value={slot === 1 ? child.relation1 : child.relation2}
       onChange={(value) =>
-        value &&
-        update({
-          children: form.children.map((other) =>
-            other.personId === child.personId
-              ? { ...other, [slot === 1 ? "relation1" : "relation2"]: value as ChildRelation }
-              : other,
-          ),
-        })
+        value && updateChild(child.personId, { [`relation${slot}`]: value as ChildRelation })
       }
       data={CHILD_RELATIONS.map((value) => ({ value, label: t(`childRelations.${value}`) }))}
       allowDeselect={false}
     />
   );
 
+  /** Whether the child gets the clans of this partner; only men pass them on (spec 5.13). */
+  const inheritSelect = (child: ChildData, slot: 1 | 2) => {
+    const partner = slot === 1 ? form.partner1 : form.partner2;
+    const relation = slot === 1 ? child.relation1 : child.relation2;
+    const inherit = slot === 1 ? child.inherit1 : child.inherit2;
+    if (partner === null || people.byId.get(partner)?.person.sex !== "male") return null;
+    if (!clans?.clans.length && inherit === "auto") return null;
+    const byBlood = relation === "biological" || relation === "unknown";
+    return (
+      <Select
+        label={t("clans.inherits", { name: partnerLabel(slot) })}
+        value={inherit}
+        onChange={(value) =>
+          value && updateChild(child.personId, { [`inherit${slot}`]: value as ClanInherit })
+        }
+        data={[
+          { value: "auto", label: t(byBlood ? "clans.autoYes" : "clans.autoNo") },
+          { value: "on", label: t("clans.on") },
+          { value: "off", label: t("clans.off") },
+        ]}
+        allowDeselect={false}
+      />
+    );
+  };
+
   return (
-    <form onSubmit={save}>
+    <form onSubmit={(event) => void save(event)}>
       <Stack gap="lg">
         <Title order={4}>{t("family.title")}</Title>
         <SimpleGrid cols={2} spacing="sm">
           <PersonPicker
             label={t("family.partner1")}
             value={form.partner1}
-            onChange={(partner1) => update({ partner1 })}
+            onChange={(id) => changePartner(1, id)}
             people={people}
             exclude={exceptSelf(form.partner1)}
           />
           <PersonPicker
             label={t("family.partner2")}
             value={form.partner2}
-            onChange={(partner2) => update({ partner2 })}
+            onChange={(id) => changePartner(2, id)}
             people={people}
             exclude={exceptSelf(form.partner2)}
           />
@@ -279,8 +353,14 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
                       )}
                     </Text>
                     <SimpleGrid cols={2} spacing="sm">
-                      {relationSelect(child, 1)}
-                      {relationSelect(child, 2)}
+                      <Stack gap="xs">
+                        {relationSelect(child, 1)}
+                        {inheritSelect(child, 1)}
+                      </Stack>
+                      <Stack gap="xs">
+                        {relationSelect(child, 2)}
+                        {inheritSelect(child, 2)}
+                      </Stack>
                     </SimpleGrid>
                   </Stack>
                   <Tooltip label={t("family.removeChild", { name })}>
