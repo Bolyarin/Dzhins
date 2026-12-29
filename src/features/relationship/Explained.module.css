@@ -5,3 +5,8 @@
   text-underline-offset: 3px;
   border-radius: var(--mantine-radius-xs);
 }
+
+/* A long typed word without spaces stays inside the tooltip. */
+.tooltip {
+  overflow-wrap: anywhere;
+}

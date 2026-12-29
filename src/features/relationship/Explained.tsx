@@ -8,6 +8,7 @@ export function Explained({ explanation, children }: { explanation: string; chil
     <Tooltip
       multiline
       maw={360}
+      classNames={{ tooltip: classes.tooltip }}
       label={explanation}
       events={{ hover: true, focus: true, touch: true }}
     >
