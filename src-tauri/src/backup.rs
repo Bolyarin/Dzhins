@@ -420,7 +420,9 @@ pub fn rename(config: &BackupConfig, old_tree: &Path, new_tree: &Path) {
             let file_name = entry.file_name().to_string_lossy().into_owned();
             let renamed = if is_automatic_backup(&old_name, &file_name)
                 || file_name.starts_with(&format!("{old_name} "))
-                    && (file_name.contains(UPGRADE_SUFFIX) || file_name.contains(ADD_SUFFIX))
+                    && [UPGRADE_SUFFIX, MERGE_SUFFIX, ADD_SUFFIX]
+                        .iter()
+                        .any(|suffix| file_name.contains(suffix))
             {
                 format!("{new_name}{}", &file_name[old_name.len()..])
             } else {

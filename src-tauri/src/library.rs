@@ -1245,4 +1245,29 @@ mod tests {
         let backups = lib.list_backups(&renamed).unwrap();
         assert_eq!(backups.iter().filter(|b| b.before_add).count(), 1);
     }
+
+    #[test]
+    fn renaming_a_tree_renames_the_copies_from_before_a_merge() {
+        let (_dir, _other, mut lib, tree) = open_tree();
+        let open = lib.tree_mut().unwrap();
+        let keep = open.create_person(person("Мария", "")).unwrap();
+        let other = open.create_person(person("Мария", "")).unwrap();
+        let choice = PersonMerge {
+            name: MergeSide::Keep,
+            sex: MergeSide::Keep,
+            living: MergeSide::Keep,
+            photo: MergeSide::Keep,
+            birth: MergeBoth::Keep,
+            death: MergeBoth::Keep,
+            note: MergeBoth::Keep,
+        };
+        open.merge_people(keep, other, choice).unwrap();
+        lib.close().unwrap();
+        let renamed = lib.rename(&tree, "Нови").unwrap();
+        let backups = lib.list_backups(&renamed).unwrap();
+        let merges: Vec<_> = backups.iter().filter(|b| b.before_merge).collect();
+        assert_eq!(merges.len(), 1);
+        assert!(merges[0].file_name.starts_with("Нови "));
+        assert!(merges[0].file_name.ends_with(" преди сливане.dzhins"));
+    }
 }
