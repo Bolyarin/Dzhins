@@ -65,6 +65,8 @@ pub struct ReportSource {
 #[serde(rename_all = "camelCase")]
 pub struct ReportClan {
     pub name: String,
+    /// The description: plain text, empty for none.
+    pub note: String,
     /// Whom it comes from down the father line; none when given by hand.
     pub founder: Option<PersonBrief>,
 }
@@ -298,6 +300,7 @@ impl TreeFile {
             if let Some(held) = held.iter().find(|held| held.clan_id == clan.id) {
                 clans.push(ReportClan {
                     name: clan.data.name,
+                    note: clan.data.note,
                     founder: held
                         .founder
                         .map(|founder| person_brief(conn, founder))
@@ -608,11 +611,14 @@ mod tests {
     fn a_profile_names_the_clans_and_whom_they_come_from() {
         let (_dir, mut tree, [ivan, georgi, ..]) = family_tree();
         assert!(tree.report_profile(ivan).unwrap().clans.is_empty());
-        for (name, person) in [("Петрови", georgi), ("Иванови", ivan)] {
+        for (name, note, person) in [
+            ("Петрови", "от Петър\nи <b>Баня</b>", georgi),
+            ("Иванови", "", ivan),
+        ] {
             let clan = ClanData {
                 name: name.to_string(),
                 color: "red".to_string(),
-                note: String::new(),
+                note: note.to_string(),
             };
             tree.create_clan(clan, Some(person)).unwrap();
         }
@@ -621,13 +627,20 @@ mod tests {
             .unwrap()
             .clans
             .into_iter()
-            .map(|clan| (clan.name, clan.founder.map(|founder| founder.name.given)))
+            .map(|clan| {
+                let founder = clan.founder.map(|founder| founder.name.given);
+                (clan.name, clan.note, founder)
+            })
             .collect();
         assert_eq!(
             clans,
             vec![
-                ("Петрови".to_string(), Some("Георги".to_string())),
-                ("Иванови".to_string(), None),
+                (
+                    "Петрови".to_string(),
+                    "от Петър\nи <b>Баня</b>".to_string(),
+                    Some("Георги".to_string())
+                ),
+                ("Иванови".to_string(), String::new(), None),
             ]
         );
     }

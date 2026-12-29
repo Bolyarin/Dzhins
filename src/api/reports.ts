@@ -43,6 +43,8 @@ export interface ReportSource {
 /** A clan of the person. */
 export interface ReportClan {
   name: string;
+  /** The description: plain text, "" for none. */
+  note: string;
   /** Whom it comes from down the father line; null when given by hand. */
   founder: PersonBrief | null;
 }
