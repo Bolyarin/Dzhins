@@ -1003,4 +1003,48 @@ pub(crate) mod tests {
         father(&mut tree, ivan, vasil, ChildRelation::Biological);
         assert_eq!(clans_of(&tree, ivan), ["Желеви от Васил"]);
     }
+
+    #[test]
+    fn finds_the_clans_of_ten_thousand_people_quickly() {
+        const PEOPLE: i64 = 10_000;
+        const LINE: i64 = 1_000;
+        let (_dir, mut tree) = new_tree();
+        tree.add_sample_people(PEOPLE as u32, 42).unwrap();
+        // Ten father lines of 1000 men, where each man has up to two sons.
+        let tx = tree.conn.transaction().unwrap();
+        tx.execute("UPDATE person SET sex = 'male'", []).unwrap();
+        for index in 0..PEOPLE {
+            let start = index - index % LINE + 1;
+            let place = index % LINE;
+            tx.execute(
+                "INSERT INTO family (id, partner1_id) VALUES (?1, ?1)",
+                [index + 1],
+            )
+            .unwrap();
+            if place > 0 {
+                let father = start + (place - 1) / 2;
+                tx.execute(
+                    "INSERT INTO family_child (family_id, person_id) VALUES (?1, ?2)",
+                    [father, index + 1],
+                )
+                .unwrap();
+            }
+        }
+        tx.commit().unwrap();
+        // Two clans for each founder.
+        for line in 0..10 {
+            for name in ["А", "Б"] {
+                tree.create_clan(clan(&format!("{name}{line}")), Some(line * LINE + 1))
+                    .unwrap();
+            }
+        }
+
+        let started = std::time::Instant::now();
+        let clans = tree.clans().unwrap();
+        let time = started.elapsed();
+        assert_eq!(clans.people.len() as i64, PEOPLE);
+        assert!(clans.people.values().all(|held| held.len() == 2));
+        println!("clans: {time:?}");
+        assert!(time.as_secs_f64() < 1.0, "took {time:?}");
+    }
 }
