@@ -17,6 +17,8 @@ const GROUP_GAP = 48;
 const ROW_GAP = 64;
 /** Places (from the middle of the gap) of the lines to the children of neighbouring couples. */
 const BUS_STAGGER = [0, -10, 10];
+/** How many couples before it in a row a couple looks at to choose its place. */
+const BUS_NEIGHBOURS = 4;
 /** Above siblings with unknown parents: their line, closer than the lines of the couples, and its stub. */
 const SIBLING_BUS = 12;
 const SIBLING_STUB = 6;
@@ -479,11 +481,32 @@ interface Branch {
   offset: number;
 }
 
+/** The line from a couple down to the next row, and along above its children. */
+interface Bus {
+  start: number;
+  from: number;
+  to: number;
+  children: number[];
+  offset: number;
+}
+
+/** How bad it is to draw two such lines so: they cross, or (worse) they merge. */
+function conflict(a: Bus, b: Bus): number {
+  if (a.to < b.from || b.to < a.from) return 0;
+  if (a.offset === b.offset) return 100;
+  const [upper, lower] = a.offset < b.offset ? [a, b] : [b, a];
+  const inside = (place: number, bus: Bus) => place > bus.from && place < bus.to;
+  return (
+    (inside(lower.start, upper) ? 1 : 0) +
+    upper.children.filter((child) => inside(child, lower)).length
+  );
+}
+
 /**
  * Lays out the whole tree (spec 6.13): rows by generation, partners side by side, the
  * rows ordered and the groups moved so that children stand under their parents. Siblings
- * with unknown parents stay together under a line of their own. No line goes through a box. The oldest generation is
- * on the chosen side.
+ * with unknown parents stay together under a line of their own. No line goes through a box.
+ * The oldest generation is on the chosen side.
  */
 export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole): ChartLayout {
   const frame = frameOf(oldest, BOX_HEIGHT);
@@ -681,12 +704,16 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
       return false;
     let withParents = 0;
     let elsewhere = false;
+    /** Where the parents of the members are, when they are in the row before. */
+    const above: number[] = [];
     /** How much further from their people the members are now than turned around. */
     let gain = 0;
-    const compare = (ids: number[], offset: number, weight: number) => {
-      const target = average(
+    const placeOf = (ids: number[]) =>
+      average(
         ids.map((id) => centre.get(id)).filter((value): value is number => value !== undefined),
       );
+    const compare = (ids: number[], offset: number, weight: number) => {
+      const target = placeOf(ids);
       if (target === null) return;
       const [now, turned] = [group.b + offset, group.b + groupWidth(group) - offset];
       gain += weight * (Math.abs(now - target) - Math.abs(turned - target));
@@ -699,6 +726,10 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
         // would cross the line to the partner.
         const around = parents.some((other) => generation.get(other) !== level - 1);
         if (around) elsewhere = true;
+        else {
+          const place = placeOf(parents);
+          if (place !== null) above.push(place);
+        }
         compare(parents, memberOffset(index) + boxBreadth / 2, around ? 2 : 1);
       }
       // The children of a person with several partners keep their sides too.
@@ -711,7 +742,15 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
         1,
       );
     });
-    if ((withParents < 2 && !elsewhere) || gain <= 1) return false;
+    if (withParents < 2 && !elsewhere) return false;
+    // The lines of two partners cross when their parents stand in the opposite order, also
+    // when both are on the same side of the couple; then the distances say nothing.
+    const [first, second] = above;
+    const crossed =
+      members.length === 2 && first !== undefined && second !== undefined
+        ? first - second > 1
+        : gain > 1;
+    if (!crossed) return false;
     members.reverse();
     return true;
   };
@@ -782,23 +821,25 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
     // Not the very middle: it is the middle of a box when one person is between them.
     homes.push({
       family,
-      b: (from + end) / 2 + 10,
+      b: (from + end) / 2 + Math.min(10, Math.abs(end - from) / 2),
       r: last,
       kind: "under",
       line: { start, r, turns: [...turns, join] },
     });
   }
   // Couples next to each other in a row get their lines to the children at slightly
-  // different places in the gap, so that the lines of two couples do not merge.
+  // different places in the gap, so that the lines of two couples do not merge and cross
+  // as little as possible.
   const lone = (home: Home) => (home.kind === "lone" ? 1 : 0);
   const inOrder = [...homes].sort((p, q) => p.r - q.r || lone(p) - lone(q) || p.b - q.b);
   let previous: Home | undefined;
   let inRow = 0;
+  let buses: Bus[] = [];
   const branches: Branch[] = [];
   for (const home of inOrder) {
-    inRow = previous && previous.r === home.r && lone(previous) === lone(home) ? inRow + 1 : 0;
+    if (previous && previous.r === home.r && lone(previous) === lone(home)) inRow++;
+    else [inRow, buses] = [0, []];
     previous = home;
-    const stagger = BUS_STAGGER[inRow % BUS_STAGGER.length] as number;
     const byRow = new Map<number, { id: number; b: number }[]>();
     for (const id of home.family.children) {
       const spot = spots.get(id);
@@ -807,6 +848,22 @@ export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole
       const list = byRow.get(spot.r);
       if (list) list.push(child);
       else byRow.set(spot.r, [child]);
+    }
+    let stagger = BUS_STAGGER[inRow % BUS_STAGGER.length] as number;
+    const below = byRow.get(home.r + 1)?.map(({ b }) => b);
+    if (below) {
+      const from = Math.min(home.b, ...below);
+      const to = Math.max(home.b, ...below);
+      const near = buses.slice(-BUS_NEIGHBOURS);
+      let least = Infinity;
+      BUS_STAGGER.forEach((_, step) => {
+        const offset = BUS_STAGGER[(inRow + step) % BUS_STAGGER.length] as number;
+        const bus = { start: home.b, from, to, children: below, offset };
+        const cost = near.reduce((sum, other) => sum + conflict(other, bus), 0);
+        if (cost >= least) return;
+        [least, stagger] = [cost, offset];
+      });
+      buses.push({ start: home.b, from, to, children: below, offset: stagger });
     }
     for (const [r, children] of byRow) {
       const target = average(children.map(({ b }) => b)) as number;

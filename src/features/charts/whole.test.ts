@@ -317,6 +317,14 @@ describe("the whole tree", () => {
         return found;
       });
 
+  /** The parts of the first lines that touch one of the other lines. */
+  const meeting = (layout: ChartLayout, first: string, other: string): Part[] => {
+    const others = parts(layout, other);
+    return parts(layout, first).filter((a) =>
+      others.some((b) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1),
+    );
+  };
+
   /** The lines of different families without partners do not merge, nor with those of couples. */
   function expectSeparateLines(layout: ChartLayout) {
     const siblings = parts(layout, "sibling:");
@@ -559,6 +567,78 @@ describe("the whole tree", () => {
     const firstOnTheLeft = box(layout, 1).x < box(layout, 3).x;
     expect(box(layout, 5).x < box(layout, 7).x).toBe(firstOnTheLeft);
     expect(box(layout, 6).x < box(layout, 8).x).toBe(firstOnTheLeft);
+  });
+
+  it("turns a couple around when the parents of both are on the same side of it", () => {
+    // 4 + 5 stand beside the children of 7 + 1, so the parents of both are on their right.
+    const data: WholeTree = {
+      people: [1, 2, 3, 4, 7, 12, 13, 14, 15, 5, 8, 9, 10, 11, 6].map((id) => person(id)),
+      families: [
+        family(1, [1, 2], [3, 4]),
+        family(2, [6, 7], [5]),
+        family(3, [4, 5], [8, 9, 10, 11]),
+        family(4, [7, 1], [12, 13, 14, 15]),
+      ],
+    };
+    expectClear(data);
+    for (const side of SIDES) {
+      const layout = layoutWhole(data, side);
+      const along = (id: number) =>
+        side === "top" || side === "bottom" ? box(layout, id).x : box(layout, id).y;
+      expect(along(5) < along(4), side).toBe(along(6) < along(2));
+      expect(meeting(layout, "child:1:4", "child:2:5"), side).toEqual([]);
+    }
+  });
+
+  it("chooses the heights of the lines so that those of two partners do not cross", () => {
+    // 1 has 3 with 2 and 9 with 8, and 3 + 9 are a couple.
+    const data: WholeTree = {
+      people: [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 7, 6].map((id) => person(id)),
+      families: [
+        family(1, [1, 2], [3, 4, 5]),
+        family(2, [5], [6]),
+        family(3, [4], [7]),
+        family(4, [1, 8], [9]),
+        family(5, [9, 3], [10, 11, 12]),
+      ],
+    };
+    expectClear(data);
+    for (const side of SIDES) {
+      expect(meeting(layoutWhole(data, side), "child:1:", "child:4:"), side).toEqual([]);
+    }
+  });
+
+  it("puts partners in the order of their parents in big trees", () => {
+    let couples = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const data = bigTree(200, seed);
+      const layout = layoutWhole(data);
+      const familiesOf = (id: number) => data.families.filter((f) => f.partners.includes(id));
+      /** The middle of the parents, when they are side by side in the row before. */
+      const parentsOf = (id: number) => {
+        const parents = data.families.find((f) => f.children.includes(id))?.partners ?? [];
+        if (parents.length !== 2) return null;
+        const [a, b] = parents.map((parent) => box(layout, parent)) as [
+          ReturnType<typeof box>,
+          ReturnType<typeof box>,
+        ];
+        const before = box(layout, id).y - a.y;
+        if (a.y !== b.y || Math.abs(a.x - b.x) > BOX_WIDTH + 33 || before <= 0) return null;
+        return (a.x + b.x) / 2;
+      };
+      for (const { id, partners } of data.families) {
+        const [one, other] = partners as [number, number | undefined];
+        // The order in a chain of several partners is not free.
+        if (other === undefined) continue;
+        if (familiesOf(one).length > 1 || familiesOf(other).length > 1) continue;
+        const [first, second] = [parentsOf(one), parentsOf(other)];
+        if (first === null || second === null || Math.abs(first - second) <= 1) continue;
+        couples++;
+        const inOrder = box(layout, one).x < box(layout, other).x === first < second;
+        expect(inOrder, `family ${id} of tree ${seed}`).toBe(true);
+      }
+    }
+    expect(couples).toBeGreaterThan(20);
   });
 
   it("draws no line through a box with marriages of cousins and between generations", () => {
