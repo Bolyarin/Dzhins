@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeBackend, eventData, familyData, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
+import { DEFAULT_BOX_SETTINGS, boxSetting } from "../family/boxSettings";
 import { peopleColumnsSetting, DEFAULT_COLUMNS } from "../people/peopleRows";
 
 /** Петър Желев (1840–1901), his son Иван, Иван's son Димо and daughter Рада; Мария has no parents. */
@@ -25,7 +26,10 @@ function openTree() {
 
 const clanList = () => screen.findByRole("list", { name: "Джинсове" });
 
-afterEach(() => peopleColumnsSetting.set(DEFAULT_COLUMNS));
+afterEach(() => {
+  peopleColumnsSetting.set(DEFAULT_COLUMNS);
+  boxSetting.set(DEFAULT_BOX_SETTINGS);
+});
 
 describe("clans in the profile", () => {
   it("say where they come from: the inherited ones first, each group by name", async () => {
@@ -282,5 +286,64 @@ describe("clans elsewhere", () => {
 
     await user.click(within(table).getByRole("link", { name: "Желеви" }));
     expect(await screen.findByText("4 от 5")).toBeVisible();
+  });
+});
+
+describe("clans in the person boxes", () => {
+  it("are off by default and turned on in the settings", async () => {
+    const user = userEvent.setup();
+    openTree();
+    renderApp("/settings");
+
+    const line = await screen.findByRole("checkbox", { name: "Джинс" });
+    const colour = screen.getByRole("checkbox", { name: "Оцветяване по джинс" });
+    expect(line).not.toBeChecked();
+    expect(colour).not.toBeChecked();
+    expect(screen.queryByText("Петрови")).toBeNull();
+
+    await user.click(line);
+    expect(screen.getAllByText("Петрови")).toHaveLength(1);
+    expect(screen.getByLabelText("Мъж")).toBeEnabled();
+    await user.click(colour);
+    expect(screen.getByLabelText("Мъж")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Цветове по подразбиране" })).toBeDisabled();
+    expect(
+      screen.getByText("Не се ползват, докато е включено „Оцветяване по джинс“."),
+    ).toBeVisible();
+    expect(boxSetting.get()).toMatchObject({ clan: true, colorByClan: true });
+  });
+
+  it("show the first clan and the number of the others in the family view", async () => {
+    const { backend, petar, ivan, dimo } = openTree();
+    backend.addClans(
+      { name: "Желеви", people: [petar], color: "green" },
+      { name: "Ангелови", people: [ivan], color: "red" },
+    );
+    boxSetting.set({ ...DEFAULT_BOX_SETTINGS, clan: true, colorByClan: true });
+    renderApp(`/family/${ivan}`);
+
+    const region = await screen.findByRole("region", { name: "Семеен изглед" });
+    const box = (id: number) => region.querySelector<HTMLElement>(`[data-person="${id}"]`)!;
+    // The inherited one is first.
+    await waitFor(() => expect(box(ivan)).toHaveTextContent("Желеви +1"));
+    expect(box(ivan).title).toBe("Иван Желев\nЖелеви\nАнгелови");
+    expect(box(ivan).style.getPropertyValue("--box-color")).toBe("#40c057");
+    expect(box(dimo)).toHaveTextContent("Ангелови +1");
+    expect(box(petar)).toHaveTextContent("Желеви");
+  });
+
+  it("colour the boxes of a chart; nobody's colour is no strip", async () => {
+    const { backend, petar, ivan } = openTree();
+    backend.addClans({ name: "Желеви", people: [ivan], color: "green" });
+    boxSetting.set({ ...DEFAULT_BOX_SETTINGS, colorByClan: true });
+    renderApp(`/ancestors/${ivan}`);
+
+    const chart = await screen.findByRole("region", { name: "Предци" });
+    const box = await within(chart).findByRole("button", { name: /Иван Желев/ });
+    await waitFor(() => expect(box.querySelector('rect[fill="#40c057"]')).not.toBeNull());
+    expect(box.querySelector("title")).toHaveTextContent("Желеви");
+    const father = within(chart).getByRole("button", { name: /Петър Желев/ });
+    expect(father.querySelector("rect[fill]")).toBeNull();
+    expect(backend.clansOf(petar)).toEqual([]);
   });
 });

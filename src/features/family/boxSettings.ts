@@ -6,6 +6,10 @@ export interface BoxSettings {
   photo: boolean;
   years: boolean;
   birthPlace: boolean;
+  /** A line with the first clan (spec 5.13). */
+  clan: boolean;
+  /** The colour is of the first clan and not by sex. */
+  colorByClan: boolean;
   colors: Record<Sex, string>;
 }
 
@@ -20,6 +24,8 @@ export const DEFAULT_BOX_SETTINGS: BoxSettings = {
   photo: true,
   years: true,
   birthPlace: false,
+  clan: false,
+  colorByClan: false,
   colors: DEFAULT_BOX_COLORS,
 };
 
@@ -29,7 +35,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 export function parseBoxSettings(value: unknown): BoxSettings | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const stored = value as Partial<Record<keyof BoxSettings, unknown>>;
-  const flag = (key: "photo" | "years" | "birthPlace") =>
+  const flag = (key: Exclude<keyof BoxSettings, "colors">) =>
     typeof stored[key] === "boolean" ? stored[key] : DEFAULT_BOX_SETTINGS[key];
   const colors = { ...DEFAULT_BOX_COLORS };
   if (typeof stored.colors === "object" && stored.colors !== null) {
@@ -38,7 +44,14 @@ export function parseBoxSettings(value: unknown): BoxSettings | undefined {
       if (typeof color === "string" && COLOR.test(color)) colors[sex] = color.toLowerCase();
     }
   }
-  return { photo: flag("photo"), years: flag("years"), birthPlace: flag("birthPlace"), colors };
+  return {
+    photo: flag("photo"),
+    years: flag("years"),
+    birthPlace: flag("birthPlace"),
+    clan: flag("clan"),
+    colorByClan: flag("colorByClan"),
+    colors,
+  };
 }
 
 export const boxSetting = storedValue<BoxSettings>(

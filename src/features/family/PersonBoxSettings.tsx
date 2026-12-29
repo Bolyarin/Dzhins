@@ -12,6 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { PersonBrief } from "../../api/families";
 import { SEXES, emptyName } from "../../api/people";
+import type { PersonClan } from "../clans/useClans";
 import { DEFAULT_BOX_COLORS, boxSetting, useBoxSettings, type BoxSettings } from "./boxSettings";
 import { PersonBox } from "./PersonBox";
 
@@ -38,6 +39,11 @@ const EXAMPLES: PersonBrief[] = [
     photo: null,
   },
 ];
+
+/** Иван has a clan, Мария has none. */
+const EXAMPLE_CLANS: Record<number, PersonClan[]> = {
+  [-1]: [{ clan: { id: -1, name: "Петрови", color: "green", note: "" }, founder: null }],
+};
 
 const noop = () => {};
 
@@ -67,9 +73,24 @@ export function PersonBoxSettings() {
             checked={settings.birthPlace}
             onChange={(event) => update({ birthPlace: event.currentTarget.checked })}
           />
+          <Checkbox
+            label={t("clans.one")}
+            checked={settings.clan}
+            onChange={(event) => update({ clan: event.currentTarget.checked })}
+          />
         </Group>
+        <Checkbox
+          label={t("settings.boxColorByClan")}
+          checked={settings.colorByClan}
+          onChange={(event) => update({ colorByClan: event.currentTarget.checked })}
+        />
         <Stack gap={6}>
           <Text fw={500}>{t("settings.boxColors")}</Text>
+          {settings.colorByClan && (
+            <Text size="sm" c="dimmed">
+              {t("settings.boxColorsOff")}
+            </Text>
+          )}
           <SimpleGrid cols={2} spacing="sm">
             {SEXES.map((sex) => (
               <ColorInput
@@ -77,6 +98,7 @@ export function PersonBoxSettings() {
                 label={t(`sex.${sex}`)}
                 value={settings.colors[sex]}
                 format="hex"
+                disabled={settings.colorByClan}
                 withEyeDropper={false}
                 swatches={Object.values(DEFAULT_BOX_COLORS)}
                 onChangeEnd={(color) => {
@@ -91,6 +113,7 @@ export function PersonBoxSettings() {
             <Button
               variant="subtle"
               size="xs"
+              disabled={settings.colorByClan}
               onClick={() => update({ colors: DEFAULT_BOX_COLORS })}
             >
               {t("settings.boxReset")}
@@ -104,6 +127,7 @@ export function PersonBoxSettings() {
               <PersonBox
                 key={person.id}
                 person={person}
+                clans={EXAMPLE_CLANS[person.id]}
                 onSelect={noop}
                 onOpen={noop}
                 onMenu={noop}

@@ -1,6 +1,8 @@
 import type { TFunction } from "i18next";
 import { mediaUrls } from "../../api/media";
 import { lifespan } from "../families/relatives";
+import type { PersonClan } from "../clans/useClans";
+import { boxColor } from "../family/boxClans";
 import type { BoxSettings } from "../family/boxSettings";
 import { formatName, type NameFormat } from "../people/names";
 import { boxContent } from "./boxContent";
@@ -40,6 +42,7 @@ export interface DrawingOptions {
   t: TFunction;
   settings: BoxSettings;
   nameFormat: NameFormat;
+  clansOf: (personId: number) => readonly PersonClan[];
   /** The person in the centre, whose box has a frame. */
   centre: number;
   /** Profile photos as data URLs, by their avatar URL; a missing one is a silhouette. */
@@ -108,8 +111,8 @@ export function photoUrl(box: PlacedBox): string | null {
 
 /** A person box as in the chart (spec 6.1), without the marks of selection and the badge. */
 function boxMarkup(box: PlacedBox, index: number, options: DrawingOptions): string {
-  const { settings, nameFormat, t, photos, marriageSign } = options;
-  const content = boxContent(box, settings, nameFormat, t, marriageSign);
+  const { settings, nameFormat, clansOf, t, photos, marriageSign } = options;
+  const content = boxContent(box, clansOf(box.person.id), settings, nameFormat, t, marriageSign);
   const { person, height } = box;
   const parts: string[] = [];
   const central = person.id === options.centre;
@@ -121,10 +124,14 @@ function boxMarkup(box: PlacedBox, index: number, options: DrawingOptions): stri
   }
   parts.push(
     `<rect width="${BOX_WIDTH}" height="${height}" rx="10" fill="${INK.paper}" stroke="${central ? INK.accent : INK.border}"/>`,
-    `<rect x="8" width="${BOX_WIDTH - 16}" height="4" rx="2" fill="${content.color}"${
-      person.deceased ? ` opacity="0.45"` : ""
-    }/>`,
   );
+  if (content.color !== null) {
+    parts.push(
+      `<rect x="8" width="${BOX_WIDTH - 16}" height="4" rx="2" fill="${content.color}"${
+        person.deceased ? ` opacity="0.45"` : ""
+      }/>`,
+    );
+  }
   const avatar = content.avatar;
   if (avatar) {
     const [cx, cy, r] = [avatar.x + avatar.size / 2, avatar.y + avatar.size / 2, avatar.size / 2];
@@ -147,11 +154,12 @@ function boxMarkup(box: PlacedBox, index: number, options: DrawingOptions): stri
     }
   }
   parts.push(text(content.textX, content.firstLine, content.nameText, { size: 13, bold: true }));
-  content.lines.forEach((line, i) => {
-    parts.push(
-      text(content.textX, content.firstLine + 16 + i * 15, line, { size: 11, color: INK.dimmed }),
-    );
-  });
+  for (const { text: line, x, y, dot } of content.lines) {
+    if (dot) {
+      parts.push(`<circle cx="${dot.x}" cy="${dot.y}" r="${dot.radius}" fill="${dot.color}"/>`);
+    }
+    parts.push(text(x, y, line, { size: 11, color: INK.dimmed }));
+  }
   if (person.deceased) {
     parts.push(text(BOX_WIDTH - 10, 18, "†", { size: 11, color: INK.dimmed, anchor: "end" }));
   }
@@ -189,10 +197,12 @@ function fanMarkup(place: FanPlace, options: DrawingOptions): string {
           ]
         : [];
   const rotate = place.text.kind === "centre" ? 0 : place.text.rotate;
-  const color = options.settings.colors[person.sex];
+  const color = boxColor(person.sex, options.clansOf(person.id), options.settings);
   return [
     `<path d="${place.path}" fill="${INK.paper}"/>`,
-    `<path d="${place.path}" fill="${color}" fill-opacity="${person.deceased ? 0.16 : 0.32}" stroke="${INK.paper}" stroke-width="1.5"/>`,
+    color === null
+      ? `<path d="${place.path}" fill="${INK.paper}" stroke="${INK.border}" stroke-width="1.5"/>`
+      : `<path d="${place.path}" fill="${color}" fill-opacity="${person.deceased ? 0.16 : 0.32}" stroke="${INK.paper}" stroke-width="1.5"/>`,
     `<g transform="translate(${place.x},${place.y}) rotate(${rotate})">${texts.join("")}</g>`,
     place.hasMore ? moreMark(place.more.x, place.more.y, 7) : "",
   ].join("");

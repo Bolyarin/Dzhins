@@ -1,8 +1,10 @@
-import { memo, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, memo, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { PersonBrief } from "../../api/families";
 import { mediaUrls } from "../../api/media";
 import type { NameFormat } from "../people/names";
+import type { PersonClan } from "../clans/useClans";
+import { clanNames } from "../family/boxClans";
 import type { BoxSettings } from "../family/boxSettings";
 import { boxContent } from "./boxContent";
 import { CentreBadge } from "./CentreBadge";
@@ -11,6 +13,7 @@ import { BOX_WIDTH, centreFrame, type PlacedBox } from "./layout";
 
 interface ChartBoxProps {
   box: PlacedBox;
+  clans: readonly PersonClan[] | undefined;
   selected: boolean;
   /** The person in the centre of the chart. */
   central: boolean;
@@ -21,9 +24,12 @@ interface ChartBoxProps {
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
 }
 
+const NO_CLANS: readonly PersonClan[] = [];
+
 /** A person box drawn in SVG for the charts (spec 6.1, 6.11). */
 export const ChartBox = memo(function ChartBox({
   box,
+  clans = NO_CLANS,
   selected,
   central,
   settings,
@@ -36,6 +42,7 @@ export const ChartBox = memo(function ChartBox({
   const { person, height } = box;
   const { name, years, nameText, lines, textX, firstLine, avatar, more, color } = boxContent(
     box,
+    clans,
     settings,
     nameFormat,
     t,
@@ -78,17 +85,21 @@ export const ChartBox = memo(function ChartBox({
       onContextMenu={menuAt}
       onKeyDown={keys}
     >
-      <title>{[name, years, person.birthPlace].filter(Boolean).join("\n")}</title>
+      <title>
+        {[name, years, person.birthPlace, ...clanNames(clans, settings)].filter(Boolean).join("\n")}
+      </title>
       {central && <rect {...centreFrame(height)} className={classes.centreFrame} />}
       <rect className={classes.boxBody} width={BOX_WIDTH} height={height} rx={10} />
-      <rect
-        width={BOX_WIDTH - 16}
-        x={8}
-        height={4}
-        rx={2}
-        fill={color}
-        opacity={person.deceased ? 0.45 : 1}
-      />
+      {color !== null && (
+        <rect
+          width={BOX_WIDTH - 16}
+          x={8}
+          height={4}
+          rx={2}
+          fill={color}
+          opacity={person.deceased ? 0.45 : 1}
+        />
+      )}
       {avatar &&
         (person.photo ? (
           <>
@@ -132,9 +143,20 @@ export const ChartBox = memo(function ChartBox({
         {nameText}
       </text>
       {lines.map((line, index) => (
-        <text key={index} x={textX} y={firstLine + 16 + index * 15} className={classes.detail}>
-          {line}
-        </text>
+        <Fragment key={index}>
+          {line.dot && (
+            <circle
+              cx={line.dot.x}
+              cy={line.dot.y}
+              r={line.dot.radius}
+              fill={line.dot.color}
+              className={classes.clanDot}
+            />
+          )}
+          <text x={line.x} y={line.y} className={classes.detail}>
+            {line.text}
+          </text>
+        </Fragment>
       ))}
       {person.deceased && (
         <text x={BOX_WIDTH - 10} y={18} className={classes.cross} textAnchor="end">

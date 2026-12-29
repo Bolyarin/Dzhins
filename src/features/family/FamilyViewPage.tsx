@@ -313,6 +313,7 @@ function FamilyChart({
     <PersonBox
       key={brief.id}
       person={brief}
+      clans={clans?.of(brief.id)}
       selected={selected === brief.id}
       central={brief.id === person.id}
       blink={blink?.personId === brief.id ? blink.turn : undefined}

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { PersonBrief } from "../../api/families";
 import { lifespan } from "../families/relatives";
 import { formatName, type NameFormat } from "../people/names";
+import type { PersonClan } from "../clans/useClans";
+import { boxColor, clanNames } from "../family/boxClans";
 import type { BoxSettings } from "../family/boxSettings";
 import classes from "./Chart.module.css";
 import { fanTextWidth, type FanPlace as Place } from "./fan";
@@ -10,6 +12,7 @@ import { fitText } from "./layout";
 
 interface FanPlaceProps {
   place: Place;
+  clans: readonly PersonClan[] | undefined;
   selected: boolean;
   settings: BoxSettings;
   nameFormat: NameFormat;
@@ -18,9 +21,12 @@ interface FanPlaceProps {
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
 }
 
+const NO_CLANS: readonly PersonClan[] = [];
+
 /** A person (or an empty place) on the fan chart (spec 6.12). */
 export const FanPlace = memo(function FanPlace({
   place,
+  clans = NO_CLANS,
   selected,
   settings,
   nameFormat,
@@ -35,6 +41,7 @@ export const FanPlace = memo(function FanPlace({
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
   const years = lifespan(person.birth, person.death, t);
   const label = [name, years].filter(Boolean).join(", ");
+  const color = boxColor(person.sex, clans, settings);
   const central = place.ring === 0;
   const width = fanTextWidth(place);
   const nameSize = central ? 14 : 12;
@@ -83,13 +90,16 @@ export const FanPlace = memo(function FanPlace({
       onContextMenu={menuAt}
       onKeyDown={keys}
     >
-      <title>{[name, years, person.birthPlace].filter(Boolean).join("\n")}</title>
+      <title>
+        {[name, years, person.birthPlace, ...clanNames(clans, settings)].filter(Boolean).join("\n")}
+      </title>
       <path d={place.path} className={classes.fanBack} />
       <path
         d={place.path}
         className={classes.fanBody}
-        fill={settings.colors[person.sex]}
-        fillOpacity={person.deceased ? 0.16 : 0.32}
+        data-plain={color === null || undefined}
+        fill={color ?? undefined}
+        fillOpacity={color === null ? undefined : person.deceased ? 0.16 : 0.32}
       />
       <g transform={`translate(${place.x},${place.y}) rotate(${rotate})`}>
         {texts.map((line) => (

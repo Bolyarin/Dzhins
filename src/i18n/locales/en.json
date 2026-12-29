@@ -1196,6 +1196,8 @@
     "boxPhoto": "Profile photo",
     "boxYears": "Years",
     "boxBirthPlace": "Birth place",
+    "boxColorByClan": "Colour by clan",
+    "boxColorsOff": "Not used while “Colour by clan” is on.",
     "boxColors": "Colours by sex",
     "boxReset": "Default colours",
     "boxPreview": "Example",

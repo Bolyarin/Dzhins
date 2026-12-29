@@ -7,11 +7,15 @@ import type { PersonBrief } from "../../api/families";
 import { PersonAvatar } from "../media/PersonAvatar";
 import { formatName, useNameFormat } from "../people/names";
 import { lifespan } from "../families/relatives";
+import type { PersonClan } from "../clans/useClans";
+import { boxColor, clanHex, clanLineText, clanNames } from "./boxClans";
 import { useBoxSettings } from "./boxSettings";
 import classes from "./PersonBox.module.css";
 
 interface PersonBoxProps {
   person: PersonBrief;
+  /** The clans of the person, in their order (spec 5.13). */
+  clans?: readonly PersonClan[];
   selected?: boolean;
   /** The person in the centre of the view. */
   central?: boolean;
@@ -30,14 +34,17 @@ interface PersonBoxProps {
   onMenu: (person: PersonBrief, point: { x: number; y: number }) => void;
 }
 
+const NO_CLANS: readonly PersonClan[] = [];
+
 /**
  * A person in a view (spec 6.1): profile photo, name, years and, if chosen, the birth
- * place, with a colour stripe by sex. Deceased people have a paler stripe and a "†".
+ * place and clan, with a colour stripe by sex or by clan. Deceased people have a paler stripe and a "†".
  * The person in the centre has a thick frame and a badge, the selected one a tint.
- * The small box of a sibling (spec 6.10) has no photo and no birth place.
+ * The small box of a sibling (spec 6.10) has no photo, no birth place and no clan.
  */
 export function PersonBox({
   person,
+  clans = NO_CLANS,
   selected = false,
   central = false,
   note,
@@ -57,6 +64,9 @@ export function PersonBox({
   const label = [name, years, half && t("relatives.half", { context: person.sex })]
     .filter(Boolean)
     .join(", ");
+  const color = boxColor(person.sex, clans, settings);
+  const names = clanNames(clans, settings);
+  const clanLine = clanLineText(clans);
 
   const menuAt = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -83,10 +93,17 @@ export function PersonBox({
       data-central={central || undefined}
       data-small={small || undefined}
       data-deceased={person.deceased || undefined}
-      style={{ "--box-color": settings.colors[person.sex] } as CSSProperties}
+      data-plain={color === null || undefined}
+      style={{ "--box-color": color ?? undefined } as CSSProperties}
       aria-label={central ? t("familyView.centreAria", { label }) : label}
       aria-pressed={selected}
-      title={small ? label : undefined}
+      title={
+        names.length > 0
+          ? [name, years, ...names].filter(Boolean).join("\n")
+          : small
+            ? label
+            : undefined
+      }
       onClick={() => onSelect(person)}
       onDoubleClick={() => onOpen(person)}
       onContextMenu={menuAt}
@@ -124,6 +141,13 @@ export function PersonBox({
         {settings.birthPlace && !small && person.birthPlace && (
           <Text size="xs" c="dimmed" truncate="end" title={person.birthPlace}>
             {person.birthPlace}
+          </Text>
+        )}
+        {settings.clan && !small && clans[0] && (
+          <Text size="xs" c="dimmed" component="div" className={classes.clan}>
+            <span className={classes.clanDot} style={{ background: clanHex(clans[0].clan) }} />
+            <span className={classes.clanName}>{clanLine.name}</span>
+            <span className={classes.clanOthers}>{clanLine.others}</span>
           </Text>
         )}
         {note && (

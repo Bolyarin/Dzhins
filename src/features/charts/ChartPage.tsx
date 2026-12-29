@@ -487,6 +487,7 @@ function Chart({
               <FanPlace
                 key={place.key}
                 place={place}
+                clans={place.person ? clans?.of(place.person.id) : undefined}
                 selected={place.person?.id === selected}
                 settings={settings}
                 nameFormat={nameFormat}
@@ -509,6 +510,7 @@ function Chart({
               <ChartBox
                 key={box.key}
                 box={box}
+                clans={clans?.of(box.person.id)}
                 selected={box.person.id === selected}
                 central={box.person.id === focus}
                 settings={settings}
@@ -609,6 +611,7 @@ function Chart({
           onClose={() => setExporting(false)}
           kind={kind}
           chart={exportChart}
+          clans={clans}
           centre={focus}
           personName={focusName}
           tree={tree}
