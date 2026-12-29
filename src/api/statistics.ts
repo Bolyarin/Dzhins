@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { PersonBrief } from "./families";
+import type { LabelColor } from "./relations";
 
 export interface SexCounts {
   male: number;
@@ -41,6 +42,17 @@ export interface DecadeCount {
   count: number;
 }
 
+/** A clan and how many people have it. */
+export interface ClanCount {
+  id: number;
+  name: string;
+  color: LabelColor;
+  people: number;
+  men: number;
+  women: number;
+  living: number;
+}
+
 /** The statistics of the whole tree (spec 6.16). */
 export interface Statistics {
   people: number;
@@ -64,6 +76,9 @@ export interface Statistics {
   oldest: LongLife[];
   /** Every decade from the earliest birth to the latest, empty ones included. */
   birthsByDecade: DecadeCount[];
+  /** Every clan, also one that nobody has, by id. A person with two counts in both. */
+  clans: ClanCount[];
+  withoutClan: number;
 }
 
 export const statisticsApi = {

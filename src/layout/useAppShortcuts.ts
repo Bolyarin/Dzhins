@@ -1,6 +1,6 @@
 import { useHotkeys, type HotkeyItem } from "@mantine/hooks";
 import { spotlight } from "@mantine/spotlight";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { TREE_VIEW_ITEMS } from "./navItems";
 
 /** By the place of the key, so the shortcuts work with a Cyrillic keyboard layout too. */
@@ -31,6 +31,7 @@ export function useAppShortcuts({
   onExport: () => void;
 }) {
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const whenFree = (action: () => void) => () => {
     if (!inDialog()) action();
   };
@@ -47,7 +48,9 @@ export function useAppShortcuts({
     [
       "mod+N",
       inTree(() => {
-        void navigate("/people", { state: { newPerson: nextNewPersonRequest() } });
+        // The list keeps its filter when it is open already.
+        const to = pathname === "/people" ? pathname + search : "/people";
+        void navigate(to, { state: { newPerson: nextNewPersonRequest() } });
       }),
       PHYSICAL,
     ],

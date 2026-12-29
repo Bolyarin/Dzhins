@@ -11,11 +11,12 @@
 
 use super::TreeFile;
 use super::associations::AssociationRole;
+use super::clans::{ClanFacts, all_clans, holders, import_clans};
 use super::dates::{
     DateKind, DateValue, MAX_DATE_TEXT_CHARS, date_from_column, date_values, lifespan_cutoff, today,
 };
 use super::events::{EventKind, MAX_DESCRIPTION_CHARS, is_exact_day, is_marriage, is_time};
-use super::families::{ChildRelation, FamilyKind};
+use super::families::{ChildRelation, ClanInherit, FamilyKind};
 use super::history::Edit;
 use super::media::{CROP_SCALE, Crop, MAX_FILE_NAME_CHARS, MediaKind, MediaOwner, insert_link};
 use super::people::{
@@ -32,6 +33,9 @@ use std::collections::{HashMap, HashSet};
 pub struct TreeData {
     /// The note for the whole tree (HTML, spec 5.11).
     pub note: String,
+    /// The file is from this app, so a person without a clan of their father was
+    /// written without it on purpose (unless [`XPerson::clans_omitted`]).
+    pub from_dzhins: bool,
     pub people: Vec<XPerson>,
     pub families: Vec<XFamily>,
     pub sources: Vec<XSource>,
@@ -54,6 +58,10 @@ pub struct XPerson {
     pub media: Vec<usize>,
     pub photo: Option<XPhoto>,
     pub associations: Vec<XAssociation>,
+    /// The names of all clans the person has, inherited or not (spec 5.13).
+    pub clans: Vec<String>,
+    /// The clans are left out on purpose, so none here means "not known".
+    pub clans_omitted: bool,
 }
 
 /// Another relation (spec 5.7): the associate (an index into [`TreeData::people`]) is
@@ -106,6 +114,8 @@ impl Default for XPerson {
             media: Vec::new(),
             photo: None,
             associations: Vec::new(),
+            clans: Vec::new(),
+            clans_omitted: false,
         }
     }
 }
@@ -217,6 +227,10 @@ pub struct XChild {
     pub relation1: ChildRelation,
     /// The relation to partner 2.
     pub relation2: ChildRelation,
+    /// Whether the child gets the clans of partner 1.
+    pub inherit1: ClanInherit,
+    /// Whether the child gets the clans of partner 2.
+    pub inherit2: ClanInherit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -687,6 +701,24 @@ impl<'conn> Reader<'conn> {
                 });
             }
         }
+        let names: HashMap<i64, String> = all_clans(conn)?
+            .into_iter()
+            .map(|clan| (clan.id, clan.data.name))
+            .collect();
+        for (person, clans) in holders(conn)? {
+            if let Some(person) = self
+                .indices
+                .people
+                .get(&person)
+                .and_then(|&index| people.get_mut(index))
+            {
+                person.clans = clans
+                    .iter()
+                    .filter_map(|clan| names.get(&clan.clan_id).cloned())
+                    .collect();
+                person.clans.sort_unstable();
+            }
+        }
         Ok(people)
     }
 
@@ -694,8 +726,8 @@ impl<'conn> Reader<'conn> {
         let conn = self.conn;
         let mut children: HashMap<i64, Vec<XChild>> = HashMap::new();
         let mut stmt = conn.prepare(
-            "SELECT family_id, person_id, relation1, relation2 FROM family_child
-             ORDER BY family_id, id",
+            "SELECT family_id, person_id, relation1, relation2, inherit1, inherit2
+             FROM family_child ORDER BY family_id, id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -703,15 +735,19 @@ impl<'conn> Reader<'conn> {
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
             ))
         })?;
         for row in rows {
-            let (family, person, relation1, relation2) = row?;
+            let (family, person, relation1, relation2, inherit1, inherit2) = row?;
             if let Some(&person) = self.indices.people.get(&person) {
                 children.entry(family).or_default().push(XChild {
                     person,
                     relation1: ChildRelation::parse(&relation1)?,
                     relation2: ChildRelation::parse(&relation2)?,
+                    inherit1: ClanInherit::parse(&inherit1)?,
+                    inherit2: ClanInherit::parse(&inherit2)?,
                 });
             }
         }
@@ -913,6 +949,18 @@ impl Writer {
                 families += 1;
             }
         }
+        // After the couples: they say what is inherited.
+        let facts: Vec<ClanFacts<'_>> = self
+            .people
+            .iter()
+            .zip(&data.people)
+            .map(|(&person, facts)| ClanFacts {
+                person,
+                clans: &facts.clans,
+                complete: data.from_dzhins && !facts.clans_omitted,
+            })
+            .collect();
+        import_clans(edit, &facts)?;
         let places = edit
             .conn()
             .query_row("SELECT count(*) FROM place", [], |row| row.get::<_, i64>(0))?;
@@ -1029,6 +1077,8 @@ impl Writer {
                     ("person_id", person.into()),
                     ("relation1", child.relation1.into()),
                     ("relation2", child.relation2.into()),
+                    ("inherit1", child.inherit1.into()),
+                    ("inherit2", child.inherit2.into()),
                 ],
             )?;
         }
@@ -1399,6 +1449,7 @@ mod tests {
         let odd = XEvent::new(EventKind::Residence);
         let data = TreeData {
             note: "<p>Бележка за дървото</p>".into(),
+            from_dzhins: false,
             people: vec![ivan, maria, child],
             families: vec![
                 XFamily {
@@ -1410,17 +1461,23 @@ mod tests {
                             person: 2,
                             relation1: ChildRelation::Biological,
                             relation2: ChildRelation::Adopted,
+                            inherit1: ClanInherit::Auto,
+                            inherit2: ClanInherit::Auto,
                         },
                         // Twice and a missing person: skipped.
                         XChild {
                             person: 2,
                             relation1: ChildRelation::Biological,
                             relation2: ChildRelation::Biological,
+                            inherit1: ClanInherit::Auto,
+                            inherit2: ClanInherit::Auto,
                         },
                         XChild {
                             person: 99,
                             relation1: ChildRelation::Biological,
                             relation2: ChildRelation::Biological,
+                            inherit1: ClanInherit::Auto,
+                            inherit2: ClanInherit::Auto,
                         },
                     ],
                     events: vec![marriage, odd],
@@ -1432,6 +1489,8 @@ mod tests {
                         person: 2,
                         relation1: ChildRelation::Biological,
                         relation2: ChildRelation::Biological,
+                        inherit1: ClanInherit::Auto,
+                        inherit2: ClanInherit::Auto,
                     }],
                     ..XFamily::default()
                 },

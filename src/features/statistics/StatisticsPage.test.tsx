@@ -50,6 +50,8 @@ function openTree() {
       { from: 1860, count: 0 },
       { from: 1870, count: 1 },
     ],
+    clans: [],
+    withoutClan: 0,
   };
   return { backend, ids: { maria, ivan } as Record<string, number> };
 }

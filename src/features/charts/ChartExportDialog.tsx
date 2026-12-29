@@ -18,6 +18,7 @@ import { errorMessage } from "../../api/errors";
 import { exportsApi, textBase64 } from "../../api/exports";
 import type { OpenTree } from "../../api/trees";
 import { useFormatDate } from "../dates/dateFormat";
+import type { ClanIndex } from "../clans/useClans";
 import { useBoxSettings } from "../family/boxSettings";
 import { dataUrlsOf } from "../media/dataUrls";
 import { useNameFormat } from "../people/names";
@@ -56,6 +57,7 @@ export interface ChartExportDialogProps {
   onClose: () => void;
   kind: ChartKind;
   chart: ExportChart;
+  clans: ClanIndex | null;
   /** The person in the centre. */
   centre: number;
   /** The person the chart is of, as the settings write names. */
@@ -69,6 +71,7 @@ export function ChartExportDialog({
   onClose,
   kind,
   chart,
+  clans,
   centre,
   personName,
   tree,
@@ -105,6 +108,7 @@ export function ChartExportDialog({
       t,
       settings,
       nameFormat,
+      clansOf: (personId) => clans?.of(personId) ?? [],
       centre,
       photos,
       marriageSign,

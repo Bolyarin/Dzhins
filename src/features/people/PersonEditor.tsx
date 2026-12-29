@@ -20,6 +20,7 @@ import {
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { clansApi } from "../../api/clans";
 import { errorMessage } from "../../api/errors";
 import {
   LIVING_STATUSES,
@@ -35,6 +36,7 @@ import {
   type PersonData,
 } from "../../api/people";
 import { placesApi } from "../../api/places";
+import { ConfirmDelete } from "../clans/ClanWarning";
 import { DateInput } from "../dates/DateInput";
 import { AddRelative } from "../families/AddRelative";
 import { FamilyEditor } from "../families/FamilyEditor";
@@ -274,11 +276,6 @@ function EditorBody({
     });
   };
 
-  const remove = () =>
-    void run(async () => {
-      if (personId !== null) changed(await peopleApi.delete(personId));
-    });
-
   const openRelative = (id: number) => {
     if (JSON.stringify(toData(form)) === loaded.current) onOpenPerson(id);
     else setLeaveFor(id);
@@ -318,25 +315,20 @@ function EditorBody({
     return <FamilyEditor familyId={view.id} onDone={() => setView({ kind: "tabs" })} />;
   }
 
-  if (confirmDelete) {
+  if (confirmDelete && personId !== null) {
+    const name = savedName || t("people.unnamed");
     return (
-      <Stack>
-        <Title order={4}>{t("person.deleteTitle")}</Title>
-        <Text>{t("person.deleteText", { name: savedName || t("people.unnamed") })}</Text>
-        {error !== null && (
-          <Alert color="red" role="alert">
-            {errorMessage(t, error)}
-          </Alert>
-        )}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={() => setConfirmDelete(false)} disabled={busy}>
-            {t("person.cancel")}
-          </Button>
-          <Button color="red" onClick={remove} loading={busy}>
-            {t("person.deleteConfirm")}
-          </Button>
-        </Group>
-      </Stack>
+      <ConfirmDelete
+        title={t("person.deleteTitle")}
+        text={t("person.deleteText", { name })}
+        confirmLabel={t("person.deleteConfirm")}
+        preview={() => clansApi.previewDeletePerson(personId)}
+        warning={(count) => t("clans.warnPerson", { count, name })}
+        busy={busy}
+        error={error}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => void run(async () => changed(await peopleApi.delete(personId)))}
+      />
     );
   }
 

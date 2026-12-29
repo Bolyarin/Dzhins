@@ -7,9 +7,11 @@ import type {
   DescendantReport,
   FamilyReport,
   ProfileReport,
+  ReportClan,
   ReportEvent,
   ReportPerson,
 } from "../../api/reports";
+import { compareText } from "../../lib/collation";
 import type { DateValue } from "../../lib/dates";
 import { eventDateText, eventLabel } from "../people/eventText";
 import { bgNeuterOrdinal } from "../relationship/kinship";
@@ -161,6 +163,14 @@ function document(
   };
 }
 
+/** "Желеви — наследен по бащина линия от Петър Желев (1840–1901)", "Петрови — добавен ръчно". */
+function clanText({ name: clan, founder }: ReportClan, ctx: ReportContext): string {
+  if (founder === null) return `${clan} — ${ctx.t("clans.manual")}`;
+  // A living founder is not named when the living are hidden.
+  if (!shown(founder, ctx)) return `${clan} — ${ctx.t("clans.inherited")}`;
+  return `${clan} — ${ctx.t("clans.inheritedFrom")} ${nameWithYears(founder, ctx)}`;
+}
+
 /** Everything about one person (spec 7.4, "Профил"). */
 export function profileDoc(report: ProfileReport, ctx: ReportContext): TDocumentDefinitions {
   const { t } = ctx;
@@ -183,6 +193,14 @@ export function profileDoc(report: ProfileReport, ctx: ReportContext): TDocument
         return when ? `${text} (${when})` : text;
       }),
     });
+  }
+  if (report.clans.length > 0) {
+    // The inherited ones first, as in the profile.
+    const clans = [...report.clans].sort(
+      (a, b) =>
+        Number(a.founder === null) - Number(b.founder === null) || compareText(a.name, b.name),
+    );
+    facts.push(heading(t("clans.title")), { ul: clans.map((clan) => clanText(clan, ctx)) });
   }
   facts.push(heading(t("reports.events")));
   const rows = report.person.events.map((event) => [

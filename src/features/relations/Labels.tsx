@@ -200,12 +200,12 @@ export function LabelsButton({
   );
 }
 
-/** For the tree settings: an icon button that opens the colours of a label. */
+/** For the tree settings: an icon button that opens the colours of a label (or a clan). */
 export function LabelColorButton({
   label,
   onChange,
 }: {
-  label: Label;
+  label: Pick<Label, "name" | "color">;
   onChange: (color: LabelColor) => void;
 }) {
   const { t } = useTranslation();

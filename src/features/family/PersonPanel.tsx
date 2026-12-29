@@ -16,6 +16,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { familiesApi, type PersonFamily } from "../../api/families";
+import { ClanBadge } from "../clans/ClanBadge";
+import { clanOrigin } from "../clans/clanTexts";
+import type { ClanIndex } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { lifespan } from "../families/relatives";
 import { PersonAvatar } from "../media/PersonAvatar";
@@ -31,6 +34,8 @@ interface PersonPanelProps {
   centred: number | null;
   onCentre: (personId: number) => void;
   onEdit: (personId: number) => void;
+  /** Null while loading, and when loading failed: no clans are shown then. */
+  clans: ClanIndex | null;
 }
 
 /** The person chosen in the family view, at the side (spec 6.10). */
@@ -41,6 +46,7 @@ export function PersonPanel({
   onSelect,
   onCentre,
   onEdit,
+  clans,
 }: PersonPanelProps) {
   const { t } = useTranslation();
   const { revision } = useOpenTree();
@@ -76,6 +82,7 @@ export function PersonPanel({
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
   const birth = [formatDate(person.birth, true), person.birthPlace].filter(Boolean).join(", ");
   const death = formatDate(person.death, true);
+  const held = clans?.of(person.id) ?? [];
 
   return (
     <Paper withBorder className={classes.panel} role="complementary" aria-label={name}>
@@ -127,6 +134,18 @@ export function PersonPanel({
               )
             )}
           </Stack>
+        )}
+
+        {held.length > 0 && (
+          <Group gap={4} role="group" aria-label={t("clans.title")}>
+            {held.map((item) => (
+              <ClanBadge
+                key={item.clan.id}
+                clan={item.clan}
+                title={`${item.clan.name} — ${clanOrigin(item, nameFormat, t)}`}
+              />
+            ))}
+          </Group>
         )}
 
         <Group gap="xs">

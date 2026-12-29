@@ -308,7 +308,7 @@ describe.each(["ancestors", "descendants", "hourglass"] as const)("the chart %s"
         const side = isOlder(box) ? oldest : youngestSide(oldest);
         expect(box.moreAt).toBe(side);
         expect(isBeyond(box, centre, side)).toBe(true);
-        const mark = boxContent(box, DEFAULT_BOX_SETTINGS, "givenSurname", i18n.t).more;
+        const mark = boxContent(box, [], DEFAULT_BOX_SETTINGS, "givenSurname", i18n.t).more;
         expectPoint([box.x + mark.x, box.y + mark.y], edge(box, side));
       }
     });

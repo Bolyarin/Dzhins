@@ -6,7 +6,7 @@
 
 use super::dates;
 use super::lines::Node;
-use super::write::{kind_label, registered_note};
+use super::write::{CLAN_TYPE, CLANS_OMITTED, PROGRAM_ID, kind_label, registered_note};
 use crate::tree::associations::AssociationRole;
 use crate::tree::dates::DateValue;
 use crate::tree::events::{EventKind, is_exact_day, is_time};
@@ -14,7 +14,7 @@ use crate::tree::exchange::{
     TreeData, XAssociation, XChild, XCitation, XEvent, XFamily, XMedia, XName, XPerson, XPhoto,
     XPlace, XRepository, XSource,
 };
-use crate::tree::families::{ChildRelation, FamilyKind};
+use crate::tree::families::{ChildRelation, ClanInherit, FamilyKind};
 use crate::tree::media::{Crop, MediaKind};
 use crate::tree::people::{NameFields, OtherNameKind, Sex};
 use serde::Serialize;
@@ -276,6 +276,7 @@ impl<'a> Reader<'a> {
         let gedc = head.child("GEDC");
         self.out.header.version = gedc.map_or("", |g| g.value_of("VERS")).trim().to_string();
         if let Some(source) = head.child("SOUR") {
+            self.out.data.from_dzhins = source.value.trim() == PROGRAM_ID;
             let name = source.value_of("NAME").trim();
             let program = if name.is_empty() {
                 source.value.trim()
@@ -583,6 +584,15 @@ impl<'a> Reader<'a> {
                     }
                     person.media.extend(items);
                 }
+                "_CLANS" if child.value.trim() == CLANS_OMITTED => person.clans_omitted = true,
+                "FACT" if is_clan(child) => {
+                    person.clans.push(one_line(&child.value));
+                    for detail in &child.children {
+                        if detail.tag != "TYPE" && !IGNORED.contains(&detail.tag.as_str()) {
+                            unknown_lines(detail, "FACT", &mut unknown);
+                        }
+                    }
+                }
                 tag if IGNORED.contains(&tag) => {}
                 tag => match person_event(tag) {
                     Some(kind) => {
@@ -732,6 +742,8 @@ impl<'a> Reader<'a> {
                         person,
                         relation1: father,
                         relation2: mother,
+                        inherit1: clan_inherit(child, "_FCLAN"),
+                        inherit2: clan_inherit(child, "_MCLAN"),
                     });
                 }
                 "NOTE" | "SNOTE" => notes.push(self.note_text(child)),
@@ -796,6 +808,8 @@ impl<'a> Reader<'a> {
                 person,
                 relation1: relation,
                 relation2: relation,
+                inherit1: ClanInherit::Auto,
+                inherit2: ClanInherit::Auto,
             });
         }
     }
@@ -1202,6 +1216,21 @@ enum Kind {
     Named(&'static str, &'static str),
     /// "Other" with the name from `TYPE` (or the tag).
     Typed,
+}
+
+/// Whether a `FACT` is a clan (spec 8.1.2).
+fn is_clan(node: &Node) -> bool {
+    !node.value.trim().is_empty()
+        && node.value_of("TYPE").trim().to_lowercase() == CLAN_TYPE.to_lowercase()
+}
+
+/// "Inherits the clan" of a child and one parent; anything but yes or no is automatic.
+fn clan_inherit(child: &Node, tag: &str) -> ClanInherit {
+    match child.value_of(tag).trim() {
+        "Y" => ClanInherit::On,
+        "N" => ClanInherit::Off,
+        _ => ClanInherit::Auto,
+    }
 }
 
 fn person_event(tag: &str) -> Option<Kind> {

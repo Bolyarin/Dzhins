@@ -1,4 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
+import type { Clan, ClanData, Clans } from "../api/clans";
 import type { AppError, ErrorCode } from "../api/errors";
 import type {
   AncestorNode,
@@ -64,6 +65,7 @@ import type {
   ReportEvent,
   ReportPerson,
 } from "../api/reports";
+import { clanHolders, keepingClans } from "./fakeClans";
 import { dayNumber, julianToGregorian, type DateValue } from "../lib/dates";
 
 export const DEFAULT_FOLDER = "C:\\Users\\me\\Documents\\Dzhins";
@@ -213,6 +215,8 @@ interface FakeState {
   repositories: Map<number, StoredRepository>;
   associations: Map<number, StoredAssociation>;
   labels: Map<number, StoredLabel>;
+  clans: Map<number, Clan>;
+  clanMarks: Map<string, boolean>;
   tasks: Map<number, Task>;
   dismissedIssues: Set<string>;
   notDuplicates: Set<string>;
@@ -253,6 +257,8 @@ export function familyData(
       personId,
       relation1: "biological",
       relation2: "biological",
+      inherit1: "auto",
+      inherit2: "auto",
     })),
     ...overrides,
   };
@@ -302,6 +308,9 @@ export class FakeBackend {
   /** Other relations (spec 5.7) and labels (spec 5.12), by id. */
   associations = new Map<number, StoredAssociation>();
   labels = new Map<number, StoredLabel>();
+  /** Clans (spec 5.13) by id, and who was given one (true) or had it taken away (false). */
+  clans = new Map<number, Clan>();
+  clanMarks = new Map<string, boolean>();
   /** Research tasks (spec 7.6), by id. */
   tasks = new Map<number, Task>();
   /** What `check_tree` finds (see `addIssue`), and the keys marked "not an error". */
@@ -775,6 +784,10 @@ export class FakeBackend {
         name: { ...other.name },
         date: other.date ?? null,
       })),
+      clans: (clanHolders(this).get(personId) ?? []).map(({ clanId, founder }) => ({
+        name: this.clans.get(clanId)?.name ?? "",
+        founder: founder === null ? null : this.brief(founder),
+      })),
       parents,
       siblings: family.siblings,
       couples: family.couples.map((couple) => ({
@@ -862,6 +875,7 @@ export class FakeBackend {
       };
     }
     const people = this.people.size;
+    const holders = clanHolders(this);
     return {
       people,
       bySex: { male: 0, female: 0, other: 0, unknown: people },
@@ -881,6 +895,21 @@ export class FakeBackend {
       lifespanByCentury: [],
       oldest: [],
       birthsByDecade: [],
+      clans: [...this.clans.values()].map(({ id, name, color }) => {
+        const members = [...holders]
+          .filter(([, held]) => held.some((clan) => clan.clanId === id))
+          .map(([person]) => this.brief(person));
+        return {
+          id,
+          name,
+          color,
+          people: members.length,
+          men: members.filter((person) => person.sex === "male").length,
+          women: members.filter((person) => person.sex === "female").length,
+          living: members.filter((person) => !person.deceased).length,
+        };
+      }),
+      withoutClan: people - holders.size,
     };
   }
 
@@ -1152,6 +1181,8 @@ export class FakeBackend {
       personId: id,
       relation1: relation,
       relation2: relation,
+      inherit1: "auto",
+      inherit2: "auto",
     });
     switch (relative.kind) {
       case "father":
@@ -1169,7 +1200,15 @@ export class FakeBackend {
         } else {
           this.insertFamily(
             familyData(relativeId, null, [], {
-              children: [{ personId, relation1: relative.relation, relation2: "biological" }],
+              children: [
+                {
+                  personId,
+                  relation1: relative.relation,
+                  relation2: "biological",
+                  inherit1: "auto",
+                  inherit2: "auto",
+                },
+              ],
             }),
           );
         }
@@ -1214,6 +1253,23 @@ export class FakeBackend {
         this.families.delete(family.id);
       }
     }
+  }
+
+  private deletePerson(id: number): void {
+    if (this.mainPerson === id) this.mainPerson = null;
+    this.removeFromFamilies(id);
+    for (const [key, association] of this.associations) {
+      if (association.personId === id || association.associateId === id) {
+        this.associations.delete(key);
+      }
+    }
+    for (const task of this.tasks.values()) {
+      task.people = task.people.filter((person) => person !== id);
+    }
+    for (const key of [...this.clanMarks.keys()]) {
+      if (key.startsWith(`${id}:`)) this.clanMarks.delete(key);
+    }
+    this.people.delete(id);
   }
 
   private insertPlace(data: PlaceData, id = this.nextId++): number {
@@ -1335,10 +1391,39 @@ export class FakeBackend {
       repositories: this.repositories,
       associations: this.associations,
       labels: this.labels,
+      clans: this.clans,
+      clanMarks: this.clanMarks,
       tasks: this.tasks,
       dismissedIssues: this.dismissedIssues,
       notDuplicates: this.notDuplicates,
     });
+  }
+
+  private restore(snapshot: FakeState): void {
+    const state = structuredClone(snapshot);
+    this.mainPerson = state.mainPerson;
+    this.treeNote = state.treeNote;
+    this.media = state.media;
+    this.people = state.people;
+    this.places = state.places;
+    this.families = state.families;
+    this.sources = state.sources;
+    this.repositories = state.repositories;
+    this.associations = state.associations;
+    this.labels = state.labels;
+    this.tasks = state.tasks;
+    this.dismissedIssues = state.dismissedIssues;
+    this.notDuplicates = state.notDuplicates;
+    this.clans = state.clans;
+    this.clanMarks = state.clanMarks;
+  }
+
+  /** How many people would lose a clan by a change, which is not kept. */
+  private previewClans(change: () => void): number {
+    const before = this.snapshot();
+    const count = keepingClans(this, change);
+    this.restore(before);
+    return count;
   }
 
   /** Changes the tree as one undo step, like `History::edit` on the Rust side. */
@@ -1386,19 +1471,12 @@ export class FakeBackend {
       case "delete_person": {
         const person = this.getPerson(id);
         return this.edit("deletePerson", short(person.name), () => {
-          if (this.mainPerson === id) this.mainPerson = null;
-          this.removeFromFamilies(id);
-          for (const [key, association] of this.associations) {
-            if (association.personId === id || association.associateId === id) {
-              this.associations.delete(key);
-            }
-          }
-          for (const task of this.tasks.values()) {
-            task.people = task.people.filter((person) => person !== id);
-          }
-          this.people.delete(id);
+          keepingClans(this, () => this.deletePerson(id));
         });
       }
+      case "preview_delete_person":
+        this.getPerson(id);
+        return this.previewClans(() => this.deletePerson(id));
       case "main_person":
         return this.mainPerson;
       case "tree_note":
@@ -1431,20 +1509,7 @@ export class FakeBackend {
           cmd === "undo" ? [this.undoStack, this.redoStack] : [this.redoStack, this.undoStack];
         const change = from.pop();
         if (change) {
-          const state = structuredClone(cmd === "undo" ? change.before : change.after);
-          this.mainPerson = state.mainPerson;
-          this.treeNote = state.treeNote;
-          this.media = state.media;
-          this.people = state.people;
-          this.places = state.places;
-          this.families = state.families;
-          this.sources = state.sources;
-          this.repositories = state.repositories;
-          this.associations = state.associations;
-          this.labels = state.labels;
-          this.tasks = state.tasks;
-          this.dismissedIssues = state.dismissedIssues;
-          this.notDuplicates = state.notDuplicates;
+          this.restore(cmd === "undo" ? change.before : change.after);
           to.push(change);
         }
         return this.historyState();
@@ -1492,13 +1557,21 @@ export class FakeBackend {
         if (data.partner1 === null && data.partner2 === null && data.children.length < 2) {
           throw { code: "invalidInput", message: "nobody in the family" };
         }
-        return this.edit("editFamily", this.familySubject(data), () => this.insertFamily(data, id));
+        return this.edit("editFamily", this.familySubject(data), () => {
+          keepingClans(this, () => this.insertFamily(data, id));
+        });
       }
+      case "preview_update_family":
+        this.getFamily(id);
+        return this.previewClans(() => this.insertFamily(args.family as FamilyData, id));
+      case "preview_delete_family":
+        this.getFamily(id);
+        return this.previewClans(() => this.families.delete(id));
       case "delete_family": {
         const family = this.getFamily(id);
-        return this.edit("deleteFamily", this.familySubject(family), () =>
-          this.families.delete(id),
-        );
+        return this.edit("deleteFamily", this.familySubject(family), () => {
+          keepingClans(this, () => this.families.delete(id));
+        });
       }
       case "add_relative": {
         const relative = args.relative as NewRelative;
@@ -2123,6 +2196,8 @@ export class FakeBackend {
         const name = pick(choice.name, a.name, b.name);
         return this.edit("mergePeople", shortName(name), () => {
           const kept = this.getPerson(keep);
+          const holders = clanHolders(this);
+          const clans = [keep, other].flatMap((id) => holders.get(id) ?? []);
           const dropped = pick(choice.name, b.name, a.name);
           kept.name = structuredClone(name);
           kept.otherNames.push({
@@ -2145,6 +2220,17 @@ export class FakeBackend {
           }
           if (this.mainPerson === other) this.mainPerson = keep;
           this.people.delete(other);
+          // A clan that either of them had stays.
+          for (const { clanId } of clans) {
+            const [mark, otherMark] = [`${keep}:${clanId}`, `${other}:${clanId}`];
+            if (this.clanMarks.get(mark) === false) this.clanMarks.delete(mark);
+            if (this.clanMarks.get(otherMark)) this.clanMarks.set(mark, true);
+            const held = clanHolders(this).get(keep) ?? [];
+            if (!held.some((clan) => clan.clanId === clanId)) this.clanMarks.set(mark, true);
+          }
+          for (const key of [...this.clanMarks.keys()]) {
+            if (key.startsWith(`${other}:`)) this.clanMarks.delete(key);
+          }
         });
       }
       case "merge_places": {
@@ -2194,6 +2280,90 @@ export class FakeBackend {
       this.labels.set(id, { ...label, id });
       return id;
     });
+  }
+
+  /** Puts clans into the open tree (without undo history). Returns their ids. */
+  addClans(...clans: (Partial<ClanData> & { name: string; people?: number[] })[]): number[] {
+    return clans.map(({ people = [], ...clan }) => {
+      const id = this.nextId++;
+      this.clans.set(id, { color: "blue", note: "", ...clan, id });
+      for (const person of people) this.clanMarks.set(`${person}:${id}`, true);
+      return id;
+    });
+  }
+
+  /** The names of the clans a person has (for assertions). */
+  clansOf(personId: number): string[] {
+    return (clanHolders(this).get(personId) ?? []).map(
+      ({ clanId }) => this.clans.get(clanId)?.name ?? "",
+    );
+  }
+
+  private checkClan(data: ClanData, id: number | null): ClanData {
+    const name = data.name.trim();
+    if (!name) throw { code: "invalidInput", message: "the clan has no name" };
+    const same = [...this.clans.values()].find(
+      (other) => other.id !== id && other.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (same) throw { code: "alreadyExists", message: `there is already a clan ${same.name}` };
+    return { name, color: data.color, note: data.note.trim() };
+  }
+
+  private handleClans(cmd: string, args: Record<string, unknown>): unknown {
+    const id = args.id as number;
+    switch (cmd) {
+      case "clans": {
+        const holders = clanHolders(this);
+        const founders = [...holders.values()]
+          .flat()
+          .flatMap(({ founder }) => (founder === null ? [] : [founder]));
+        const result: Clans = {
+          clans: [...this.clans.values()].map((clan) => ({ ...clan })),
+          people: Object.fromEntries(holders),
+          founders: Object.fromEntries(founders.map((person) => [person, this.brief(person)])),
+        };
+        return structuredClone(result);
+      }
+      case "create_clan": {
+        const data = this.checkClan(args.clan as ClanData, null);
+        const personId = args.personId as number | null;
+        let newId = 0;
+        const history = this.edit("addClan", data.name, () => {
+          newId = this.nextId++;
+          this.clans.set(newId, { ...data, id: newId });
+          if (personId !== null) this.clanMarks.set(`${personId}:${newId}`, true);
+        });
+        return { value: newId, history };
+      }
+      case "update_clan": {
+        const data = this.checkClan(args.clan as ClanData, id);
+        return this.edit("editClan", data.name, () => this.clans.set(id, { ...data, id }));
+      }
+      case "delete_clan": {
+        const old = this.clans.get(id);
+        if (!old) throw { code: "recordNotFound", message: `clan ${id}` };
+        return this.edit("deleteClan", old.name, () => {
+          this.clans.delete(id);
+          for (const key of [...this.clanMarks.keys()]) {
+            if (key.endsWith(`:${id}`)) this.clanMarks.delete(key);
+          }
+        });
+      }
+      case "add_person_clan":
+      case "remove_person_clan": {
+        const person = this.getPerson(args.personId as number);
+        const clanId = args.clanId as number;
+        const adding = cmd === "add_person_clan";
+        const mark = `${person.id}:${clanId}`;
+        return this.edit("editClans", shortName(person.name), () => {
+          this.clanMarks.delete(mark);
+          const held = (clanHolders(this).get(person.id) ?? []).some((c) => c.clanId === clanId);
+          if (held !== adding) this.clanMarks.set(mark, adding);
+        });
+      }
+      default:
+        return this.handleTasks(cmd, args);
+    }
   }
 
   /** Puts research tasks into the open tree (without undo history). Returns their ids. */
@@ -2403,7 +2573,7 @@ export class FakeBackend {
         });
       }
       default:
-        return this.handleTasks(cmd, args);
+        return this.handleClans(cmd, args);
     }
   }
 

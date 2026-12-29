@@ -7,6 +7,7 @@
 //! families (e.g. birth parents and adoptive parents) and a partner in several (remarriage).
 
 use super::TreeFile;
+use super::clans::keep_clans;
 use super::dates::{DateValue, date_from_column};
 use super::events::{EventData, EventOwner, owner_events, save_events};
 use super::history::{Action, ChangeLabel, Edit};
@@ -44,6 +45,26 @@ text_enum!(
 );
 
 text_enum!(
+    /// Whether a child inherits the clans of a parent (spec 5.13); `Auto` is as the
+    /// relation says.
+    ClanInherit {
+        Auto = "auto",
+        On = "on",
+        Off = "off",
+    }
+);
+
+impl ClanInherit {
+    pub fn inherits(self, relation: ChildRelation) -> bool {
+        match self {
+            Self::Auto => matches!(relation, ChildRelation::Biological | ChildRelation::Unknown),
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+text_enum!(
     /// What the quick-add buttons add (spec 6.4).
     RelativeKind {
         Father = "father",
@@ -68,6 +89,10 @@ fn biological() -> ChildRelation {
     ChildRelation::Biological
 }
 
+fn auto() -> ClanInherit {
+    ClanInherit::Auto
+}
+
 /// A child of a family as the family form sends it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +104,47 @@ pub struct ChildData {
     /// The relation to partner 2.
     #[serde(default = "biological")]
     pub relation2: ChildRelation,
+    /// Whether the child inherits the clans of partner 1.
+    #[serde(default = "auto")]
+    pub inherit1: ClanInherit,
+    /// The same for partner 2.
+    #[serde(default = "auto")]
+    pub inherit2: ClanInherit,
+}
+
+impl ChildData {
+    fn link(&self) -> ChildLink {
+        ChildLink {
+            relations: [self.relation1, self.relation2],
+            inherits: [self.inherit1, self.inherit2],
+        }
+    }
+}
+
+/// How a child is connected with partner 1 and with partner 2 of its family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ChildLink {
+    pub(super) relations: [ChildRelation; 2],
+    pub(super) inherits: [ClanInherit; 2],
+}
+
+impl ChildLink {
+    /// With these relations, and the clans as the relations say.
+    fn new(relations: [ChildRelation; 2]) -> Self {
+        Self {
+            relations,
+            inherits: [ClanInherit::Auto; 2],
+        }
+    }
+
+    pub(super) fn values(self) -> [(&'static str, Value); 4] {
+        [
+            ("relation1", self.relations[0].into()),
+            ("relation2", self.relations[1].into()),
+            ("inherit1", self.inherits[0].into()),
+            ("inherit2", self.inherits[1].into()),
+        ]
+    }
 }
 
 /// Everything the family form changes.
@@ -127,8 +193,20 @@ impl FamilyData {
             .into_iter()
             .map(EventData::cleaned)
             .collect::<AppResult<_>>()?;
+        // Without a parent there is nothing to choose; a parent added later must not
+        // get the choice for the one before.
+        let children = self
+            .children
+            .into_iter()
+            .map(|child| ChildData {
+                inherit1: self.partner1.map_or(ClanInherit::Auto, |_| child.inherit1),
+                inherit2: self.partner2.map_or(ClanInherit::Auto, |_| child.inherit2),
+                ..child
+            })
+            .collect();
         Ok(Self {
             events,
+            children,
             note: cleaned_note(&self.note)?,
             citations: cleaned_citations(self.citations)?,
             ..self
@@ -249,8 +327,10 @@ impl TreeFile {
                     .into_iter()
                     .map(|child| ChildData {
                         person_id: child.person,
-                        relation1: child.relations[0],
-                        relation2: child.relations[1],
+                        relation1: child.how.relations[0],
+                        relation2: child.how.relations[1],
+                        inherit1: child.how.inherits[0],
+                        inherit2: child.how.inherits[1],
                     })
                     .collect(),
                 note: self.conn.query_row(
@@ -268,64 +348,34 @@ impl TreeFile {
         let data = data.cleaned()?;
         let subject = family_subject(&self.conn, [data.partner1, data.partner2])?;
         self.edit(ChangeLabel::new(Action::EditFamily, subject), |edit| {
-            if family_row(edit.conn(), id)?.is_none() {
-                return Err(family_missing(id));
-            }
-            let people = [data.partner1, data.partner2]
-                .into_iter()
-                .flatten()
-                .chain(data.children.iter().map(|child| child.person_id));
-            for person in people {
-                if !person_exists(edit.conn(), person)? {
-                    return Err(person_missing(person));
-                }
-            }
-            edit.update(
-                "family",
-                id,
-                &[
-                    ("kind", data.kind.into()),
-                    ("partner1_id", data.partner1.into()),
-                    ("partner2_id", data.partner2.into()),
-                    ("note", Value::Text(data.note.clone())),
-                ],
-            )?;
-            save_citations(edit, CitationOwner::Family(id), &data.citations)?;
-            // Children are matched to the saved rows by person, so taking a child out
-            // and putting it back keeps its row.
-            let existing = child_rows(edit.conn(), id)?;
-            let links: Vec<i64> = existing.iter().map(|child| child.link).collect();
-            let link_of = |child: &ChildData| {
-                existing
-                    .iter()
-                    .find(|row| row.person == child.person_id)
-                    .map(|row| row.link)
-            };
-            edit.sync(
-                "family_child",
-                &links,
-                &data.children,
-                link_of,
-                |_, child| {
-                    Ok(child_values(
-                        id,
-                        child.person_id,
-                        [child.relation1, child.relation2],
-                    ))
-                },
-            )?;
-            save_events(edit, EventOwner::Family(id), &data.events)?;
-            check_family(edit.conn(), id)
+            write_family(edit, id, &data)?;
+            Ok(())
         })
     }
 
-    /// Deletes a couple with its events. The people stay.
+    /// How many people would lose a clan by this change of a couple, if the children did
+    /// not get it by hand (spec 5.13). Changes nothing.
+    pub fn preview_update_family(&mut self, id: i64, data: FamilyData) -> AppResult<usize> {
+        let data = data.cleaned()?;
+        write_family(&mut Edit::untracked(&mut self.conn)?, id, &data)
+    }
+
+    /// Deletes a couple with its events. The people stay, and keep their clans.
     pub fn delete_family(&mut self, id: i64) -> AppResult<()> {
         let row = family_row(&self.conn, id)?.ok_or_else(|| family_missing(id))?;
         let subject = family_subject(&self.conn, row.partners)?;
         self.edit(ChangeLabel::new(Action::DeleteFamily, subject), |edit| {
-            delete_family_rows(edit, id)
+            keep_clans(edit, None, |edit| delete_family_rows(edit, id))?;
+            Ok(())
         })
+    }
+
+    /// As `preview_update_family`, for deleting the couple.
+    pub fn preview_delete_family(&mut self, id: i64) -> AppResult<usize> {
+        family_row(&self.conn, id)?.ok_or_else(|| family_missing(id))?;
+        let mut edit = Edit::untracked(&mut self.conn)?;
+        let ((), count) = keep_clans(&mut edit, None, |edit| delete_family_rows(edit, id))?;
+        Ok(count)
     }
 
     /// The parents, couples and siblings of a person.
@@ -480,12 +530,22 @@ impl TreeFile {
                 }
                 RelativeKind::Child => {
                     let family = child_family(edit, person_id, family_id)?;
-                    add_child(edit, family, relative_id, [relation, relation])?;
+                    add_child(
+                        edit,
+                        family,
+                        relative_id,
+                        ChildLink::new([relation, relation]),
+                    )?;
                     family
                 }
                 RelativeKind::Sibling => {
                     let family = sibling_family(edit, person_id)?;
-                    add_child(edit, family, relative_id, [biological(), biological()])?;
+                    add_child(
+                        edit,
+                        family,
+                        relative_id,
+                        ChildLink::new([biological(), biological()]),
+                    )?;
                     family
                 }
             };
@@ -493,6 +553,56 @@ impl TreeFile {
             Ok(relative_id)
         })
     }
+}
+
+/// Saves the (cleaned) family form and keeps the clans of children that lose a father.
+/// Returns how many people would have lost one.
+fn write_family(edit: &mut Edit<'_>, id: i64, data: &FamilyData) -> AppResult<usize> {
+    let ((), count) = keep_clans(edit, None, |edit| {
+        if family_row(edit.conn(), id)?.is_none() {
+            return Err(family_missing(id));
+        }
+        let people = [data.partner1, data.partner2]
+            .into_iter()
+            .flatten()
+            .chain(data.children.iter().map(|child| child.person_id));
+        for person in people {
+            if !person_exists(edit.conn(), person)? {
+                return Err(person_missing(person));
+            }
+        }
+        edit.update(
+            "family",
+            id,
+            &[
+                ("kind", data.kind.into()),
+                ("partner1_id", data.partner1.into()),
+                ("partner2_id", data.partner2.into()),
+                ("note", Value::Text(data.note.clone())),
+            ],
+        )?;
+        save_citations(edit, CitationOwner::Family(id), &data.citations)?;
+        // Children are matched to the saved rows by person, so taking a child out
+        // and putting it back keeps its row.
+        let existing = child_rows(edit.conn(), id)?;
+        let links: Vec<i64> = existing.iter().map(|child| child.link).collect();
+        let link_of = |child: &ChildData| {
+            existing
+                .iter()
+                .find(|row| row.person == child.person_id)
+                .map(|row| row.link)
+        };
+        edit.sync(
+            "family_child",
+            &links,
+            &data.children,
+            link_of,
+            |_, child| Ok(child_values(id, child.person_id, child.link())),
+        )?;
+        save_events(edit, EventOwner::Family(id), &data.events)?;
+        check_family(edit.conn(), id)
+    })?;
+    Ok(count)
 }
 
 /// Takes a person out of all families (when the person is deleted). A family left
@@ -508,6 +618,16 @@ pub(super) fn remove_person_from_families(edit: &mut Edit<'_>, person: i64) -> A
                 .map(|(column, _)| (column, Value::Null))
                 .collect();
         edit.update("family", family, &values)?;
+        // A parent added later must not get the choice for this one.
+        for child in child_rows(edit.conn(), family)? {
+            let mut how = child.how;
+            for (inherit, partner) in how.inherits.iter_mut().zip(partners) {
+                if partner == Some(person) {
+                    *inherit = ClanInherit::Auto;
+                }
+            }
+            edit.update("family_child", child.link, &how.values())?;
+        }
         affected.push(family);
     }
     let links: Vec<(i64, i64)> = {
@@ -558,10 +678,10 @@ fn add_parent(
         let Some(slot) = partners.iter().position(Option::is_none) else {
             continue;
         };
-        let (partner_column, relation_column) = if slot == 0 {
-            ("partner1_id", "relation1")
+        let (partner_column, relation_column, inherit_column) = if slot == 0 {
+            ("partner1_id", "relation1", "inherit1")
         } else {
-            ("partner2_id", "relation2")
+            ("partner2_id", "relation2", "inherit2")
         };
         edit.update("family", family, &[(partner_column, parent.into())])?;
         let link = child_rows(edit.conn(), family)?
@@ -569,7 +689,14 @@ fn add_parent(
             .find(|row| row.person == child)
             .map(|row| row.link)
             .ok_or_else(|| family_missing(family))?;
-        edit.update("family_child", link, &[(relation_column, relation.into())])?;
+        edit.update(
+            "family_child",
+            link,
+            &[
+                (relation_column, relation.into()),
+                (inherit_column, ClanInherit::Auto.into()),
+            ],
+        )?;
         return Ok(family);
     }
     let family = edit.insert(
@@ -579,7 +706,12 @@ fn add_parent(
             ("partner1_id", parent.into()),
         ],
     )?;
-    add_child(edit, family, child, [relation, biological()])?;
+    add_child(
+        edit,
+        family,
+        child,
+        ChildLink::new([relation, biological()]),
+    )?;
     Ok(family)
 }
 
@@ -615,37 +747,30 @@ fn sibling_family(edit: &mut Edit<'_>, person: i64) -> AppResult<i64> {
         return Ok(family);
     }
     let family = edit.insert("family", &[("kind", FamilyKind::Unknown.into())])?;
-    add_child(edit, family, person, [biological(), biological()])?;
+    add_child(
+        edit,
+        family,
+        person,
+        ChildLink::new([biological(), biological()]),
+    )?;
     Ok(family)
 }
 
-fn add_child(
-    edit: &mut Edit<'_>,
-    family: i64,
-    child: i64,
-    relations: [ChildRelation; 2],
-) -> AppResult<()> {
+fn add_child(edit: &mut Edit<'_>, family: i64, child: i64, how: ChildLink) -> AppResult<()> {
     if child_rows(edit.conn(), family)?
         .iter()
         .any(|row| row.person == child)
     {
         return Err(already_related("already a child of this family"));
     }
-    edit.insert("family_child", &child_values(family, child, relations))?;
+    edit.insert("family_child", &child_values(family, child, how))?;
     Ok(())
 }
 
-fn child_values(
-    family: i64,
-    person: i64,
-    relations: [ChildRelation; 2],
-) -> Vec<(&'static str, Value)> {
-    vec![
-        ("family_id", family.into()),
-        ("person_id", person.into()),
-        ("relation1", relations[0].into()),
-        ("relation2", relations[1].into()),
-    ]
+fn child_values(family: i64, person: i64, how: ChildLink) -> Vec<(&'static str, Value)> {
+    let mut values = vec![("family_id", family.into()), ("person_id", person.into())];
+    values.extend(how.values());
+    values
 }
 
 /// Checks a family after a change: a family without partners needs two children, and
@@ -720,13 +845,13 @@ pub(super) fn partners_of(conn: &Connection, family: i64) -> AppResult<[Option<i
 pub(super) struct ChildRow {
     pub(super) link: i64,
     pub(super) person: i64,
-    pub(super) relations: [ChildRelation; 2],
+    pub(super) how: ChildLink,
 }
 
 /// The children of a family in the order they were added.
 pub(super) fn child_rows(conn: &Connection, family: i64) -> AppResult<Vec<ChildRow>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, person_id, relation1, relation2 FROM family_child
+        "SELECT id, person_id, relation1, relation2, inherit1, inherit2 FROM family_child
          WHERE family_id = ?1 ORDER BY id",
     )?;
     let rows = stmt.query_map([family], |row| {
@@ -735,18 +860,26 @@ pub(super) fn child_rows(conn: &Connection, family: i64) -> AppResult<Vec<ChildR
             row.get::<_, i64>(1)?,
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
         ))
     })?;
     let mut children = Vec::new();
     for row in rows {
-        let (link, person, relation1, relation2) = row?;
+        let (link, person, relation1, relation2, inherit1, inherit2) = row?;
         children.push(ChildRow {
             link,
             person,
-            relations: [
-                ChildRelation::parse(&relation1)?,
-                ChildRelation::parse(&relation2)?,
-            ],
+            how: ChildLink {
+                relations: [
+                    ChildRelation::parse(&relation1)?,
+                    ChildRelation::parse(&relation2)?,
+                ],
+                inherits: [
+                    ClanInherit::parse(&inherit1)?,
+                    ClanInherit::parse(&inherit2)?,
+                ],
+            },
         });
     }
     Ok(children)
@@ -905,8 +1038,8 @@ fn family_brief(conn: &Connection, id: i64) -> AppResult<FamilyBrief> {
             .map(|child| {
                 Ok(ChildBrief {
                     person: person_brief(conn, child.person)?,
-                    relation1: child.relations[0],
-                    relation2: child.relations[1],
+                    relation1: child.how.relations[0],
+                    relation2: child.how.relations[1],
                 })
             })
             .collect::<AppResult<_>>()?,
@@ -1285,6 +1418,8 @@ mod tests {
             person_id: stoyan,
             relation1: ChildRelation::Biological,
             relation2: ChildRelation::Step,
+            inherit1: ClanInherit::Auto,
+            inherit2: ClanInherit::Auto,
         });
         tree.update_family(family, data).unwrap();
 

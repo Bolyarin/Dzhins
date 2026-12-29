@@ -76,6 +76,7 @@ function options(extra: Partial<DrawingOptions> = {}): DrawingOptions {
     t: i18n.t,
     settings: DEFAULT_BOX_SETTINGS,
     nameFormat: "givenSurname",
+    clansOf: () => [],
     centre: 1,
     photos: new Map(),
     marriageSign: "⚭",

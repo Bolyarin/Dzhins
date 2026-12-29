@@ -1,6 +1,7 @@
 //! Statistics of the whole tree (spec 6.16).
 
 use super::TreeFile;
+use super::clans::{all_clans, holders};
 use super::dates::{Calendar, date_of_day, whole_years};
 use super::families::PersonBrief;
 use super::people::{Sex, all_briefs};
@@ -69,6 +70,19 @@ pub struct DecadeCount {
     pub count: u32,
 }
 
+/// A clan and how many people have it (spec 5.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClanCount {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub people: u32,
+    pub men: u32,
+    pub women: u32,
+    pub living: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Statistics {
@@ -94,6 +108,10 @@ pub struct Statistics {
     pub oldest: Vec<LongLife>,
     /// Every decade from the earliest birth to the latest, empty ones included.
     pub births_by_decade: Vec<DecadeCount>,
+    /// Every clan, also one that nobody has, by id (the UI sorts them). A person with
+    /// two clans counts in both.
+    pub clans: Vec<ClanCount>,
+    pub without_clan: u32,
 }
 
 fn one_decimal(value: f64) -> f64 {
@@ -170,6 +188,39 @@ fn surname_counts(surnames: HashMap<String, u32>) -> HashMap<Vec<String>, u32> {
 
 fn count(conn: &Connection, sql: &str) -> AppResult<u32> {
     Ok(conn.prepare_cached(sql)?.query_row([], |row| row.get(0))?)
+}
+
+/// Every clan with its people, and how many people have a clan.
+fn clan_counts(
+    conn: &Connection,
+    briefs: &HashMap<i64, PersonBrief>,
+) -> AppResult<(Vec<ClanCount>, u32)> {
+    let holders = holders(conn)?;
+    let mut counts = Vec::new();
+    for clan in all_clans(conn)? {
+        let mut count = ClanCount {
+            id: clan.id,
+            name: clan.data.name,
+            color: clan.data.color,
+            people: 0,
+            men: 0,
+            women: 0,
+            living: 0,
+        };
+        for (person, held) in &holders {
+            let Some(brief) = briefs.get(person) else {
+                continue;
+            };
+            if held.iter().any(|held| held.clan_id == clan.id) {
+                count.people += 1;
+                count.men += u32::from(brief.sex == Sex::Male);
+                count.women += u32::from(brief.sex == Sex::Female);
+                count.living += u32::from(!brief.deceased);
+            }
+        }
+        counts.push(count);
+    }
+    Ok((counts, u32::try_from(holders.len()).unwrap_or(u32::MAX)))
 }
 
 impl TreeFile {
@@ -274,6 +325,7 @@ impl TreeFile {
              WHERE f.partner1_id IS NOT NULL OR f.partner2_id IS NOT NULL",
         )?;
         let people = u32::try_from(briefs.len()).unwrap_or(u32::MAX);
+        let (clans, with_clan) = clan_counts(conn, &briefs)?;
         Ok(Statistics {
             people,
             by_sex,
@@ -294,6 +346,8 @@ impl TreeFile {
             lifespan_by_century,
             oldest,
             births_by_decade,
+            clans,
+            without_clan: people.saturating_sub(with_clan),
         })
     }
 }
@@ -301,6 +355,7 @@ impl TreeFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::clans::ClanData;
     use crate::tree::dates::DateKind;
     use crate::tree::dates::tests::{date, year};
     use crate::tree::events::{EventData, EventKind};
@@ -466,6 +521,59 @@ mod tests {
                 (1910, 2)
             ]
         );
+    }
+
+    #[test]
+    fn a_person_with_two_clans_counts_in_both() {
+        let (_dir, mut tree) = new_tree();
+        let peter = tree
+            .create_person(someone("Петър", "Желев", Sex::Male, Some((1840, None))))
+            .unwrap();
+        let mut child = |given: &str, sex: Sex, born: i32| {
+            tree.add_relative(
+                peter,
+                NewRelative {
+                    kind: RelativeKind::Child,
+                    person: RelativeRef::New(Box::new(someone(
+                        given,
+                        "Желев",
+                        sex,
+                        Some((born, None)),
+                    ))),
+                    family_id: None,
+                    relation: ChildRelation::Biological,
+                },
+            )
+            .unwrap()
+        };
+        child("Иван", Sex::Male, 1960);
+        let ana = child("Ана", Sex::Female, 1965);
+        tree.create_person(someone("Мария", "Колева", Sex::Female, None))
+            .unwrap();
+        let clan = |name: &str| ClanData {
+            name: name.to_string(),
+            color: "blue".to_string(),
+            note: String::new(),
+        };
+        tree.create_clan(clan("Желеви"), Some(peter)).unwrap();
+        tree.create_clan(clan("Колеви"), Some(ana)).unwrap();
+        tree.create_clan(clan("Никои"), None).unwrap();
+
+        let stats = tree.statistics().unwrap();
+        let counts: Vec<_> = stats
+            .clans
+            .iter()
+            .map(|c| (c.name.as_str(), [c.people, c.men, c.women, c.living]))
+            .collect();
+        assert_eq!(
+            counts,
+            vec![
+                ("Желеви", [3, 2, 1, 2]),
+                ("Колеви", [1, 0, 1, 1]),
+                ("Никои", [0; 4]),
+            ]
+        );
+        assert_eq!(stats.without_clan, 1);
     }
 
     #[test]

@@ -24,6 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { EventSummary, NameFields } from "../../api/people";
 import { compareText } from "../../lib/collation";
+import { ClanBadge } from "../clans/ClanBadge";
 import { ConnectionBadge } from "./ConnectionBadge";
 import classes from "./PeopleTable.module.css";
 import type { ColumnChoice, PersonRow } from "./peopleRows";
@@ -77,6 +78,7 @@ const LAYOUT: Record<string, { basis: number; grow: number }> = {
   birthPlace: { basis: 200, grow: 2 },
   deathPlace: { basis: 200, grow: 2 },
   labels: { basis: 200, grow: 1 },
+  clans: { basis: 200, grow: 1 },
   connection: { basis: 150, grow: 0 },
   updatedAt: { basis: 170, grow: 0 },
 };
@@ -181,6 +183,18 @@ function buildColumns(t: TFunction, language: string) {
             <Badge key={label.id} color={label.color} variant="light" size="sm" tt="none">
               {label.name}
             </Badge>
+          ))}
+        </span>
+      ),
+      ...byText,
+    }),
+    helper.accessor((row) => row.clans.map(({ clan }) => clan.name).join(", ") || undefined, {
+      id: "clans",
+      header: t("people.columns.clans"),
+      cell: (info) => (
+        <span className={classes.labels} title={info.getValue()}>
+          {info.row.original.clans.map(({ clan }) => (
+            <ClanBadge key={clan.id} clan={clan} title={info.getValue()} />
           ))}
         </span>
       ),

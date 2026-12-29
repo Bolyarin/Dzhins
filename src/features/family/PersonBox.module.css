@@ -112,6 +112,21 @@
   padding-right: 10px;
 }
 
+/* Coloured by clan, a person without one: no strip, in the same height. */
+.box[data-plain] {
+  padding-top: 15px;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.box[data-plain][data-small] {
+  padding-top: 7px;
+}
+
+.box[data-plain][data-selected],
+.box[data-plain][data-central] {
+  border-top-color: var(--mantine-primary-color-filled);
+}
+
 .text {
   min-width: 0;
   flex: 1;
@@ -122,6 +137,31 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 6px;
+}
+
+/* The first clan; its name is shortened, "+2" for the others always stays. */
+.clan {
+  display: flex;
+  align-items: center;
+}
+
+.clanDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+}
+
+.clanName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clanOthers {
+  flex: none;
+  white-space: pre;
 }
 
 .cross {

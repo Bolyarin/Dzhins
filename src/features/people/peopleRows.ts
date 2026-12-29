@@ -3,6 +3,7 @@ import type { PersonSummary } from "../../api/people";
 import type { Label } from "../../api/relations";
 import type { DateValue } from "../../lib/dates";
 import { searchKey } from "../../lib/search";
+import type { PersonClan } from "../clans/useClans";
 import { storedValue } from "../settings/preferences";
 import { allNameParts, formatName, type NameFormat } from "./names";
 
@@ -20,6 +21,8 @@ export interface PersonRow {
   deathDate: string;
   /** The person's labels by name (spec 5.12). */
   labels: Label[];
+  /** The inherited clans first, then those given by hand (spec 5.13). */
+  clans: readonly PersonClan[];
 }
 
 export function toRow(
@@ -27,6 +30,7 @@ export function toRow(
   format: NameFormat,
   formatDate: (value: DateValue | null | undefined) => string,
   labels: readonly Label[] = [],
+  clans: readonly PersonClan[] = [],
 ): PersonRow {
   const otherNames = person.otherNames
     .map((name) => formatName(name, format))
@@ -41,6 +45,7 @@ export function toRow(
     birthDate: formatDate(person.birth?.date),
     deathDate: formatDate(person.death?.date),
     labels: labels.filter((label) => person.labels.includes(label.id)),
+    clans,
   };
 }
 
@@ -63,6 +68,7 @@ export const OPTIONAL_COLUMNS = [
   "deathDate",
   "deathPlace",
   "labels",
+  "clans",
   "connection",
   "updatedAt",
 ] as const;
@@ -84,6 +90,7 @@ export const DEFAULT_COLUMNS: ColumnChoice = {
   deathDate: true,
   deathPlace: false,
   labels: false,
+  clans: false,
   connection: false,
   updatedAt: false,
 };

@@ -55,7 +55,15 @@ describe("family section", () => {
       familyData(ivan, penka, [], {
         kind: "marriage",
         events: [eventData("civil_marriage", year(1915))],
-        children: [{ personId: hristo, relation1: "adopted", relation2: "adopted" }],
+        children: [
+          {
+            personId: hristo,
+            relation1: "adopted",
+            relation2: "adopted",
+            inherit1: "auto",
+            inherit2: "auto",
+          },
+        ],
       }),
     );
     renderApp("/people");

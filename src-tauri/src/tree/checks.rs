@@ -831,7 +831,7 @@ mod tests {
     use crate::tree::dates::tests::{date, on, year};
     use crate::tree::dates::{Calendar, DateKind, day_number};
     use crate::tree::events::EventData;
-    use crate::tree::families::{ChildData, FamilyData, FamilyKind};
+    use crate::tree::families::{ChildData, ClanInherit, FamilyData, FamilyKind};
     use crate::tree::people::PersonData;
     use crate::tree::people::tests::{new_tree, person};
 
@@ -882,6 +882,8 @@ mod tests {
                     person_id,
                     relation1,
                     relation2,
+                    inherit1: ClanInherit::Auto,
+                    inherit2: ClanInherit::Auto,
                 })
                 .collect(),
             note: String::new(),

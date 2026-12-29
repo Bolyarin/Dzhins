@@ -137,6 +137,7 @@ describe("report documents", () => {
           ],
         },
         otherNames: [],
+        clans: [],
         parents: [georgi, mara],
         siblings: [{ person: stoyanka, half: true, position: "older" }],
         couples: [
@@ -207,6 +208,7 @@ describe("report documents", () => {
           ],
         },
         otherNames: [],
+        clans: [],
         parents: [],
         siblings: [],
         couples: [
@@ -235,12 +237,43 @@ describe("report documents", () => {
     expect(text).toContain("Граждански и църковен брак: 14 септ. 1919, 11:00, Баня");
   });
 
+  it("a profile lists the clans, the inherited ones first", () => {
+    const petko = person(9, "Петко", "male", 1970);
+    const report = {
+      person: { person: ivan, events: [] },
+      otherNames: [],
+      clans: [
+        { name: "Ангелови", founder: null },
+        { name: "Желеви", founder: georgi },
+        { name: "Баневи", founder: petko },
+      ],
+      parents: [],
+      siblings: [],
+      couples: [],
+      note: "",
+      sources: [],
+    };
+    const clans = () => lines(profileDoc(report, ctx)).slice(2, 7);
+    expect(clans()).toEqual([
+      "Джинсове",
+      "Баневи — наследен по бащина линия от Петко Петров (р. 1970)",
+      "Желеви — наследен по бащина линия от Георги Петров (1860–1920)",
+      "Ангелови — добавен ръчно",
+      "Събития",
+    ]);
+    // A living founder is not named when the living are hidden.
+    ctx.hideLiving = true;
+    expect(clans()[1]).toBe("Баневи — наследен по бащина линия");
+    expect(clans()[2]).toContain("от Георги Петров (1860–1920)");
+  });
+
   it("leaves out the details of living people when asked", () => {
     ctx.hideLiving = true;
     const living = profileDoc(
       {
         person: withLife(vela),
         otherNames: [],
+        clans: [],
         parents: [],
         siblings: [],
         couples: [],

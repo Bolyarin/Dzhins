@@ -43,6 +43,7 @@ pub mod associations;
 pub mod calendar;
 pub mod charts;
 pub mod checks;
+pub mod clans;
 pub mod connections;
 pub mod dates;
 pub mod duplicates;

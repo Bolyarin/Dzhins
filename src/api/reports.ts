@@ -40,6 +40,13 @@ export interface ReportSource {
   page: string;
 }
 
+/** A clan of the person. */
+export interface ReportClan {
+  name: string;
+  /** Whom it comes from down the father line; null when given by hand. */
+  founder: PersonBrief | null;
+}
+
 export interface ProfileCouple {
   family: number;
   kind: FamilyKind;
@@ -52,6 +59,8 @@ export interface ProfileCouple {
 export interface ProfileReport {
   person: ReportPerson;
   otherNames: ReportName[];
+  /** By id. */
+  clans: ReportClan[];
   parents: PersonBrief[];
   /** By birth. */
   siblings: SiblingBrief[];

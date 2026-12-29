@@ -5,6 +5,7 @@
 
 pub mod calendar;
 pub mod checks;
+pub mod clans;
 pub mod duplicates;
 pub mod exports;
 pub mod families;
