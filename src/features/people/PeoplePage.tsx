@@ -19,7 +19,7 @@ import {
 import { IconColumns, IconFlask, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { SortingState } from "@tanstack/react-table";
 import { errorMessage } from "../../api/errors";
 import {
@@ -29,6 +29,7 @@ import {
   type PersonSummary,
 } from "../../api/people";
 import { matchesKeys, queryKeys } from "../../lib/search";
+import { useClans } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
@@ -53,6 +54,9 @@ export function PeoplePage() {
   const labels = useLabels();
   // Only people with this label (spec 6.3).
   const [labelFilter, setLabelFilter] = useState<number | null>(null);
+  const { index: clans, error: clansError } = useClans();
+  // Only people with this clan; in the address, so that the statistics can link to it.
+  const [params, setParams] = useSearchParams();
   // Only people with this mark (spec 6.3).
   const [markFilter, setMarkFilter] = useState<ConnectionMark | null>(null);
   const navigate = useNavigate();
@@ -74,8 +78,10 @@ export function PeoplePage() {
   }
   useEffect(() => {
     // Not again when coming back to this page through the history.
-    if (newPerson !== undefined) void navigate(location.pathname, { replace: true, state: null });
-  }, [newPerson, navigate, location.pathname]);
+    if (newPerson !== undefined) {
+      void navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [newPerson, navigate, location.pathname, location.search]);
 
   const path = tree?.path;
   useEffect(() => {
@@ -97,21 +103,28 @@ export function PeoplePage() {
   }, [path, revision]);
 
   const rows = useMemo(
-    () => (people ?? []).map((person) => toRow(person, nameFormat, formatDate, labels ?? [])),
-    [people, nameFormat, formatDate, labels],
+    () =>
+      (people ?? []).map((person) =>
+        toRow(person, nameFormat, formatDate, labels ?? [], clans?.of(person.id)),
+      ),
+    [people, nameFormat, formatDate, labels, clans],
   );
   // A deleted label filters no more.
   const activeLabel =
     labelFilter !== null && labels?.some((label) => label.id === labelFilter) ? labelFilter : null;
+  // Neither does an unknown clan.
+  const activeClan =
+    clans?.clans.find((clan) => String(clan.id) === params.get("clan"))?.id ?? null;
   const shown = useMemo(() => {
     const keys = queryKeys(deferredQuery);
     return rows.filter(
       (row) =>
         (activeLabel === null || row.person.labels.includes(activeLabel)) &&
+        (activeClan === null || row.clans.some(({ clan }) => clan.id === activeClan)) &&
         (markFilter === null || row.person.connection === markFilter) &&
         (keys.length === 0 || matchesKeys(row.searchKey, keys)),
     );
-  }, [rows, deferredQuery, activeLabel, markFilter]);
+  }, [rows, deferredQuery, activeLabel, activeClan, markFilter]);
 
   if (!ready) {
     return (
@@ -123,7 +136,16 @@ export function PeoplePage() {
   if (!tree) return <Navigate to="/" replace />;
 
   const total = rows.length;
-  const filtering = queryKeys(query).length > 0 || activeLabel !== null || markFilter !== null;
+  const filters = [activeLabel, activeClan, markFilter].filter((value) => value !== null).length;
+  const filtering = queryKeys(query).length > 0 || filters > 0;
+  const nobody =
+    filters > 1
+      ? "people.noOneFiltered"
+      : activeClan !== null
+        ? "clans.nobody"
+        : markFilter !== null
+          ? "people.noOneMarked"
+          : "people.noOneLabelled";
 
   return (
     <Stack
@@ -153,7 +175,7 @@ export function PeoplePage() {
         </Group>
       </Group>
 
-      <Group gap="sm" wrap="nowrap">
+      <Group gap="sm">
         <TextInput
           aria-label={t("people.search")}
           placeholder={t("people.searchPlaceholder")}
@@ -165,7 +187,8 @@ export function PeoplePage() {
               <CloseButton aria-label={t("people.clearSearch")} onClick={() => setQuery("")} />
             )
           }
-          w={480}
+          flex="1 1 240px"
+          maw={480}
         />
         {labels && labels.length > 0 && (
           <Select
@@ -175,7 +198,28 @@ export function PeoplePage() {
             value={activeLabel === null ? null : String(activeLabel)}
             onChange={(value) => setLabelFilter(value === null ? null : Number(value))}
             clearable
-            w={240}
+            w={200}
+          />
+        )}
+        {clans && clans.clans.length > 0 && (
+          <Select
+            aria-label={t("clans.filter")}
+            placeholder={t("clans.all")}
+            data={clans.clans.map((clan) => ({ value: String(clan.id), label: clan.name }))}
+            value={activeClan === null ? null : String(activeClan)}
+            onChange={(value) =>
+              setParams(
+                (old) => {
+                  const next = new URLSearchParams(old);
+                  if (value === null) next.delete("clan");
+                  else next.set("clan", value);
+                  return next;
+                },
+                { replace: true },
+              )
+            }
+            clearable
+            w={200}
           />
         )}
         <Select
@@ -192,6 +236,12 @@ export function PeoplePage() {
       {error !== null && (
         <Alert color="red" role="alert">
           {errorMessage(t, error)}
+        </Alert>
+      )}
+
+      {clansError !== null && (
+        <Alert color="red" role="alert">
+          {t("clans.loadError")}
         </Alert>
       )}
 
@@ -213,13 +263,7 @@ export function PeoplePage() {
       ) : shown.length === 0 ? (
         <Paper withBorder p="xl">
           <Text c="dimmed" ta="center">
-            {query.trim()
-              ? t("people.noResults", { query: query.trim() })
-              : markFilter === null
-                ? t("people.noOneLabelled")
-                : activeLabel === null
-                  ? t("people.noOneMarked")
-                  : t("people.noOneFiltered")}
+            {query.trim() ? t("people.noResults", { query: query.trim() }) : t(nobody)}
           </Text>
         </Paper>
       ) : (

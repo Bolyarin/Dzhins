@@ -27,6 +27,7 @@ import {
 import { useBoxSettings } from "../family/boxSettings";
 import { ViewHeader } from "../family/FamilyViewPage";
 import { rememberFocus, useViewFocus } from "../family/focus";
+import { useClans } from "../clans/useClans";
 import { PersonPanel } from "../family/PersonPanel";
 import { useBlink, useShowPerson, type ShowPerson, type ShowRequest } from "../family/showPerson";
 import { usePersonActions } from "../family/usePersonActions";
@@ -223,6 +224,7 @@ function Chart({
   const settings = useBoxSettings();
   const [exporting, setExporting] = useState(false);
   const nameFormat = useNameFormat();
+  const { index: clans } = useClans();
   const [data, setData] = useState<{ generations: number; chart: ChartData } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState(focus);
@@ -597,6 +599,7 @@ function Chart({
           onSelect={setSelected}
           onCentre={onCentre}
           onEdit={actions.edit}
+          clans={clans}
         />
       </div>
       {actions.elements}

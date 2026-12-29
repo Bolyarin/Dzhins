@@ -1,0 +1,23 @@
+/* A clan to choose in "Добави джинс". */
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.choice:hover,
+.choice:focus-visible {
+  background: var(--mantine-color-default-hover);
+}
+
+/* A clan in the tree settings: colour, name, note, number of people, delete. */
+.settingsRow {
+  display: grid;
+  grid-template-columns: 34px 220px minmax(0, 1fr) 78px 34px;
+  gap: 8px;
+  align-items: start;
+}

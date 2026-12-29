@@ -37,6 +37,7 @@ import { useStoredValue } from "../settings/preferences";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./FamilyView.module.css";
 import { rememberFocus, useViewFocus } from "./focus";
+import { useClans } from "../clans/useClans";
 import { PersonPanel } from "./PersonPanel";
 import { EmptyBox, PersonBox } from "./PersonBox";
 import { useBlink, useShowPerson, type ShowPerson } from "./showPerson";
@@ -213,6 +214,7 @@ function FamilyChart({
   const { t } = useTranslation();
   const { revision } = useOpenTree();
   const nameFormat = useNameFormat();
+  const { index: clans } = useClans();
   const formatDate = useFormatDate();
   const [family, setFamily] = useState<PersonFamily | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -454,6 +456,7 @@ function FamilyChart({
         onSelect={setSelected}
         onCentre={onCentre}
         onEdit={actions.edit}
+        clans={clans}
       />
       {actions.elements}
     </div>

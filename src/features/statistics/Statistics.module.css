@@ -32,6 +32,11 @@
   font-weight: 600;
 }
 
+/* A long clan name goes on the next line. */
+.table .clan {
+  overflow-wrap: anywhere;
+}
+
 /* Births by decade: one bar per decade, growing from the left, the count at its tip. */
 .decade {
   width: 7.5em;

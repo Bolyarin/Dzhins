@@ -2,6 +2,7 @@ import {
   Alert,
   Anchor,
   Center,
+  ColorSwatch,
   Loader,
   Paper,
   SimpleGrid,
@@ -14,7 +15,9 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate } from "react-router";
 import { errorMessage } from "../../api/errors";
 import { statisticsApi, type Average, type NameCount, type Statistics } from "../../api/statistics";
+import { compareText } from "../../lib/collation";
 import { useFormatDate } from "../dates/dateFormat";
+import { labelColor } from "../relations/labelTexts";
 import { formatName, useNameFormat } from "../people/names";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Statistics.module.css";
@@ -140,6 +143,10 @@ function StatisticsView({ stats }: { stats: Statistics }) {
         </SimpleGrid>
       </Section>
 
+      <Section title={t("clans.title")}>
+        <Clans stats={stats} />
+      </Section>
+
       <Section title={t("statistics.lifespan")}>
         <Lifespan stats={stats} />
       </Section>
@@ -175,6 +182,64 @@ function NameList({ title, names }: { title: string; names: NameCount[] }) {
           </tbody>
         </table>
       )}
+    </Paper>
+  );
+}
+
+/** How many people have each clan; a click lists them (spec 6.16). */
+function Clans({ stats }: { stats: Statistics }) {
+  const { t } = useTranslation();
+  const number = useNumbers();
+  if (stats.clans.length === 0) {
+    return (
+      <Text size="sm" c="dimmed">
+        {t("statistics.noClans")}
+      </Text>
+    );
+  }
+  const clans = [...stats.clans].sort((a, b) => b.people - a.people || compareText(a.name, b.name));
+  return (
+    <Paper withBorder p="md" maw={640}>
+      <table className={classes.table} aria-label={t("clans.title")}>
+        <thead>
+          <tr>
+            <th scope="col">{t("clans.one")}</th>
+            {(["peopleColumn", "menColumn", "womenColumn", "living"] as const).map((column) => (
+              <th key={column} scope="col" className={classes.number}>
+                {t(`statistics.${column}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {clans.map((clan) => (
+            <tr key={clan.id}>
+              <th scope="row" className={classes.clan}>
+                <ColorSwatch
+                  color={labelColor(clan.color)}
+                  size={10}
+                  display="inline-block"
+                  mr={8}
+                  aria-hidden
+                />
+                <Anchor component={Link} to={`/people?clan=${clan.id}`} size="sm">
+                  {clan.name}
+                </Anchor>
+              </th>
+              <td className={classes.number}>{number(clan.people)}</td>
+              <td className={classes.number}>{number(clan.men)}</td>
+              <td className={classes.number}>{number(clan.women)}</td>
+              <td className={classes.number}>{number(clan.living)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Text size="sm" mt="sm">
+        {t("statistics.noClan", { count: stats.withoutClan, value: number(stats.withoutClan) })}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {t("statistics.clansTwice")}
+      </Text>
     </Paper>
   );
 }

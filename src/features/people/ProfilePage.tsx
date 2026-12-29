@@ -31,6 +31,8 @@ import { errorMessage, isAppError } from "../../api/errors";
 import { peopleApi, type EventData, type Person } from "../../api/people";
 import { mediaApi, type MediaOwner } from "../../api/media";
 import type { CitationData } from "../../api/sources";
+import { ClansSection } from "../clans/ClansSection";
+import { useClans } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { FamilySection } from "../families/FamilySection";
 import { lifespan } from "../families/relatives";
@@ -64,6 +66,7 @@ export function ProfilePage() {
   const { index: places } = usePlaceIndex();
   const { index: sources } = useSourceIndex();
   const labels = useLabels();
+  const clans = useClans();
   const [person, setPerson] = useState<Person | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editor, setEditor] = useState<EditorTab | null>(null);
@@ -269,6 +272,16 @@ export function ProfilePage() {
           </Button>
         </Group>
       </Group>
+
+      <Section title={t("clans.title")}>
+        <ClansSection
+          // Another person: the form for a new clan starts empty.
+          key={person.id}
+          personId={person.id}
+          name={name || t("people.unnamed")}
+          clans={clans}
+        />
+      </Section>
 
       {person.otherNames.length > 0 && (
         <Section title={t("person.otherNames")}>
