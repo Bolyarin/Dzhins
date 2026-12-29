@@ -71,20 +71,23 @@ const byDay = {
   sortDescFirst: false,
 };
 
-/** Column widths: a base width in pixels and how much of the spare room it takes. */
+/**
+ * Column widths: a base width in pixels and how much of the spare room it takes. The
+ * default columns with "connection" fit in a window of 1280px (983px for the table).
+ */
 const LAYOUT: Record<string, { basis: number; grow: number }> = {
-  name: { basis: 260, grow: 3 },
-  sex: { basis: 110, grow: 0 },
-  status: { basis: 120, grow: 0 },
+  name: { basis: 196, grow: 3 },
+  sex: { basis: 80, grow: 0 },
+  status: { basis: 122, grow: 0 },
   prefix: { basis: 100, grow: 0 },
   otherNames: { basis: 220, grow: 2 },
-  birthDate: { basis: 180, grow: 0 },
-  deathDate: { basis: 180, grow: 0 },
-  birthPlace: { basis: 200, grow: 2 },
+  birthDate: { basis: 150, grow: 1 },
+  deathDate: { basis: 150, grow: 1 },
+  birthPlace: { basis: 124, grow: 2 },
   deathPlace: { basis: 200, grow: 2 },
   labels: { basis: 200, grow: 1 },
   clans: { basis: 200, grow: 1 },
-  connection: { basis: 150, grow: 0 },
+  connection: { basis: 118, grow: 1 },
   updatedAt: { basis: 170, grow: 0 },
 };
 const DEFAULT_LAYOUT = { basis: 150, grow: 1 };
@@ -92,6 +95,12 @@ const DEFAULT_LAYOUT = { basis: 150, grow: 1 };
 function cellStyle(columnId: string): CSSProperties {
   const { basis, grow } = LAYOUT[columnId] ?? DEFAULT_LAYOUT;
   return { flex: `${grow} 0 ${basis}px` };
+}
+
+/** The whole text of a cell, for when it does not fit; the clans have a hint of their own. */
+function cellTitle(columnId: string, value: unknown, row: PersonRow): string | undefined {
+  if (columnId === "birthDate" || columnId === "deathDate") return row[columnId] || undefined;
+  return columnId !== "clans" && typeof value === "string" ? value : undefined;
 }
 
 function nameColumn(id: Exclude<keyof NameFields, "suffix">, t: TFunction) {
@@ -332,9 +341,12 @@ export function PeopleTable({
                   >
                     <UnstyledButton
                       className={classes.sortButton}
+                      title={String(header.column.columnDef.header)}
                       onClick={header.column.getToggleSortingHandler()}
                     >
-                      <table.FlexRender header={header} />
+                      <span className={classes.headText}>
+                        <table.FlexRender header={header} />
+                      </span>
                       {sorted === "asc" && <IconArrowUp size={14} aria-hidden />}
                       {sorted === "desc" && <IconArrowDown size={14} aria-hidden />}
                     </UnstyledButton>
@@ -434,7 +446,13 @@ const PeopleRow = memo(function PeopleRow({
         />
       </td>
       {row.getVisibleCells().map((cell) => (
-        <td role="cell" key={cell.id} className={classes.td} style={cellStyle(cell.column.id)}>
+        <td
+          role="cell"
+          key={cell.id}
+          className={classes.td}
+          style={cellStyle(cell.column.id)}
+          title={cellTitle(cell.column.id, cell.getValue(), row.original)}
+        >
           <FlexRender cell={cell} />
         </td>
       ))}
