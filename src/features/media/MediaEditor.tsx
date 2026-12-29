@@ -19,7 +19,8 @@ import { IconExternalLink, IconLink, IconTag, IconTrash } from "@tabler/icons-re
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { errorMessage } from "../../api/errors";
+import { pickSaveAs } from "../../api/dialogs";
+import { errorMessage, isAppError } from "../../api/errors";
 import {
   MAX_MEDIA_DESCRIPTION_CHARS,
   MAX_MEDIA_TITLE_CHARS,
@@ -93,6 +94,7 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
   const [media, setMedia] = useState<Media | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [savedTo, setSavedTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -149,6 +151,7 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
   const run = async (action: () => Promise<void>, close = true) => {
     setBusy(true);
     setError(null);
+    setSavedTo(null);
     try {
       await action();
       if (close) onClose();
@@ -157,6 +160,17 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
       setError(err);
       setBusy(false);
     }
+  };
+
+  /** For a file that Dzhins does not open (spec 5.8). */
+  const saveAs = async () => {
+    // Without the characters Windows does not allow, which would change the folder.
+    const path = await pickSaveAs(media.fileName.replace(/[<>:"/\\|?*]/g, "_"));
+    if (path === null) return;
+    await run(async () => {
+      await mediaApi.save(mediaId, path);
+      setSavedTo(path);
+    }, false);
   };
 
   const save = (event: FormEvent) => {
@@ -408,7 +422,19 @@ function EditorBody({ mediaId, onClose }: { mediaId: number; onClose: () => void
         {error !== null && (
           <Alert color="red" role="alert">
             {errorMessage(t, error)}
+            {isAppError(error) && error.code === "blockedType" && (
+              <Group mt="xs">
+                <Button size="xs" variant="default" onClick={() => void saveAs()} disabled={busy}>
+                  {t("media.saveAs")}
+                </Button>
+              </Group>
+            )}
           </Alert>
+        )}
+        {savedTo !== null && (
+          <Text size="sm" role="status">
+            {t("media.saved", { path: savedTo })}
+          </Text>
         )}
 
         <Group justify="space-between">

@@ -17,6 +17,7 @@ export const ERROR_CODES = [
   "alreadyRelated",
   "invalidInput",
   "notGedcom",
+  "blockedType",
   "io",
   "database",
 ] as const;

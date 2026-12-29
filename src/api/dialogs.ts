@@ -54,3 +54,9 @@ export async function pickSaveFile(
   });
   return path ?? null;
 }
+
+/** Asks where to save a file of any type. Returns its path, or null if cancelled. */
+export async function pickSaveAs(defaultPath: string): Promise<string | null> {
+  const path = await save({ defaultPath });
+  return path ?? null;
+}
