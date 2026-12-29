@@ -1,6 +1,6 @@
 [package]
 name = "dzhins"
-version = "0.4.1"
+version = "0.4.2"
 description = "Dzhins (Джинс) - family tree desktop app"
 license = "MIT"
 edition = "2024"
