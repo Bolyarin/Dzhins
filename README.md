@@ -1,88 +1,57 @@
-# Джинс (Dzhins)
+# Dzhins (Джинс)
 
-Десктоп приложение за родословни дървета. Данните стоят само на твоя компютър, без ограничения, с пълен импорт и експорт по стандарта GEDCOM (включително снимките, чрез GEDZIP).
+[Български](README.bg.md)
 
-- [Спецификация](docs/spec.md): какво прави приложението
-- [План на разработката](docs/plan.md): фази и стъпки
+Dzhins is a desktop family tree app for Windows, with a Bulgarian and an English interface. A whole tree, with its photos and documents, is one `.dzhins` file on your computer. You can import and export everything with the GEDCOM standard, including the photos, through GEDZIP.
 
-Статус: фаза 4 е завършена (v0.4.0).
+## Why "Dzhins"?
 
-## Инсталиране
+In Bulgarian, a _dzhins_ (джинс) is a family's nickname: the byname of a family line, passed down by inheritance from father to son. The author believes that this word for a family line comes from the Chirpan region (Чирпанско) of Bulgaria.
 
-Само Windows 10/11 (x64).
+In the app you give a dzhins to the founder of a line, and his descendants in the male line get it automatically. The English interface calls it a "clan".
 
-1. От [Releases](https://github.com/Bolyarin/Dzhins/releases) изтегли последния **`Dzhins_<версия>_x64-setup.exe`**. Той инсталира Джинс само за теб и не иска администраторски права. Има и `.msi`.
-2. Инсталаторът не е подписан, затова Windows може да покаже „Windows защити компютъра ти“ (SmartScreen). Натисни **Повече информация** и после **Изпълни въпреки това**.
-3. След инсталиране двоен клик върху файл `.dzhins` отваря дървото в Джинс. Ако Джинс вече работи, дървото се отваря в същия прозорец.
+## Features
 
-Няма автоматично обновяване: новата версия се инсталира върху старата, а дърветата остават. Дърветата са файлове `.dzhins`, по подразбиране в `Документи\Dzhins` (папката се сменя в настройките).
+- **Charts:** family view, ancestors, descendants, hourglass, fan, the whole tree and a timeline.
+- **People:** profiles with events, places, sources, notes, photos and documents; labels and family nicknames; dates in the Julian and Gregorian calendars.
+- **Search** that understands both Latin and Cyrillic: "Ivan" finds "Иван".
+- **Tools:** error check, duplicates and merging, relationship calculator, calendar, statistics and research tasks.
+- **Reports and printing:** reports as PDF; charts as PDF, PNG and SVG.
+- **GEDCOM:** imports 5.5, 5.5.1, 5.5.5, 7.0, GEDZIP and ZIP with photos; exports 5.5.1 and 7.0, with or without the files. An export can hide the data of living people.
+- **Safe data:** every change is saved at once, with undo and automatic backups.
 
-### Нова версия
+## Install
 
-1. Смени версията на три места: `package.json` (`npm version <версия> --no-git-tag-version`), `src-tauri/tauri.conf.json` и `src-tauri/Cargo.toml`.
-2. Слей промяната в `main`, после `git tag v<версия>` и `git push origin v<версия>`.
-3. GitHub Actions (`.github/workflows/release.yml`) прави инсталаторите и ги качва в чернова на Release. Провери я и я публикувай.
+Windows 10/11 (x64) only.
 
-## Разработка
+1. Download the latest **`Dzhins_<version>_x64-setup.exe`** from [Releases](../../releases). It installs Dzhins only for you and needs no administrator rights. There is also an `.msi`.
+2. The installer is not signed, so Windows may show "Windows protected your PC" (SmartScreen). Click **More info** and then **Run anyway**.
+3. After the installation, a double click on a `.dzhins` file opens the tree in Dzhins.
 
-Нужни са: Node.js 24+, Rust (`stable-msvc`), Visual Studio Build Tools 2022 с C++ компонентите и WebView2 (вграден в Windows 11).
+There are no automatic updates: install the new version over the old one, and your trees stay. New trees go to `Documents\Dzhins`; you can change the folder in the settings.
 
-```sh
-npm install          # веднъж, след клониране
-npm run tauri dev    # стартира приложението с презареждане при промяна
-```
+## Privacy
 
-| Команда                              | Какво прави                                              |
-| ------------------------------------ | -------------------------------------------------------- |
-| `npm run tauri dev`                  | стартира приложението за разработка                      |
-| `npm run tauri build`                | прави инсталатор (`src-tauri/target/release/bundle`)     |
-| `npm run tauri build -- --no-bundle` | само `.exe`, без инсталатор (`src-tauri/target/release`) |
-| `npm test`                           | тестове на интерфейса (Vitest)                           |
-| `npm run lint`                       | ESLint                                                   |
-| `npm run typecheck`                  | проверка на типовете (TypeScript)                        |
-| `npm run format`                     | форматиране с Prettier                                   |
-| `cargo test` / `cargo clippy`        | Rust тестове и проверки (в папка `src-tauri`)            |
+The app does not connect to the internet; your data stays on your computer. There is no account and no telemetry. A link in a note opens in your browser, and only when you click it. If Windows has no WebView2, the installer downloads it from Microsoft.
 
-## Структура
+The `.dzhins` files, the backups and the exports are not encrypted.
 
-```
-src/                 интерфейс (React + TypeScript + Mantine)
-  api/               извикванията към Rust частта и съобщенията за грешки
-  app/               тема, маршрути, общи настройки на приложението
-  features/          страниците (начален екран, хора и профил, семейства, места, източници,
-                     бележки, бързо търсене, настройки, …)
-  layout/            рамката: горна лента и странично меню
-  lib/               дати (разпознаване, показване, стар и нов стил), търсене (латиница ↔ кирилица),
-                     сортиране по българската азбука
-  i18n/              преводи (bg.json, en.json)
-  test/              помощни неща за тестовете (фалшив backend)
-src-tauri/           Rust частта
-  src/tree/          файлът на дървото (SQLite): схема и миграции, хора, семейства, събития, места,
-                     източници и цитати, дати, отмяна (history.rs)
-  src/gedcom/        импорт и експорт на GEDCOM: файлът и снимките в него, кодировки, редове,
-                     дати, превод от и към модела на Джинс (tree/exchange.rs)
-  src/library.rs     списъкът с дървета и отвореното дърво
-  src/commands/      командите, които интерфейсът вика
-docs/                спецификация и план
-```
+## Build from source
 
-## Къде какво се пази
-
-- **Дърветата** са файлове `.dzhins` (SQLite). По подразбиране са в `Документи\Dzhins\`.
-- **Списъкът с дърветата** на началния екран е в `%APPDATA%\com.dzhins.desktop\recent-trees.json`. Ако го изтриеш, само списъкът се изпразва, а дърветата остават.
-- **Настройките на приложението** (език, тема, формат на имената и на датите, кутийката, поколенията в диаграмите, папката за нови дървета, колоните в списъка с хора) се пазят в WebView2 (`localStorage`). Настройките за резервните копия са в `%APPDATA%\com.dzhins.desktop\backup-settings.json`.
-- **Настройките на дървото** (основният човек и бележката за дървото) са във файла `.dzhins`.
-- **Историята за отмяна** е само в паметта и изчезва, когато затвориш дървото.
-
-## Примерни файлове за импорта
-
-Тестът `sample_files` внася всеки файл от папката в променливата `DZHINS_GEDCOM_SAMPLES` (например [тестовите файлове на gedcom.io](https://gedcom.io/tools/)), показва отчета и проверява, че експорт (GEDZIP и 5.5.1 + медия) и нов импорт дават същите данни:
+You need Node.js 24+, Rust (`stable-msvc`), Visual Studio Build Tools 2022 with the C++ components, and WebView2 (part of Windows 11).
 
 ```sh
-cd src-tauri
-DZHINS_GEDCOM_SAMPLES=C:/път/до/папката cargo test sample_files -- --ignored --nocapture
+npm ci                 # once, after cloning
+npm run tauri dev      # run the app and reload it on changes
+npm run tauri build    # build the installers (src-tauri/target/release/bundle)
 ```
 
-## Тестови данни
+Checks: `npm run lint`, `npm run typecheck` and `npm test`; `cargo clippy` and `cargo test` in `src-tauri`.
 
-При `npm run tauri dev` страницата „Хора“ има бутон **Тестови данни**, който добавя 1 000 или 10 000 измислени хора с раждания, смърти и места. Те се добавят като една стъпка, която се отменя с Ctrl+Z. В инсталираното приложение бутонът го няма.
+The [specification](docs/spec.md), the [plan](docs/plan.md) and more notes for developers in the [Bulgarian README](README.bg.md) are in Bulgarian.
+
+## Licence
+
+[MIT](LICENSE). The licences of the libraries and the font in the app are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). After a dependency changes, regenerate it with `npm ci` and `npm run notices` (this also needs Rust).
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
