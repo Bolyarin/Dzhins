@@ -979,6 +979,7 @@
   },
   "familyView": {
     "goTo": "Go to person",
+    "goToPlaceholder": "Search by name",
     "empty": "There is nobody in the tree yet.",
     "addFirst": "Add the first person",
     "parentsSwitch": "Parents",
@@ -1240,6 +1241,7 @@
     "invalidInput": "The data cannot be saved: {{details}}",
     "notGedcom": "The file is not GEDCOM: {{details}}",
     "blockedType": "Dzhins does not open this type of file, so that no program runs. You can save it and check it.",
+    "backupFolder": "The backup folder cannot be used: {{details}}",
     "io": "File error: {{details}}",
     "database": "Database error: {{details}}",
     "unknown": "Unexpected error: {{details}}",

@@ -48,7 +48,7 @@
 
 .th,
 .td {
-  padding: 0 var(--mantine-spacing-sm);
+  padding: 0 8px;
   line-height: 36px;
   height: 36px;
   overflow: hidden;
@@ -77,6 +77,15 @@
   gap: 4px;
   max-width: 100%;
   font-weight: inherit;
+}
+
+.sortButton > svg {
+  flex: none;
+}
+
+.headText {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .unnamed {

@@ -235,6 +235,17 @@ fn modified_millis(path: &Path) -> u64 {
         })
 }
 
+/// Makes a backup folder. An error says which one: the plain "already exists" of a file
+/// in the way would read as a tree with a taken name.
+fn make_folder(folder: &Path) -> AppResult<()> {
+    fs::create_dir_all(folder).map_err(|error| {
+        AppError::new(
+            ErrorCode::BackupFolder,
+            format!("{} ({error})", folder.display()),
+        )
+    })
+}
+
 /// Makes the automatic backup of an open tree in every backup folder and deletes the
 /// copies beyond `keep`. Returns the copy next to the tree. Every folder is tried even
 /// if one fails; the first error is returned.
@@ -248,7 +259,7 @@ pub fn back_up(
     let mut error: Option<AppError> = None;
     for folder in config.folders(tree.path()) {
         let result = (|| -> AppResult<PathBuf> {
-            fs::create_dir_all(&folder)?;
+            make_folder(&folder)?;
             let path = match &first {
                 // The second folder gets a plain copy of the first one.
                 Some(made) => {
@@ -270,6 +281,10 @@ pub fn back_up(
                 if first.is_none() {
                     first = Some(path);
                 }
+            }
+            // This one already names the folder.
+            Err(failure) if failure.code == ErrorCode::BackupFolder => {
+                error.get_or_insert(failure);
             }
             Err(failure) => {
                 error.get_or_insert(AppError::new(
@@ -322,7 +337,7 @@ fn kept_copy(
     copy: impl FnOnce(&Path) -> AppResult<()>,
 ) -> AppResult<PathBuf> {
     let folder = BackupConfig::in_memory().folders(tree).remove(0);
-    fs::create_dir_all(&folder)?;
+    make_folder(&folder)?;
     let target = unique_backup_path(&folder, &tree_name(tree), time, suffix);
     copy(&target)?;
     Ok(target)
@@ -420,7 +435,9 @@ pub fn rename(config: &BackupConfig, old_tree: &Path, new_tree: &Path) {
             let file_name = entry.file_name().to_string_lossy().into_owned();
             let renamed = if is_automatic_backup(&old_name, &file_name)
                 || file_name.starts_with(&format!("{old_name} "))
-                    && (file_name.contains(UPGRADE_SUFFIX) || file_name.contains(ADD_SUFFIX))
+                    && [UPGRADE_SUFFIX, MERGE_SUFFIX, ADD_SUFFIX]
+                        .iter()
+                        .any(|suffix| file_name.contains(suffix))
             {
                 format!("{new_name}{}", &file_name[old_name.len()..])
             } else {

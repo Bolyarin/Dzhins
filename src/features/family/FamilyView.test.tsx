@@ -103,6 +103,33 @@ describe("the family view", () => {
     expect((await group("Деца")).getByRole("button", { name: "Добави дете" })).toBeInTheDocument();
   });
 
+  it("shows the birth in the panel as the profile does, with the time and the registration", async () => {
+    const march = (day: number) => ({
+      kind: "plain" as const,
+      start: { year: 1890, month: 3, day },
+    });
+    const backend = new FakeBackend([treeItem("Петрови", { isOpen: true })]).install();
+    const birth = eventData("birth", march(5));
+    const [ivan, petar] = backend.addPeople(
+      personData("Иван", "Петров", {
+        events: [{ ...birth, time: "14:30", registered: march(9) }],
+      }),
+      personData("Петър", "Петров", {
+        events: [{ ...birth, date: null, registered: march(9) }],
+      }),
+    ) as number[];
+
+    const { unmount } = renderApp(`/family/${ivan}`);
+    const panel = await screen.findByRole("complementary", { name: "Иван Петров" });
+    expect(panel).toHaveTextContent(/Раждане: 5 март 1890.*, 14:30 \(записан 9 март 1890/);
+    unmount();
+
+    // Only the registration is known.
+    renderApp(`/family/${petar}`);
+    const other = await screen.findByRole("complementary", { name: "Петър Петров" });
+    expect(other).toHaveTextContent(/Раждане: записан 9 март 1890/);
+  });
+
   it("marks the person in the centre apart from the selected one", async () => {
     const user = userEvent.setup();
     const { ids } = openTree();

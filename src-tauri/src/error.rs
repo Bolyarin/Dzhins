@@ -42,6 +42,8 @@ pub enum ErrorCode {
     NotGedcom,
     /// A media file of this type is not opened, so that no program from a tree runs.
     BlockedType,
+    /// The folder for the backups cannot be made (e.g. a file has its name).
+    BackupFolder,
     /// Any other file system error.
     Io,
     /// Any other database error.

@@ -1775,10 +1775,20 @@ mod tests {
         }
     }
 
+    /// Deletes the alike records `id` like older versions did: their marks stay.
     fn delete_alike(tree: &mut TreeFile, id: i64) {
+        tree.conn
+            .execute_batch("CREATE TEMP TABLE old_mark AS SELECT * FROM not_duplicate")
+            .unwrap();
         tree.delete_person(id).unwrap();
         tree.delete_place(id).unwrap();
         tree.delete_source(id).unwrap();
+        tree.conn
+            .execute_batch(
+                "INSERT OR IGNORE INTO not_duplicate SELECT * FROM old_mark;
+                 DROP TABLE old_mark;",
+            )
+            .unwrap();
     }
 
     #[test]
@@ -1843,9 +1853,12 @@ mod tests {
         let (_dir, source) = sample();
         let (_dir2, mut tree) = new_tree();
         let name = format!("{}{}", tree.name(), crate::backup::FOLDER_SUFFIX);
-        std::fs::write(tree.path().with_file_name(name), "in the way").unwrap();
+        let folder = tree.path().with_file_name(name);
+        std::fs::write(&folder, "in the way").unwrap();
         let before = dump(&tree);
-        tree.add_tree(&source, "x").unwrap_err();
+        let error = tree.add_tree(&source, "x").unwrap_err();
+        assert_eq!(error.code, ErrorCode::BackupFolder);
+        assert!(error.message.starts_with(&*folder.to_string_lossy()));
         assert_eq!(dump(&tree), before);
         assert!(!tree.has_changes());
     }

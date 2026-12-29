@@ -121,7 +121,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
 
   const generationPicker = (
     <Select
-      w={130}
+      className={classes.generations}
       label={t("charts.generations")}
       data={GENERATION_CHOICES}
       value={String(generations)}
@@ -132,7 +132,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
   const directionPicker = (
     <div data-direction>
       <Select
-        w={130}
+        className={classes.direction}
         label={t("charts.direction.label")}
         data={SIDES.map((side) => ({ value: side, label: t(`charts.direction.sides.${side}`) }))}
         value={direction}

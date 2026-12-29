@@ -2,6 +2,7 @@
 //! old names and coordinates. Every level is a place of its own.
 
 use super::dates::{DateValue, date_from_column, date_values};
+use super::duplicates::{DuplicateKind, forget_not_duplicates};
 use super::events::EventKind;
 use super::history::{Action, ChangeLabel, Edit};
 use super::media::{MediaOwner, unlink_all};
@@ -413,7 +414,7 @@ impl TreeFile {
         let label = ChangeLabel::new(Action::AddPlace, data.name.clone());
         self.edit(label, |edit| {
             check_parent(edit.conn(), None, data.parent_id)?;
-            let id = edit.insert("place", &place_values(&data))?;
+            let id = insert_place(edit, &place_values(&data))?;
             save_place_names(edit, id, &data.other_names)?;
             Ok(id)
         })
@@ -464,9 +465,16 @@ impl TreeFile {
             }
             save_place_names(edit, id, &[])?;
             unlink_all(edit, MediaOwner::Place(id))?;
+            forget_not_duplicates(edit, DuplicateKind::Place, id)?;
             edit.delete("place", id)
         })
     }
+}
+
+fn insert_place(edit: &mut Edit<'_>, values: &[(&'static str, Value)]) -> AppResult<i64> {
+    let id = edit.insert("place", values)?;
+    forget_not_duplicates(edit, DuplicateKind::Place, id)?;
+    Ok(id)
 }
 
 fn place_values(data: &PlaceData) -> Vec<(&'static str, Value)> {
@@ -627,8 +635,8 @@ pub(super) fn resolve_place(edit: &mut Edit<'_>, path: &str) -> AppResult<i64> {
         let name = trimmed_text(name, MAX_FIELD_CHARS, "place name")?;
         let id = match find_child(edit.conn(), parent, &name)? {
             Some(id) => id,
-            None => edit.insert(
-                "place",
+            None => insert_place(
+                edit,
                 &[
                     ("parent_id", parent.into()),
                     ("kind", kind.into()),

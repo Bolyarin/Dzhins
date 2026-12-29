@@ -445,7 +445,8 @@ pub(super) fn record_subject(conn: &Connection, kind: DuplicateKind, id: i64) ->
     }
 }
 
-/// Forgets the "not duplicates" marks of a record that goes away (merged into another).
+/// Forgets the "not duplicates" marks of a record that goes away, or of a new one: older
+/// versions left the marks of deleted records in the tree, and ids are used again.
 pub(super) fn forget_not_duplicates(
     edit: &mut Edit<'_>,
     kind: DuplicateKind,
@@ -465,8 +466,8 @@ pub(super) fn forget_not_duplicates(
     Ok(())
 }
 
-/// Forgets the marks left by deleted records with ids above `last`, the highest one in use:
-/// the next records of the kind get these ids.
+/// Forgets the marks older versions left for deleted records with ids above `last`, the
+/// highest one in use: the next records of the kind get these ids.
 pub(super) fn forget_marks_above(
     edit: &mut Edit<'_>,
     kind: DuplicateKind,
@@ -529,11 +530,11 @@ mod tests {
     use super::*;
     use crate::tree::dates::DateKind;
     use crate::tree::dates::tests::{date, year};
-    use crate::tree::events::{EventData, EventKind};
+    use crate::tree::events::{EventData, EventKind, PlaceRef};
     use crate::tree::people::PersonData;
     use crate::tree::people::tests::{new_tree, person};
     use crate::tree::places::tests::place;
-    use crate::tree::sources::SourceData;
+    use crate::tree::sources::{CitationData, NamedRef, SourceData};
 
     fn born(mut data: PersonData, sex: Sex, in_year: Option<i32>) -> PersonData {
         data.sex = sex;
@@ -637,6 +638,109 @@ mod tests {
                 .code,
             ErrorCode::InvalidInput
         );
+    }
+
+    const KINDS: [DuplicateKind; 3] = [
+        DuplicateKind::Person,
+        DuplicateKind::Place,
+        DuplicateKind::Source,
+    ];
+
+    fn create_alike(tree: &mut TreeFile, kind: DuplicateKind) -> i64 {
+        match kind {
+            DuplicateKind::Person => tree.create_person(person("Иван", "Петров")),
+            DuplicateKind::Place => tree.create_place(place("Баня", PlaceKind::Village, None)),
+            DuplicateKind::Source => tree.create_source(SourceData {
+                title: "Регистър".into(),
+                author: String::new(),
+                publication: String::new(),
+                repository: None,
+                note: String::new(),
+            }),
+        }
+        .unwrap()
+    }
+
+    fn marks(tree: &TreeFile, kind: DuplicateKind) -> Vec<(i64, i64)> {
+        let mut marks: Vec<_> = not_duplicates(&tree.conn, kind)
+            .unwrap()
+            .into_iter()
+            .collect();
+        marks.sort_unstable();
+        marks
+    }
+
+    #[test]
+    fn marks_go_with_the_deleted_record() {
+        for kind in KINDS {
+            let (_dir, mut tree) = new_tree();
+            for _ in 0..3 {
+                create_alike(&mut tree, kind);
+            }
+            for (a, b) in [(1, 2), (1, 3), (2, 3)] {
+                tree.mark_not_duplicates(kind, a, b).unwrap();
+            }
+            match kind {
+                DuplicateKind::Person => tree.delete_person(3),
+                DuplicateKind::Place => tree.delete_place(3),
+                DuplicateKind::Source => tree.delete_source(3),
+            }
+            .unwrap();
+            assert_eq!(marks(&tree, kind), [(1, 2)], "{kind:?}");
+            tree.undo().unwrap();
+            assert_eq!(marks(&tree, kind), [(1, 2), (1, 3), (2, 3)], "{kind:?}");
+            tree.redo().unwrap();
+            assert_eq!(marks(&tree, kind), [(1, 2)], "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn new_records_do_not_inherit_old_marks() {
+        for kind in KINDS {
+            let (_dir, mut tree) = new_tree();
+            create_alike(&mut tree, kind);
+            // Left by an older version when the record 2 was deleted.
+            tree.conn
+                .execute(
+                    "INSERT INTO not_duplicate (kind, first_id, second_id) VALUES (?1, 1, 2)",
+                    [kind.as_str()],
+                )
+                .unwrap();
+            assert_eq!(create_alike(&mut tree, kind), 2);
+            assert_eq!(marks(&tree, kind), [], "{kind:?}");
+            assert_eq!(pairs(&tree, kind), [(1, 2)], "{kind:?}");
+            tree.undo().unwrap();
+            assert_eq!(marks(&tree, kind), [(1, 2)], "{kind:?}");
+            tree.redo().unwrap();
+            assert_eq!(pairs(&tree, kind), [(1, 2)], "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn typed_places_and_sources_do_not_inherit_old_marks() {
+        let (_dir, mut tree) = new_tree();
+        tree.conn
+            .execute_batch(
+                "INSERT INTO not_duplicate (kind, first_id, second_id)
+                     VALUES ('place', 1, 2), ('source', 1, 2);",
+            )
+            .unwrap();
+        let mut data = person("Иван", "Петров");
+        data.events = vec![EventData {
+            place: Some(PlaceRef::New("с. Баня, обл. Пловдив".into())),
+            ..EventData::new(EventKind::Birth)
+        }];
+        data.citations = vec![CitationData {
+            source: NamedRef::New("Регистър".into()),
+            id: None,
+            page: String::new(),
+            date: None,
+            reliability: None,
+            note: String::new(),
+        }];
+        tree.create_person(data).unwrap();
+        assert_eq!(marks(&tree, DuplicateKind::Place), []);
+        assert_eq!(marks(&tree, DuplicateKind::Source), []);
     }
 
     #[test]

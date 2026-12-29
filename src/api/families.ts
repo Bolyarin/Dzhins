@@ -60,6 +60,9 @@ export interface PersonBrief {
   death: DateValue | null;
   /** Where the first birth took place, or "". */
   birthPlace: string;
+  /** The time ("HH:MM") and the date of registration of that birth. */
+  birthTime: string | null;
+  birthRegistered: DateValue | null;
   /** Whether the person counts as deceased (spec 5.1). */
   deceased: boolean;
   photo: ProfilePhoto | null;

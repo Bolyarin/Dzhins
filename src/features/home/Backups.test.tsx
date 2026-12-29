@@ -120,6 +120,19 @@ describe("backups on the start screen", () => {
     expect(await screen.findByText("Резервното копие не можа да се направи")).toBeInTheDocument();
     expect(screen.getByText("backup to D:\\full: disk full")).toBeInTheDocument();
   });
+
+  it("says when the backup folder cannot be used, and which one", async () => {
+    const user = userEvent.setup();
+    const backend = new FakeBackend([treeItem("Петрови", { isOpen: true })]).install();
+    renderApp("/");
+    backend.backupWarning = { code: "backupFolder", message: "D:\\Петрови - резервни копия" };
+    await user.click(await screen.findByRole("button", { name: "Затвори" }));
+    expect(
+      await screen.findByText(
+        "Папката за резервни копия не може да се използва: D:\\Петрови - резервни копия",
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("backup settings", () => {

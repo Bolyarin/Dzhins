@@ -12,6 +12,13 @@ describe("errorMessage", () => {
     expect(errorMessage(t, { code: "io", message: "disk full" })).toBe(
       "Грешка при работа с файла: disk full",
     );
+    const blocked = { code: "backupFolder", message: "D:\\Петрови - резервни копия (file)" };
+    expect(errorMessage(t, blocked)).toBe(
+      "Папката за резервни копия не може да се използва: D:\\Петрови - резервни копия (file)",
+    );
+    expect(errorMessage(i18n.getFixedT("en"), blocked)).toBe(
+      "The backup folder cannot be used: D:\\Петрови - резервни копия (file)",
+    );
   });
 
   it("falls back to a generic message for anything else", () => {

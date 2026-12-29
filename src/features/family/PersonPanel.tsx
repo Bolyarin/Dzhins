@@ -21,6 +21,7 @@ import type { ClanIndex } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { lifespan } from "../families/relatives";
 import { PersonAvatar } from "../media/PersonAvatar";
+import { eventDateText } from "../people/eventText";
 import { formatName, useNameFormat } from "../people/names";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./FamilyView.module.css";
@@ -79,7 +80,13 @@ export function PersonPanel({
 
   const person = family.person;
   const name = formatName(person.name, nameFormat) || t("people.unnamed");
-  const birth = [formatDate(person.birth, true), person.birthPlace].filter(Boolean).join(", ");
+  const birthDate = eventDateText(
+    t,
+    formatDate,
+    { date: person.birth, time: person.birthTime, registered: person.birthRegistered },
+    true,
+  );
+  const birth = [birthDate, person.birthPlace].filter(Boolean).join(", ");
   const death = formatDate(person.death, true);
   const held = clans?.of(person.id) ?? [];
 

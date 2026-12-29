@@ -276,6 +276,8 @@ function EditorBody({
             maxLength={MAX_NAME_PART_CHARS}
             required
             data-autofocus
+            // A loaded form comes after the dialog has set the focus.
+            autoFocus={placeId !== null}
           />
           <Select
             label={t("places.fields.kind")}

@@ -23,3 +23,10 @@
 .row:not(:last-child) {
   border-bottom: 1px solid var(--mantine-color-default-border);
 }
+
+/* Two long names share the line and each is cut by itself, so both can be clicked. */
+.names {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, max-content);
+  white-space: pre;
+}
