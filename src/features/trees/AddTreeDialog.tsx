@@ -49,13 +49,18 @@ export function AddTreeDialog(props: AddTreeDialogProps) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ result: AddTreeResult; report: ImportReport } | null>(null);
+  // With the tree of the add: another one may be opened while the report is shown.
+  const [done, setDone] = useState<{
+    into: OpenTree;
+    result: AddTreeResult;
+    report: ImportReport;
+  } | null>(null);
 
-  const showDuplicates = ({ people, last }: AddTreeResult) => {
-    const added: AddedRecords = { tree: tree.path, last };
+  const showDuplicates = (into: OpenTree, { people, last }: AddTreeResult) => {
+    const added: AddedRecords = { tree: into.path, last };
     onClose();
     void navigate("/duplicates", { state: { added } });
-    notifications.show({ message: t("addTree.done", { count: people, tree: tree.name }) });
+    notifications.show({ message: t("addTree.done", { count: people, tree: into.name }) });
   };
 
   const add = async (options: ImportOptions | null) => {
@@ -65,8 +70,8 @@ export function AddTreeDialog(props: AddTreeDialogProps) {
       const result = await treesApi.addTree(tree.path, path, options);
       changed(result.history);
       const { report } = result;
-      if (report && needsAttention(report)) setDone({ result, report });
-      else showDuplicates(result);
+      if (report && needsAttention(report)) setDone({ into: tree, result, report });
+      else showDuplicates(tree, result);
     } catch (failure) {
       setError(errorMessage(t, failure));
       setBusy(false);
@@ -78,7 +83,7 @@ export function AddTreeDialog(props: AddTreeDialogProps) {
       <ImportReportDialog
         title={t("addTree.reportTitle", { file: fileName(path) })}
         report={done.report}
-        onClose={() => showDuplicates(done.result)}
+        onClose={() => showDuplicates(done.into, done.result)}
       />
     );
   }

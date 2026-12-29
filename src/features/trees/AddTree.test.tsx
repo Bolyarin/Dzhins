@@ -1,5 +1,6 @@
 import { notifications } from "@mantine/notifications";
-import { screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import i18n from "../../i18n";
@@ -155,6 +156,27 @@ describe("adding a tree into the open one", () => {
     await user.click(report.getByRole("button", { name: "Затвори" }));
     expect(await screen.findByRole("region", { name: CROSS_PAIR })).toBeVisible();
     expect(backend.callsTo("add_tree")).toHaveLength(1);
+  });
+
+  it("does not filter another tree that was opened while the report was shown", async () => {
+    const user = userEvent.setup();
+    const { backend } = openTree("C:\\Роднини.ged");
+    const other = treeItem("Петрови");
+    backend.trees.push(other);
+    backend.importReport = importReport({
+      warnings: [{ kind: "date", line: 42, text: "по време на войната" }],
+    });
+    renderApp("/people");
+    const dialog = await chooseFile(user);
+    await user.click(await dialog.findByRole("button", { name: "Добави" }));
+    const report = within(await screen.findByRole("dialog", { name: /Роднини.ged/ }));
+
+    await act(() => emit("open-tree-file", other.path));
+    await waitFor(() => expect(backend.open?.path).toBe(other.path));
+    await user.click(report.getByRole("button", { name: "Затвори" }));
+    expect(await screen.findByText("1 човек е добавен в „Желеви“.")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Дубликати" })).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: FILTER })).toBeNull();
   });
 
   it("goes straight to the duplicates when the GEDCOM file has no warnings", async () => {
