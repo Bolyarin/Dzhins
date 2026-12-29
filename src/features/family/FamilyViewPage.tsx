@@ -14,7 +14,7 @@ import {
 } from "@mantine/core";
 import { IconCrosshair, IconPlus } from "@tabler/icons-react";
 import type { TFunction } from "i18next";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { errorMessage, isAppError } from "../../api/errors";
@@ -39,6 +39,7 @@ import classes from "./FamilyView.module.css";
 import { rememberFocus, useViewFocus } from "./focus";
 import { PersonPanel } from "./PersonPanel";
 import { EmptyBox, PersonBox } from "./PersonBox";
+import { useBlink, useShowPerson, type ShowPerson } from "./showPerson";
 import { siblingsSetting } from "./siblings";
 import { usePersonActions } from "./usePersonActions";
 
@@ -51,6 +52,7 @@ export function FamilyViewPage() {
   const { ready: known, focus, mainPerson, people } = useViewFocus(id);
   const [creating, setCreating] = useState(false);
   const showSiblings = useStoredValue(siblingsSetting);
+  const show = useShowPerson("/family", focus);
 
   if (!ready) {
     return (
@@ -70,7 +72,7 @@ export function FamilyViewPage() {
 
   return (
     <Stack gap="md">
-      <ViewHeader title={t("nav.family")} people={people} base="/family" centre={focus}>
+      <ViewHeader title={t("nav.family")} people={people} onGoTo={show.goTo} centre={focus}>
         {focus !== null && (
           <div className={classes.siblingsToggle}>
             <Checkbox
@@ -98,6 +100,7 @@ export function FamilyViewPage() {
           focus={focus}
           mainPerson={mainPerson}
           showSiblings={showSiblings}
+          show={show}
           onCentre={(personId) => void navigate(`/family/${personId}`)}
           onMissing={() => {
             rememberFocus(tree.path, null);
@@ -120,20 +123,18 @@ export function FamilyViewPage() {
 export function ViewHeader({
   title,
   people,
-  base,
+  onGoTo,
   centre,
   children,
 }: {
   title: string;
   people: PeopleIndex | null;
-  /** Where a chosen person opens: `${base}/${id}`. */
-  base: string;
+  onGoTo: (personId: number) => void;
   /** The person in the centre, null in an empty tree; without it there is no such line. */
   centre?: number | "loading" | null;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   return (
     <Group justify="space-between" align="flex-end" wrap="nowrap">
       <Box miw={0}>
@@ -149,7 +150,7 @@ export function ViewHeader({
             <PersonPicker
               label={t("familyView.goTo")}
               value={null}
-              onChange={(personId) => personId !== null && void navigate(`${base}/${personId}`)}
+              onChange={(personId) => personId !== null && onGoTo(personId)}
               people={people}
             />
           </div>
@@ -196,6 +197,7 @@ function FamilyChart({
   focus,
   mainPerson,
   showSiblings,
+  show,
   onCentre,
   onMissing,
 }: {
@@ -203,6 +205,8 @@ function FamilyChart({
   focus: number;
   mainPerson: number | null;
   showSiblings: boolean;
+  /** The person to show if on the screen. */
+  show: ShowPerson;
   onCentre: (personId: number) => void;
   onMissing: () => void;
 }) {
@@ -215,6 +219,8 @@ function FamilyChart({
   const [parentIndex, setParentIndex] = useState(0);
   const [coupleIndex, setCoupleIndex] = useState(0);
   const [selected, setSelected] = useState(focus);
+  const [blink, startBlink] = useBlink();
+  const chartRef = useRef<HTMLDivElement>(null);
   const [siblingsShown, setSiblingsShown] = useState(showSiblings);
   if (siblingsShown !== showSiblings) {
     setSiblingsShown(showSiblings);
@@ -249,6 +255,25 @@ function FamilyChart({
     // `onMissing` changes with every render of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, revision]);
+
+  // "Go to person" and "In tree": a box on the screen blinks, anybody else is centred.
+  const { request } = show;
+  const showRequested = useEffectEvent(() => {
+    if (!request) return;
+    const box = chartRef.current?.querySelector(`[data-person="${request.personId}"]`);
+    if (!box) {
+      show.elsewhere();
+      return;
+    }
+    box.scrollIntoView({ block: "nearest" });
+    setSelected(request.personId);
+    startBlink(request.personId);
+    show.done();
+  });
+  const loaded = error !== null || family?.person.id === focus;
+  useEffect(() => {
+    if (request && loaded) showRequested();
+  }, [request, loaded]);
 
   if (error !== null) {
     return (
@@ -288,6 +313,7 @@ function FamilyChart({
       person={brief}
       selected={selected === brief.id}
       central={brief.id === person.id}
+      blink={blink?.personId === brief.id ? blink.turn : undefined}
       {...look}
       onSelect={(chosen) => setSelected(chosen.id)}
       onOpen={(chosen) => onCentre(chosen.id)}
@@ -326,7 +352,13 @@ function FamilyChart({
 
   return (
     <div className={classes.layout}>
-      <Paper withBorder className={classes.chart} role="region" aria-label={t("nav.family")}>
+      <Paper
+        ref={chartRef}
+        withBorder
+        className={classes.chart}
+        role="region"
+        aria-label={t("nav.family")}
+      >
         {family.parents.length > 1 && (
           <SegmentedControl
             size="xs"

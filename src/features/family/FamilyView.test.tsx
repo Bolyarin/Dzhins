@@ -232,6 +232,25 @@ describe("the family view", () => {
     );
   });
 
+  it("shows a person who is on the screen without centring him", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/family/${ids.ivan}`);
+    await chart();
+
+    await user.click(screen.getByRole("textbox", { name: "Отиди на човек" }));
+    await user.type(screen.getByRole("textbox", { name: "Отиди на човек" }), "stoyan");
+    await user.click(await screen.findByRole("option", { name: /Стоян Петров/ }));
+
+    const stoyan = (await group("Деца")).getByRole("button", { name: /Стоян Петров/ });
+    await waitFor(() => expect(stoyan.querySelector("[data-blink]")).toBeInTheDocument());
+    expect(stoyan).toHaveAttribute("data-selected");
+    expect((await group("Двойка")).getByRole("button", { name: /Иван Петров/ })).toHaveAttribute(
+      "data-central",
+    );
+    expect(await screen.findByRole("complementary", { name: "Стоян Петров" })).toBeInTheDocument();
+  });
+
   it("offers to add the first person in an empty tree", async () => {
     new FakeBackend([treeItem("Празно", { isOpen: true })]).install();
     renderApp("/family");

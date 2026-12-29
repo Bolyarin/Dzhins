@@ -21,6 +21,8 @@ interface PersonBoxProps {
   small?: boolean;
   /** A half-sibling: a small box gets the mark "полу". */
   half?: boolean;
+  /** The box blinks; another number starts it again. */
+  blink?: number;
   onSelect: (person: PersonBrief) => void;
   /** Double click or Enter: put the person in the centre. */
   onOpen: (person: PersonBrief) => void;
@@ -41,6 +43,7 @@ export function PersonBox({
   note,
   small = false,
   half = false,
+  blink,
   onSelect,
   onOpen,
   onMenu,
@@ -75,6 +78,7 @@ export function PersonBox({
   return (
     <UnstyledButton
       className={classes.box}
+      data-person={person.id}
       data-selected={selected || undefined}
       data-central={central || undefined}
       data-small={small || undefined}
@@ -132,6 +136,9 @@ export function PersonBox({
         <span className={classes.cross} aria-hidden>
           †
         </span>
+      )}
+      {blink !== undefined && (
+        <span key={blink} className={classes.blink} data-blink={person.id} aria-hidden />
       )}
     </UnstyledButton>
   );

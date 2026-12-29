@@ -54,6 +54,36 @@
   outline-offset: 5px;
 }
 
+/* The person just shown by "Go to person" or the quick search (spec 6.10). */
+.blink {
+  position: absolute;
+  inset: -6px -3px -3px;
+  border: 4px solid var(--mantine-color-orange-6);
+  border-radius: var(--mantine-radius-md);
+  background: color-mix(in srgb, var(--mantine-color-orange-6) 25%, transparent);
+  pointer-events: none;
+  /* 4 times, as long as BLINK_MS in showPerson.ts. */
+  animation: blink 600ms ease-in-out 4;
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Then the outline only stays for the same time. */
+@media (prefers-reduced-motion: reduce) {
+  .blink {
+    animation: none;
+  }
+}
+
 .centreBadge {
   position: absolute;
   top: -9px;

@@ -12,8 +12,8 @@ import {
 } from "@mantine/core";
 import { IconFocusCentered, IconMinus, IconPlus, IconPrinter } from "@tabler/icons-react";
 import { select } from "d3-selection";
-import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { zoom, zoomIdentity, zoomTransform, type ZoomBehavior } from "d3-zoom";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { errorMessage, isAppError } from "../../api/errors";
@@ -28,6 +28,7 @@ import { useBoxSettings } from "../family/boxSettings";
 import { ViewHeader } from "../family/FamilyViewPage";
 import { rememberFocus, useViewFocus } from "../family/focus";
 import { PersonPanel } from "../family/PersonPanel";
+import { useBlink, useShowPerson, type ShowPerson, type ShowRequest } from "../family/showPerson";
 import { usePersonActions } from "../family/usePersonActions";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
@@ -38,6 +39,7 @@ import classes from "./Chart.module.css";
 import { CentreBadge } from "./CentreBadge";
 import { ChartBox } from "./ChartBox";
 import { ChartExportDialog } from "./ChartExportDialog";
+import { nearestCopy } from "./copies";
 import type { ExportChart } from "./exportDrawing";
 import { FAN_CENTRE_FRAME, layoutFan } from "./fan";
 import { layoutWhole } from "./whole";
@@ -98,6 +100,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
   const generationSetting = generationSettings[kind === "whole" ? "ancestors" : kind];
   const generations = useStoredValue(generationSetting);
   const [creating, setCreating] = useState(false);
+  const show = useShowPerson(`/${kind}`, focus);
 
   if (!ready) {
     return (
@@ -124,7 +127,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
       <ViewHeader
         title={t(`nav.${kind}`)}
         people={people}
-        base={`/${kind}`}
+        onGoTo={show.goTo}
         centre={known ? focus : "loading"}
       >
         {kind !== "whole" && generationPicker}
@@ -152,6 +155,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
           generations={generations}
           mainPerson={mainPerson}
           total={people?.options.length ?? 0}
+          show={show}
           onCentre={(personId) => void navigate(`/${kind}/${personId}`)}
           onMissing={() => {
             rememberFocus(tree.path, null);
@@ -176,6 +180,7 @@ function Chart({
   generations,
   mainPerson,
   total,
+  show,
   onCentre,
   onMissing,
 }: {
@@ -186,6 +191,8 @@ function Chart({
   mainPerson: number | null;
   /** How many people the tree has (the whole tree shows how many it holds). */
   total: number;
+  /** The person to show without a new layout. */
+  show: ShowPerson;
   onCentre: (personId: number) => void;
   onMissing: () => void;
 }) {
@@ -197,6 +204,7 @@ function Chart({
   const [data, setData] = useState<{ generations: number; chart: ChartData } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState(focus);
+  const [blink, startBlink] = useBlink();
   const svgRef = useRef<SVGSVGElement>(null);
   const viewportRef = useRef<SVGGElement>(null);
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
@@ -387,6 +395,38 @@ function Chart({
     fit();
   }, [data, fit, kind, layout, bounds, focus]);
 
+  // "Go to person" and "In tree" (spec 6.1), after the chart is fitted: it moves to the
+  // person in the same zoom. The fan moves only if the place is outside the screen.
+  const { request } = show;
+  const drawing = error === null ? (layout ?? fan) : null;
+  const [answered, setAnswered] = useState<ShowRequest | null>(null);
+  if (request && drawing && request !== answered) {
+    setAnswered(request);
+    if (nearestCopy(drawing, request.personId, focus)) {
+      setSelected(request.personId);
+      startBlink(request.personId);
+    }
+  }
+  const showRequested = useEffectEvent(() => {
+    if (!request) return;
+    const svg = svgRef.current;
+    const point = drawing && nearestCopy(drawing, request.personId, focus);
+    if (!point) {
+      show.elsewhere();
+      return;
+    }
+    if (svg && zoomRef.current) {
+      const [x, y] = zoomTransform(svg).apply([point.x, point.y]);
+      const visible = x >= 0 && y >= 0 && x <= svg.clientWidth && y <= svg.clientHeight;
+      if (!fan || !visible) select(svg).call(zoomRef.current.translateTo, point.x, point.y);
+    }
+    show.done();
+  });
+  const loaded = error !== null || drawing !== null;
+  useEffect(() => {
+    if (request && loaded) showRequested();
+  }, [request, loaded]);
+
   const zoomBy = (factor: number) => {
     const svg = svgRef.current;
     if (svg && zoomRef.current) select(svg).call(zoomRef.current.scaleBy, factor);
@@ -450,6 +490,33 @@ function Chart({
                 onMenu={actions.openMenu}
               />
             ))}
+            {/* Over the neighbours; every copy of the person blinks. */}
+            {blink &&
+              layout?.boxes
+                .filter((box) => box.person.id === blink.personId)
+                .map((box) => (
+                  <rect
+                    key={`${blink.turn}:${box.key}`}
+                    x={box.x}
+                    y={box.y}
+                    width={BOX_WIDTH}
+                    height={box.height}
+                    rx={10}
+                    className={classes.blink}
+                    data-blink={blink.personId}
+                  />
+                ))}
+            {blink &&
+              fan?.places
+                .filter((place) => place.person?.id === blink.personId)
+                .map((place) => (
+                  <path
+                    key={`${blink.turn}:${place.key}`}
+                    d={place.path}
+                    className={classes.blink}
+                    data-blink={blink.personId}
+                  />
+                ))}
           </g>
         </svg>
         {kind === "whole" && layout && (

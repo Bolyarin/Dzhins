@@ -713,7 +713,10 @@
   "search": {
     "placeholder": "Search for a person by name…",
     "nothingFound": "Nobody matches.",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "inTree": "In tree",
+    "inTreeOf": "In tree: {{name}}",
+    "inTreeHint": "Show in the tree (Shift+Enter)"
   },
   "sources": {
     "title": "Sources",
@@ -1165,6 +1168,7 @@
   },
   "shortcuts": {
     "search": "Find a person",
+    "showInTree": "In the search: show the person in the tree",
     "undo": "Undo",
     "redo": "Redo",
     "newPerson": "New person",
