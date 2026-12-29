@@ -6,6 +6,7 @@ import { DEFAULT_BOX_SETTINGS } from "../family/boxSettings";
 import { boxContent } from "./boxContent";
 import { nearestCopy } from "./copies";
 import {
+  BOX_HEIGHT,
   BOX_WIDTH,
   layoutChart,
   layoutHourglass,
@@ -143,7 +144,7 @@ describe("the default directions", () => {
         { id: 2, partners: [3, 5], children: [6] },
         { id: 3, partners: [7, 8], children: [5] },
         { id: 4, partners: [4], children: [9] },
-        // 10 is a generation above 6: the line of the couple is slanted.
+        // 10 is a generation above 6: the line of the couple goes around the boxes.
         { id: 5, partners: [6, 10], children: [] },
         { id: 6, partners: [1, 10], children: [] },
       ],
@@ -165,12 +166,12 @@ describe("the default directions", () => {
       "102,36 134,36",
       "366,172 398,172",
       "622,36 654,36",
-      "-150,36 272,308",
+      "-252,72 -252,354 374,354 374,344",
       "-150,36 -118,36",
       "118,36 118,94 256,94 256,136",
       "118,36 118,94 -12,94 -12,136",
       "638,36 638,114 508,114 508,136",
-      "382,172 382,230 382,230 382,272",
+      "382,172 382,240 382,240 382,272",
       "-12,208 -12,240 -12,240 -12,272",
     ]);
   });
@@ -355,6 +356,20 @@ describe("the whole tree", () => {
           const from = edge(first, rows ? "right" : "bottom");
           const to = edge(second, rows ? "left" : "top");
           const line = lineOf(`couple:${family.id}`);
+          if (isBeyond(first, second, oldest) || isBeyond(second, first, oldest)) {
+            // In different generations: joined around the boxes, on the side of the youngest.
+            const upper = isBeyond(first, second, oldest) ? first : second;
+            const ends = [upper, upper === first ? second : first];
+            const across = rows ? 1 : 0;
+            ends.forEach((box, index) => {
+              const end = line.at(index === 0 ? 0 : -1) as [number, number];
+              const middle = edge(box, youngestSide(oldest));
+              expect(end[across]).toBeCloseTo(middle[across]);
+              expect(Math.abs(end[1 - across]! - middle[1 - across]!)).toBeLessThan(BOX_HEIGHT / 2);
+            });
+            expect(family.children).toEqual([]);
+            continue;
+          }
           expectPoint(line[0], from);
           expectPoint(line.at(-1), to);
           start = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
