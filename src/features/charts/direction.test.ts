@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { AncestorNode, DescendantNode, PersonBrief, WholeTree } from "../../api/families";
 import { emptyName } from "../../api/people";
-import { layoutChart, layoutHourglass, type ChartLayout } from "./layout";
+import i18n from "../../i18n";
+import { DEFAULT_BOX_SETTINGS } from "../family/boxSettings";
+import { boxContent } from "./boxContent";
+import { nearestCopy } from "./copies";
+import {
+  BOX_WIDTH,
+  layoutChart,
+  layoutHourglass,
+  youngestSide,
+  type Area,
+  type ChartLayout,
+  type PlacedBox,
+  type Side,
+} from "./layout";
 import { layoutWhole } from "./whole";
 
 const person = (id: number): PersonBrief => ({
@@ -160,5 +173,206 @@ describe("the default directions", () => {
       "382,172 382,230 382,230 382,272",
       "-12,208 -12,240 -12,240 -12,272",
     ]);
+  });
+});
+
+const SIDES: Side[] = ["top", "bottom", "left", "right"];
+
+const ancestors = ancestor(
+  1,
+  ancestor(2, ancestor(4, ancestor(9), ancestor(10)), ancestor(5)),
+  // 9 is an ancestor by the mother too: drawn twice.
+  ancestor(3, ancestor(9), ancestor(6)),
+);
+const descendants = descendant(
+  1,
+  descendant(20, descendant(23), descendant(24), descendant(25)),
+  descendant(21),
+  descendant(22, descendant(26, descendant(27))),
+);
+const TREES: Record<"ancestors" | "descendants" | "hourglass", (oldest: Side) => ChartLayout> = {
+  ancestors: (oldest) => layoutChart("ancestors", ancestors, oldest),
+  descendants: (oldest) => layoutChart("descendants", descendants, oldest),
+  hourglass: (oldest) => layoutHourglass(ancestors, descendants, oldest),
+};
+
+const wholeTree: WholeTree = {
+  people: [3, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(person),
+  families: [
+    { id: 1, partners: [1, 2], children: [3, 4, 11] },
+    { id: 2, partners: [3, 5], children: [6, 12] },
+    { id: 3, partners: [7, 8], children: [5] },
+    { id: 4, partners: [4], children: [9] },
+    // Partners in different generations.
+    { id: 5, partners: [6, 10], children: [] },
+    { id: 6, partners: [1, 10], children: [] },
+  ],
+};
+
+const rectangle = (box: PlacedBox): Area => ({
+  x0: box.x,
+  y0: box.y,
+  x1: box.x + BOX_WIDTH,
+  y1: box.y + box.height,
+});
+
+/** The middle of a side of a box. */
+function edge(box: PlacedBox, side: Side): [number, number] {
+  const { x0, y0, x1, y1 } = rectangle(box);
+  if (side === "top" || side === "bottom") return [(x0 + x1) / 2, side === "top" ? y0 : y1];
+  return [side === "left" ? x0 : x1, (y0 + y1) / 2];
+}
+
+/** Whether a box is wholly on a side of another. */
+function isBeyond(box: PlacedBox, other: PlacedBox, side: Side): boolean {
+  const [a, b] = [rectangle(box), rectangle(other)];
+  if (side === "top") return a.y1 < b.y0;
+  if (side === "bottom") return a.y0 > b.y1;
+  return side === "left" ? a.x1 < b.x0 : a.x0 > b.x1;
+}
+
+const crosses = (a: Area, b: Area) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+function expectNoOverlaps(layout: ChartLayout) {
+  const pairs = layout.boxes.flatMap((a, index) =>
+    layout.boxes
+      .slice(index + 1)
+      .filter((b) => crosses(rectangle(a), rectangle(b)))
+      .map((b) => `${a.key} and ${b.key}`),
+  );
+  expect(pairs).toEqual([]);
+}
+
+function expectPoint(actual: [number, number] | undefined, wanted: [number, number]) {
+  expect(actual?.[0]).toBeCloseTo(wanted[0]);
+  expect(actual?.[1]).toBeCloseTo(wanted[1]);
+}
+
+/** The place along the generation. */
+const along = (box: PlacedBox, oldest: Side) =>
+  oldest === "top" || oldest === "bottom" ? box.x : box.y;
+
+const byId = (layout: ChartLayout, id: number): PlacedBox => {
+  const found = layout.boxes.find((box) => box.person.id === id);
+  if (!found) throw new Error(`no box for ${id}`);
+  return found;
+};
+
+describe.each(["ancestors", "descendants", "hourglass"] as const)("the chart %s", (kind) => {
+  describe.each(SIDES)("with the oldest at the %s", (oldest) => {
+    const layout = TREES[kind](oldest);
+    const centre = byId(layout, 1);
+    const isOlder = (box: PlacedBox) => box.person.id !== 1 && box.person.id < 20;
+
+    it("has everyone, without overlaps", () => {
+      const count = { ancestors: 9, descendants: 9, hourglass: 17 }[kind];
+      expect(layout.boxes).toHaveLength(count);
+      expect(layout.links).toHaveLength(count - 1);
+      expect(new Set(layout.boxes.map((box) => box.key)).size).toBe(count);
+      expect(centre.x === 0 || centre.y === 0).toBe(true);
+      expectNoOverlaps(layout);
+    });
+
+    it("joins each parent, on the side of the oldest, with the child", () => {
+      for (const link of layout.links) {
+        // The person's box in the older half of the hourglass is the one of the younger half.
+        const [near, far] = link.key.split(">").map((key) => {
+          const found = layout.boxes.find((box) => box.key === key);
+          return found ?? (key === "^1:0" ? centre : undefined);
+        });
+        if (!near || !far) throw new Error(`no boxes for ${link.key}`);
+        const older = isOlder(far);
+        const [parent, child] = older ? [far, near] : [near, far];
+        expect(isBeyond(parent, child, oldest)).toBe(true);
+        const line = points(link.path);
+        expectPoint(line[0], edge(near, older ? oldest : youngestSide(oldest)));
+        expectPoint(line.at(-1), edge(far, older ? youngestSide(oldest) : oldest));
+        // It does not go through a box.
+        for (let i = 1; i < line.length; i++) {
+          const [a, b] = [line[i - 1], line[i]] as [[number, number], [number, number]];
+          const part = {
+            x0: Math.min(a[0], b[0]),
+            y0: Math.min(a[1], b[1]),
+            x1: Math.max(a[0], b[0]),
+            y1: Math.max(a[1], b[1]),
+          };
+          expect(layout.boxes.filter((box) => crosses(part, rectangle(box)))).toEqual([]);
+        }
+      }
+    });
+
+    it('has the "more" marks away from the person in the centre', () => {
+      const more = layout.boxes.filter((box) => box.hasMore);
+      expect(more.length).toBeGreaterThan(3);
+      for (const box of more) {
+        const side = isOlder(box) ? oldest : youngestSide(oldest);
+        expect(box.moreAt).toBe(side);
+        expect(isBeyond(box, centre, side)).toBe(true);
+        const mark = boxContent(box, DEFAULT_BOX_SETTINGS, "givenSurname", i18n.t).more;
+        expectPoint([box.x + mark.x, box.y + mark.y], edge(box, side));
+      }
+    });
+
+    it("keeps the father before the mother and finds a person", () => {
+      if (kind !== "descendants") {
+        expect(along(byId(layout, 2), oldest)).toBeLessThan(along(byId(layout, 3), oldest));
+      }
+      const id = kind === "descendants" ? 26 : 9;
+      const copies = layout.boxes.filter((box) => box.person.id === id);
+      expect(copies).toHaveLength(id === 9 ? 2 : 1);
+      const middles = copies.map(({ x, y, height }) => ({
+        x: x + BOX_WIDTH / 2,
+        y: y + height / 2,
+      }));
+      expect(middles).toContainEqual(nearestCopy(layout, id, 1));
+    });
+  });
+});
+
+describe("the whole tree", () => {
+  describe.each(SIDES)("with the oldest at the %s", (oldest) => {
+    const layout = layoutWhole(wholeTree, oldest);
+    const lineOf = (key: string) => {
+      const link = layout.links.find((item) => item.key === key);
+      if (!link) throw new Error(`no line ${key}`);
+      return points(link.path);
+    };
+
+    it("has everyone, without overlaps", () => {
+      expect(layout.boxes).toHaveLength(wholeTree.people.length);
+      expectNoOverlaps(layout);
+    });
+
+    it("joins the couples and their children, the parents on the side of the oldest", () => {
+      const rows = oldest === "top" || oldest === "bottom";
+      for (const family of wholeTree.families) {
+        const partners = family.partners
+          .map((id) => byId(layout, id))
+          .sort((a, b) => along(a, oldest) - along(b, oldest));
+        const [first, second] = partners as [PlacedBox, PlacedBox | undefined];
+        let start = edge(first, youngestSide(oldest));
+        if (second) {
+          const from = edge(first, rows ? "right" : "bottom");
+          const to = edge(second, rows ? "left" : "top");
+          const line = lineOf(`couple:${family.id}`);
+          expectPoint(line[0], from);
+          expectPoint(line.at(-1), to);
+          start = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+        }
+        for (const id of family.children) {
+          const child = byId(layout, id);
+          for (const parent of partners) expect(isBeyond(parent, child, oldest)).toBe(true);
+          const line = lineOf(`child:${family.id}:${id}`);
+          expectPoint(line[0], start);
+          expectPoint(line.at(-1), edge(child, oldest));
+        }
+      }
+    });
+
+    it("keeps the order of the partners and finds a person", () => {
+      expect(along(byId(layout, 1), oldest)).toBeLessThan(along(byId(layout, 2), oldest));
+      const { x, y, height } = byId(layout, 9);
+      expect(nearestCopy(layout, 9, 3)).toEqual({ x: x + BOX_WIDTH / 2, y: y + height / 2 });
+    });
   });
 });

@@ -896,6 +896,15 @@
   },
   "charts": {
     "generations": "Поколения",
+    "direction": {
+      "label": "Най-старите",
+      "sides": {
+        "top": "горе",
+        "bottom": "долу",
+        "left": "вляво",
+        "right": "вдясно"
+      }
+    },
     "zoomIn": "Увеличи",
     "zoomOut": "Намали",
     "fit": "Побери в екрана",
