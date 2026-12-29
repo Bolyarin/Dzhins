@@ -171,6 +171,13 @@ function clanText({ name: clan, founder }: ReportClan, ctx: ReportContext): stri
   return `${clan} — ${ctx.t("clans.inheritedFrom")} ${nameWithYears(founder, ctx)}`;
 }
 
+/** A clan with its description under it; the text is plain and keeps its lines. */
+function clanItem(clan: ReportClan, ctx: ReportContext): Content {
+  const text = clanText(clan, ctx);
+  if (!clan.note) return text;
+  return { stack: [text, { text: clan.note, color: MUTED, margin: [0, 0, 0, 4] }] };
+}
+
 /** Everything about one person (spec 7.4, "Профил"). */
 export function profileDoc(report: ProfileReport, ctx: ReportContext): TDocumentDefinitions {
   const { t } = ctx;
@@ -200,7 +207,7 @@ export function profileDoc(report: ProfileReport, ctx: ReportContext): TDocument
       (a, b) =>
         Number(a.founder === null) - Number(b.founder === null) || compareText(a.name, b.name),
     );
-    facts.push(heading(t("clans.title")), { ul: clans.map((clan) => clanText(clan, ctx)) });
+    facts.push(heading(t("clans.title")), { ul: clans.map((clan) => clanItem(clan, ctx)) });
   }
   facts.push(heading(t("reports.events")));
   const rows = report.person.events.map((event) => [

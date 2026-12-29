@@ -16,8 +16,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { familiesApi, type PersonFamily } from "../../api/families";
-import { ClanBadge } from "../clans/ClanBadge";
-import { clanOrigin } from "../clans/clanTexts";
+import { ClanButton } from "../clans/ClanButton";
 import type { ClanIndex } from "../clans/useClans";
 import { useFormatDate } from "../dates/dateFormat";
 import { lifespan } from "../families/relatives";
@@ -139,11 +138,8 @@ export function PersonPanel({
         {held.length > 0 && (
           <Group gap={4} role="group" aria-label={t("clans.title")}>
             {held.map((item) => (
-              <ClanBadge
-                key={item.clan.id}
-                clan={item.clan}
-                title={`${item.clan.name} — ${clanOrigin(item, nameFormat, t)}`}
-              />
+              // Another person: a panel left open does not stay for them.
+              <ClanButton key={`${person.id}:${item.clan.id}`} item={item} />
             ))}
           </Group>
         )}

@@ -27,7 +27,7 @@ import classes from "./Clans.module.css";
 import { clanError } from "./clanTexts";
 import { useClans } from "./useClans";
 
-/** The clans of the tree: names, colours, notes and deleting (spec 5.13). */
+/** The clans of the tree: names, colours, descriptions and deleting (spec 5.13). */
 export function ClansSettings() {
   const { t } = useTranslation();
   const { changed } = useOpenTree();
@@ -65,7 +65,7 @@ export function ClansSettings() {
             {t("clans.noneInTree")}
           </Text>
         ) : (
-          <Stack gap="xs" role="list" aria-labelledby="tree-clans">
+          <Stack gap="lg" role="list" aria-labelledby="tree-clans">
             {index.clans.map((clan) => (
               <ClanRow
                 key={clan.id}
@@ -175,17 +175,6 @@ function ClanRow({ clan, count, onDelete }: { clan: Clan; count: number; onDelet
           }
         }}
       />
-      <Textarea
-        aria-label={t("clans.noteOf", { name: clan.name })}
-        placeholder={t("clans.note")}
-        value={note}
-        maxLength={MAX_CLAN_NOTE_CHARS}
-        autosize
-        minRows={1}
-        maxRows={4}
-        onChange={(event) => setNote(event.currentTarget.value)}
-        onBlur={saveNote}
-      />
       <Text size="sm" c="dimmed" mt={8}>
         {t("clans.count", { count })}
       </Text>
@@ -198,6 +187,18 @@ function ClanRow({ clan, count, onDelete }: { clan: Clan; count: number; onDelet
       >
         <IconTrash size={16} />
       </ActionIcon>
+      <Textarea
+        className={classes.settingsNote}
+        label={t("clans.note")}
+        aria-label={t("clans.noteOf", { name: clan.name })}
+        placeholder={t("clans.notePlaceholder")}
+        value={note}
+        maxLength={MAX_CLAN_NOTE_CHARS}
+        autosize
+        minRows={3}
+        onChange={(event) => setNote(event.currentTarget.value)}
+        onBlur={saveNote}
+      />
     </div>
   );
 }

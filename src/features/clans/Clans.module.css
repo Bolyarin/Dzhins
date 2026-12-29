@@ -14,10 +14,40 @@
   background: var(--mantine-color-default-hover);
 }
 
-/* A clan in the tree settings: colour, name, note, number of people, delete. */
+/* A clan in the tree settings: colour, name, number of people, delete; the description under them. */
 .settingsRow {
   display: grid;
-  grid-template-columns: 34px 220px minmax(0, 1fr) 78px 34px;
+  grid-template-columns: 34px minmax(0, 1fr) 78px 34px;
   gap: 8px;
   align-items: start;
+}
+
+.settingsNote {
+  grid-column: 2 / -1;
+}
+
+/* A clan that opens its description. */
+.target {
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: var(--mantine-radius-xl);
+}
+
+.target > * {
+  cursor: pointer;
+}
+
+.target:hover > * {
+  background: var(--mantine-color-default-hover);
+}
+
+/* A description is plain text; its lines are kept. */
+.note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.noteScroll {
+  max-height: 280px;
+  overflow-y: auto;
 }
