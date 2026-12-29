@@ -275,7 +275,10 @@ describe("report documents", () => {
       {
         person: withLife(vela),
         otherNames: [],
-        clans: [],
+        clans: [
+          { name: "Желеви", note: "От Жельо.", founder: null },
+          { name: "Баневи", note: "", founder: person(9, "Петко", "male", 1860, 1920) },
+        ],
         parents: [],
         siblings: [],
         couples: [],
