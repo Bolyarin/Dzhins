@@ -2,15 +2,16 @@
 //! a number of generations deep. The UI lays them out (d3-hierarchy) and draws them.
 
 use super::TreeFile;
+use super::connections::{FamilyLinks, Reached};
 use super::families::{
-    BirthOrder, ChildRelation, PersonBrief, birth_order, child_rows, couples_by_date,
-    families_as_child, partners_of, person_brief, sort_by_birth,
+    ChildRelation, PersonBrief, birth_order, child_rows, couples_by_date, families_as_child,
+    partners_of, person_brief, sort_by_birth,
 };
 use super::people::{Sex, all_briefs, person_exists, person_missing};
 use crate::error::AppResult;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 
 /// Most generations a chart shows (the person counts as the first).
 pub const MAX_GENERATIONS: u32 = 10;
@@ -42,7 +43,8 @@ pub struct DescendantNode {
 /// Up to this many people the whole tree reads them one by one, beyond it all at once.
 pub(super) const BRIEFS_ONE_BY_ONE: usize = 200;
 
-/// Everyone connected to a person through parents, children and partners (spec 6.13).
+/// Everyone connected to a person through parents, children, partners and
+/// shared families (spec 6.13; the rule is in `connections.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WholeTree {
@@ -70,25 +72,7 @@ impl TreeFile {
             return Err(person_missing(person));
         }
         let conn = &self.conn;
-        let mut partners: HashMap<i64, Vec<i64>> = HashMap::new();
-        let mut as_partner: HashMap<i64, Vec<i64>> = HashMap::new();
-        let mut stmt =
-            conn.prepare("SELECT id, partner1_id, partner2_id FROM family ORDER BY id")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, Option<i64>>(1)?,
-                row.get::<_, Option<i64>>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (family, first, second) = row?;
-            let members: Vec<i64> = [first, second].into_iter().flatten().collect();
-            for &member in &members {
-                as_partner.entry(member).or_default().push(family);
-            }
-            partners.insert(family, members);
-        }
+        let mut links = FamilyLinks::read(conn)?;
         // Everybody's first birth, for the order of the children.
         let mut births: HashMap<i64, (i64, Option<String>)> = HashMap::new();
         let mut stmt = conn.prepare(
@@ -104,66 +88,27 @@ impl TreeFile {
             births.entry(person).or_insert(birth);
         }
         // Children by birth, then in the order they were added (like `sort_by_birth`).
-        let mut children: HashMap<i64, Vec<(BirthOrder, i64, i64)>> = HashMap::new();
-        let mut as_child: HashMap<i64, Vec<i64>> = HashMap::new();
-        let mut stmt = conn
-            .prepare("SELECT family_id, id, person_id FROM family_child ORDER BY family_id, id")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (family, link, child) = row?;
-            let born = birth_order(births.get(&child).cloned());
-            children
-                .entry(family)
-                .or_default()
-                .push((born, link, child));
-            let families = as_child.entry(child).or_default();
-            if !families.contains(&family) {
-                families.push(family);
-            }
-        }
-        for list in children.values_mut() {
-            list.sort();
+        for members in links.families.values_mut() {
+            members
+                .children
+                .sort_by_cached_key(|child| birth_order(births.get(child).cloned()));
         }
 
-        let mut seen_people = HashSet::from([person]);
-        let mut order = vec![person];
-        let mut queue = VecDeque::from([person]);
-        let mut seen_families = HashSet::new();
-        let mut families = Vec::new();
-        let none = Vec::new();
-        while let Some(current) = queue.pop_front() {
-            let own = as_child.get(&current).unwrap_or(&none);
-            let couples = as_partner.get(&current).unwrap_or(&none);
-            for &family in own.iter().chain(couples) {
-                if !seen_families.insert(family) {
-                    continue;
-                }
-                let family_partners = partners.get(&family).cloned().unwrap_or_default();
-                let mut family_children: Vec<i64> = Vec::new();
-                for &(_, _, child) in children.get(&family).map_or(&[][..], Vec::as_slice) {
-                    if !family_children.contains(&child) {
-                        family_children.push(child);
-                    }
-                }
-                for &member in family_partners.iter().chain(&family_children) {
-                    if seen_people.insert(member) {
-                        order.push(member);
-                        queue.push_back(member);
-                    }
-                }
-                families.push(WholeFamily {
-                    id: family,
-                    partners: family_partners,
-                    children: family_children,
-                });
-            }
-        }
+        let Reached {
+            people: order,
+            families,
+        } = links.reach(person);
+        let families = families
+            .into_iter()
+            .filter_map(|id| {
+                let members = links.families.remove(&id)?;
+                Some(WholeFamily {
+                    id,
+                    partners: members.partners,
+                    children: members.children,
+                })
+            })
+            .collect();
 
         // A few people one at a time; many at once (reading everybody is faster then).
         let people = if order.len() > BRIEFS_ONE_BY_ONE {
