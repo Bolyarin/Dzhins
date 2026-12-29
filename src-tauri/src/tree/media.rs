@@ -513,7 +513,7 @@ fn is_openable(name: &str) -> bool {
 
 /// Marks a file as downloaded from the internet (zone 3), so that Windows and Office
 /// treat it with care. File systems without streams cannot keep the mark.
-fn mark_of_the_web(path: &Path) {
+pub(crate) fn mark_of_the_web(path: &Path) {
     if cfg!(windows) {
         let mut stream = path.as_os_str().to_owned();
         stream.push(":Zone.Identifier");

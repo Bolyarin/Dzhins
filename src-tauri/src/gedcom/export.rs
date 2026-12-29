@@ -7,7 +7,7 @@ use crate::tree::TreeFile;
 use crate::tree::branch::Kin;
 use crate::tree::exchange::{TreeData, XCitation, XPerson, deceased_cutoff};
 use crate::tree::families::ClanInherit;
-use crate::tree::media::{mime_for_extension, safe_file_name};
+use crate::tree::media::{mark_of_the_web, mime_for_extension, safe_file_name};
 use crate::tree::people::NameFields;
 use chrono::{Datelike, Timelike};
 use serde::{Deserialize, Serialize};
@@ -225,6 +225,8 @@ fn write_package(
         out.flush()?;
         return Ok(0);
     }
+    // The files inside may come from anywhere; the mark stays when `path` is renamed.
+    mark_of_the_web(path);
     let mut zip = zip::ZipWriter::new(BufWriter::new(file));
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     zip.start_file(ged_name, deflated).map_err(zip_error)?;
@@ -1967,5 +1969,33 @@ mod tests {
         assert!(data.people[0].note.contains("FACT › DATE 1900"));
         let clans = tree.clans().unwrap().clans;
         assert_ne!(clans[0].data.color, clans[1].data.color);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn packages_with_files_are_marked_as_from_the_internet() {
+        let dir = TempDir::new().unwrap();
+        let tree = sample(dir.path(), false);
+        let mark = |path: &Path| {
+            let mut stream = path.as_os_str().to_owned();
+            stream.push(":Zone.Identifier");
+            fs::read_to_string(stream).ok()
+        };
+        for (format, extension, marked) in [
+            (ExportFormat::Gedzip, "gdz", true),
+            (ExportFormat::Gedcom551Zip, "zip", true),
+            (ExportFormat::Gedcom7, "v7.ged", false),
+            (ExportFormat::Gedcom551, "ged", false),
+        ] {
+            let target = dir.path().join(format!("изнесено.{extension}"));
+            // Over a file without the mark.
+            fs::write(&target, b"old").unwrap();
+            export(&tree, &target, &options(format)).unwrap();
+            assert_eq!(
+                mark(&target).as_deref(),
+                marked.then_some("[ZoneTransfer]\r\nZoneId=3\r\n"),
+                "{extension}"
+            );
+        }
     }
 }
