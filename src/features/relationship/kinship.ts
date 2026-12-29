@@ -7,6 +7,7 @@ import type { FamilyKind } from "../../api/families";
 import type { Sex } from "../../api/people";
 import type { RelationPath, RelationStep, StepKind } from "../../api/relationship";
 import type { Language } from "../../i18n";
+import { STANDARD_WORDS, type BgWord, type BgWords } from "./kinshipWords";
 
 /** What the words need to know about a path. */
 export interface KinshipPath {
@@ -51,18 +52,15 @@ interface Part {
   couple: FamilyKind | null;
 }
 
-/** A Bulgarian word with its definite form ("брат" — "брата"). */
-interface BgWord {
-  word: string;
-  definite: string;
-}
-
 const w = (word: string, definite: string): BgWord => ({ word, definite });
 
+/** All the words with "или"; the same word is said once. */
 function either(...words: BgWord[]): BgWord {
+  const joined = (forms: string[]) =>
+    [...new Set(forms.flatMap((form) => form.split(" или ")))].join(" или ");
   return {
-    word: words.map((one) => one.word).join(" или "),
-    definite: words.map((one) => one.definite).join(" или "),
+    word: joined(words.map((one) => one.word)),
+    definite: joined(words.map((one) => one.definite)),
   };
 }
 
@@ -119,11 +117,11 @@ function bgPhrase(adjective: BgWord, noun: string): BgWord {
   return w(`${adjective.word} ${noun}`, `${adjective.definite} ${noun}`);
 }
 
-function bgAncestor(n: number, g: Gender): BgWord {
-  if (n === 1) return pick(g, w("баща", "бащата"), w("майка", "майката"), w("родител", "родителя"));
+function bgAncestor(n: number, g: Gender, words: BgWords): BgWord {
+  if (n === 1) return pick(g, words.father, words.mother, words.parent);
   if (n <= 5) {
     const prefix = "пра".repeat(n - 2);
-    return bySex(g, prefixed(prefix, w("дядо", "дядото")), prefixed(prefix, w("баба", "бабата")));
+    return bySex(g, prefixed(prefix, words.grandfather), prefixed(prefix, words.grandmother));
   }
   const tail = ` от ${bgNeuterOrdinal(n)} поколение`;
   return g === "f"
@@ -131,14 +129,11 @@ function bgAncestor(n: number, g: Gender): BgWord {
     : w(`предшественик${tail}`, `предшественика${tail}`);
 }
 
-function bgDescendant(n: number, g: Gender): BgWord {
-  if (n === 1) return pick(g, w("син", "сина"), w("дъщеря", "дъщерята"), w("дете", "детето"));
+function bgDescendant(n: number, g: Gender, words: BgWords): BgWord {
+  if (n === 1) return pick(g, words.son, words.daughter, words.child);
   if (n <= 5) {
     const prefix = "пра".repeat(n - 2);
-    return prefixed(
-      prefix,
-      pick(g, w("внук", "внука"), w("внучка", "внучката"), w("внуче", "внучето")),
-    );
+    return prefixed(prefix, pick(g, words.grandson, words.granddaughter, words.grandchild));
   }
   const tail = ` от ${bgNeuterOrdinal(n)} поколение`;
   return g === "f"
@@ -146,88 +141,86 @@ function bgDescendant(n: number, g: Gender): BgWord {
     : w(`потомък${tail}`, `потомъка${tail}`);
 }
 
-function bgCousin(k: number, g: Gender): BgWord {
-  const male = k === 1 ? w("братовчед", "братовчеда") : bgPhrase(bgOrdinal(k, "m"), "братовчед");
-  const female =
-    k === 1 ? w("братовчедка", "братовчедката") : bgPhrase(bgOrdinal(k, "f"), "братовчедка");
-  return bySex(g, male, female);
+function bgCousin(k: number, g: Gender, words: BgWords): BgWord {
+  const { maleCousin, femaleCousin } = words;
+  if (k === 1) return bySex(g, maleCousin, femaleCousin);
+  return bySex(
+    g,
+    bgPhrase(bgOrdinal(k, "m"), maleCousin.word),
+    bgPhrase(bgOrdinal(k, "f"), femaleCousin.word),
+  );
 }
 
 /** Bulgarian words for one part, or null if it has none. */
-function bgWord(part: Part): BgWord | null {
+function bgWord(part: Part, words: BgWords): BgWord | null {
   const { shape, sexes, half, couple } = part;
   const end = sexes[sexes.length - 1] ?? "n";
-  if (/^u+$/.test(shape)) return bgAncestor(shape.length, end);
-  if (/^d+$/.test(shape)) return bgDescendant(shape.length, end);
+  if (/^u+$/.test(shape)) return bgAncestor(shape.length, end, words);
+  if (/^d+$/.test(shape)) return bgDescendant(shape.length, end, words);
   const cousin = /^(u+)s(d+)$/.exec(shape);
   if (cousin && cousin[1]?.length === cousin[2]?.length) {
-    return bgCousin(cousin[1]?.length ?? 1, end);
+    return bgCousin(cousin[1]?.length ?? 1, end, words);
   }
-  const [first, second] = [sexes[1], sexes[2]];
+  const [first = "n", second = "n"] = [sexes[1], sexes[2]];
+  /** The word by the sex of the first person on the way; both words if it is not known. */
+  const byFirst = (male: BgWord, female: BgWord) => bySex(first, male, female);
   switch (shape) {
     case "s":
       return half
-        ? bySex(end, w("полубрат", "полубрата"), w("полусестра", "полусестрата"))
-        : bySex(end, w("брат", "брата"), w("сестра", "сестрата"));
-    case "us": {
+        ? bySex(end, words.halfBrother, words.halfSister)
+        : bySex(end, words.brother, words.sister);
+    case "us":
       // Чичо is the father's brother, вуйчо the mother's; леля is either's sister.
-      const chicho = w("чичо", "чичото");
-      const vuycho = w("вуйчо", "вуйчото");
-      const lelya = w("леля", "лелята");
-      const brother = pick(first ?? "n", chicho, vuycho, either(chicho, vuycho));
-      if (end === "m") return brother;
-      if (end === "f") return lelya;
-      return first === "m"
-        ? either(chicho, lelya)
-        : first === "f"
-          ? either(vuycho, lelya)
-          : either(chicho, vuycho, lelya);
-    }
+      return bySex(
+        end,
+        byFirst(words.fathersBrother, words.mothersBrother),
+        byFirst(words.fathersSister, words.mothersSister),
+      );
     case "sd":
-      return bySex(end, w("племенник", "племенника"), w("племенница", "племенницата"));
+      return bySex(
+        end,
+        byFirst(words.brothersSon, words.sistersSon),
+        byFirst(words.brothersDaughter, words.sistersDaughter),
+      );
     case "m":
       return couple === "marriage"
-        ? bySex(end, w("съпруг", "съпруга"), w("съпруга", "съпругата"))
-        : bySex(end, w("партньор", "партньора"), w("партньорка", "партньорката"));
-    case "mu": {
+        ? bySex(end, words.husband, words.wife)
+        : bySex(end, words.malePartner, words.femalePartner);
+    case "mu":
       // Свекър and свекърва are the husband's parents, тъст and тъща the wife's.
-      const husbands = bySex(end, w("свекър", "свекъра"), w("свекърва", "свекървата"));
-      const wifes = bySex(end, w("тъст", "тъстя"), w("тъща", "тъщата"));
-      if (first === "m") return husbands;
-      if (first === "f") return wifes;
-      return end === "n" ? null : either(husbands, wifes);
-    }
-    case "ms": {
-      const husbands = bySex(end, w("девер", "девера"), w("зълва", "зълвата"));
-      const wifes = bySex(end, w("шурей", "шурея"), w("балдъза", "балдъзата"));
-      if (first === "m") return husbands;
-      if (first === "f") return wifes;
-      return end === "n" ? null : either(husbands, wifes);
-    }
-    case "md":
-      return pick(
-        end,
-        w("доведен син", "доведения син"),
-        w("доведена дъщеря", "доведената дъщеря"),
-        w("доведено дете", "доведеното дете"),
+      if (first === "n" && end === "n") return null;
+      return byFirst(
+        bySex(end, words.husbandsFather, words.husbandsMother),
+        bySex(end, words.wifesFather, words.wifesMother),
       );
+    case "ms":
+      if (first === "n" && end === "n") return null;
+      return byFirst(
+        bySex(end, words.husbandsBrother, words.husbandsSister),
+        bySex(end, words.wifesBrother, words.wifesSister),
+      );
+    case "md":
+      return pick(end, words.stepson, words.stepdaughter, words.stepchild);
     case "um":
-      return bySex(end, w("пастрок", "пастрока"), w("мащеха", "мащехата"));
+      return bySex(end, words.stepfather, words.stepmother);
     case "dm":
+      return bySex(end, words.childsHusband, words.childsWife);
     case "sm":
-      return bySex(end, w("зет", "зетя"), w("снаха", "снахата"));
+      return bySex(end, words.siblingsHusband, words.siblingsWife);
     case "usm":
-      if (first === "m" && second === "m" && end === "f") return w("стрина", "стрината");
-      if (first === "f" && second === "m" && end === "f") return w("вуйна", "вуйната");
-      if (second === "f" && end === "m") return w("свако", "свакото");
+      if (first === "m" && second === "m" && end === "f") return words.fathersBrothersWife;
+      if (first === "f" && second === "m" && end === "f") return words.mothersBrothersWife;
+      if (second === "f" && end === "m") {
+        return byFirst(words.fathersSistersHusband, words.mothersSistersHusband);
+      }
       return null;
     case "msm":
-      if (first === "f" && second === "f" && end === "m") return w("баджанак", "баджанака");
-      if (first === "m" && second === "m" && end === "f") return w("етърва", "етървата");
-      if (first === "f" && second === "m" && end === "f") return w("шуреница", "шуреницата");
+      if (first === "f" && second === "f" && end === "m") return words.wifesSistersHusband;
+      if (first === "m" && second === "m" && end === "f") return words.husbandsBrothersWife;
+      if (first === "f" && second === "m" && end === "f") return words.wifesBrothersWife;
       return null;
     case "dmu":
-      return bySex(end, w("сват", "свата"), w("сватя", "сватята"));
+      return bySex(end, words.childsFatherInLaw, words.childsMotherInLaw);
     default:
       return null;
   }
@@ -373,11 +366,18 @@ function cut<T>(path: KinshipPath, word: (part: Part) => T | null): T[] {
   return best[n]?.words ?? [];
 }
 
-/** What the second person of the path is to the first: "чичо", "wife's first cousin". */
-export function kinshipTerm(path: KinshipPath, language: Language): string {
+/**
+ * What the second person of the path is to the first: "чичо", "wife's first cousin".
+ * `local` are the Bulgarian words to use instead of the standard ones.
+ */
+export function kinshipTerm(
+  path: KinshipPath,
+  language: Language,
+  local: BgWords = STANDARD_WORDS,
+): string {
   if (language === "bg") {
     // "братовчед на съпругата": the last part first, the others in the definite form.
-    const words = cut(path, bgWord);
+    const words = cut(path, (part) => bgWord(part, local));
     return words
       .map((one, index) => (index === words.length - 1 ? one.word : one.definite))
       .reverse()
@@ -387,8 +387,12 @@ export function kinshipTerm(path: KinshipPath, language: Language): string {
 }
 
 /** What each person of the path is to the one before: "баща", "брат", "съпруга". */
-export function stepTerms(path: KinshipPath, language: Language): string[] {
+export function stepTerms(
+  path: KinshipPath,
+  language: Language,
+  local: BgWords = STANDARD_WORDS,
+): string[] {
   return path.steps.map((step, index) =>
-    kinshipTerm({ sexes: path.sexes.slice(index, index + 2), steps: [step] }, language),
+    kinshipTerm({ sexes: path.sexes.slice(index, index + 2), steps: [step] }, language, local),
   );
 }
