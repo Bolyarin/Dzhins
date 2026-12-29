@@ -137,6 +137,12 @@ pub async fn open_media(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
         .map_err(|error| AppError::new(ErrorCode::Io, error.to_string()))
 }
 
+/// Writes a media item's file where the user chose ("Save as").
+#[tauri::command]
+pub async fn save_media(state: State<'_, AppState>, id: i64, path: String) -> AppResult<()> {
+    state.library().tree()?.save_media(id, &PathBuf::from(path))
+}
+
 /// Writes the files of all media items into a folder. Returns how many were written.
 #[tauri::command]
 pub async fn export_media(state: State<'_, AppState>, folder: String) -> AppResult<usize> {
