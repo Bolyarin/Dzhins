@@ -461,6 +461,7 @@ fn renumber(keep: &[bool]) -> Vec<Option<usize>> {
 fn limit(data: &mut TreeData, options: &ExportOptions, cutoff: i64, bulgarian: bool) -> usize {
     let used_before = used_media(data);
     let mut limited = 0;
+    let any_clans = data.people.iter().any(|person| !person.clans.is_empty());
     if options.living != LivingPeople::All {
         let mut living = vec![false; data.people.len()];
         for (index, person) in data.people.iter_mut().enumerate() {
@@ -499,6 +500,8 @@ fn limit(data: &mut TreeData, options: &ExportOptions, cutoff: i64, bulgarian: b
                 living: person.living,
                 name,
                 other_names,
+                // Said for everybody, so it does not tell who has a clan.
+                clans_omitted: any_clans,
                 ..XPerson::default()
             };
         }
@@ -668,12 +671,13 @@ mod tests {
     use super::*;
     use crate::gedcom::{ImportOptions, import};
     use crate::tree::associations::AssociationRole;
+    use crate::tree::clans::tests::{clan, clans_of, couples, man, son};
     use crate::tree::dates::{Calendar, DateKind, DatePart, DateValue};
     use crate::tree::events::EventKind;
     use crate::tree::exchange::{
         XAssociation, XChild, XEvent, XFamily, XMedia, XName, XPhoto, XPlace, XRepository, XSource,
     };
-    use crate::tree::families::{ChildRelation, FamilyKind};
+    use crate::tree::families::{ClanInherit, FamilyKind};
     use crate::tree::media::{Crop, MediaKind, inspect_file};
     use crate::tree::people::{LivingStatus, OtherNameKind, Sex};
     use tempfile::TempDir;
@@ -941,6 +945,7 @@ mod tests {
 
         let data = TreeData {
             note: "<p>Родът на Желеви от Баня.</p>".into(),
+            from_dzhins: false,
             people: vec![ivan, maria, georgi, elena, stoyan, nikola],
             families: vec![
                 XFamily {
@@ -952,16 +957,22 @@ mod tests {
                             person: 2,
                             relation1: ChildRelation::Biological,
                             relation2: ChildRelation::Biological,
+                            inherit1: ClanInherit::Auto,
+                            inherit2: ClanInherit::Auto,
                         },
                         XChild {
                             person: 3,
                             relation1: ChildRelation::Adopted,
                             relation2: ChildRelation::Step,
+                            inherit1: ClanInherit::Auto,
+                            inherit2: ClanInherit::Auto,
                         },
                         XChild {
                             person: 4,
                             relation1: ChildRelation::Foster,
                             relation2: ChildRelation::Foster,
+                            inherit1: ClanInherit::Auto,
+                            inherit2: ClanInherit::Auto,
                         },
                     ],
                     events: vec![engagement, civil, church, separation],
@@ -984,6 +995,8 @@ mod tests {
                         person: 5,
                         relation1: ChildRelation::Unknown,
                         relation2: ChildRelation::Unknown,
+                        inherit1: ClanInherit::Auto,
+                        inherit2: ClanInherit::Auto,
                     }],
                     ..XFamily::default()
                 },
@@ -1377,6 +1390,7 @@ mod tests {
         let family = &mut data.families[0];
         family.partner1 = Some(1);
         family.partner2 = Some(0);
+        family.children[1].inherit2 = ClanInherit::On;
         let text = write::write(
             &data,
             &WriteOptions {
@@ -1389,7 +1403,7 @@ mod tests {
         );
         assert!(text.contains("0 @F1@ FAM\r\n1 HUSB @I1@\r\n1 WIFE @I2@\r\n"));
         // Елена: adopted by partner 1 (now the wife), a stepchild of partner 2.
-        assert!(text.contains("1 CHIL @I4@\r\n2 _FREL Step\r\n2 _MREL Adopted\r\n"));
+        assert!(text.contains("1 CHIL @I4@\r\n2 _FREL Step\r\n2 _MREL Adopted\r\n2 _FCLAN Y\r\n"));
         tree.close().unwrap();
     }
 
@@ -1533,5 +1547,262 @@ mod tests {
             })
         );
         let _ = LivingStatus::Auto;
+    }
+
+    /// Exports a tree and imports the file into a new one.
+    fn copy_of(tree: &TreeFile, dir: &Path, options: &ExportOptions) -> TreeFile {
+        let extension = match options.format {
+            ExportFormat::Gedcom551 | ExportFormat::Gedcom7 => "ged",
+            ExportFormat::Gedcom551Zip => "zip",
+            ExportFormat::Gedzip => "gdz",
+        };
+        let target = dir.join(format!("файл.{extension}"));
+        export(tree, &target, options).unwrap();
+        import_file(&target, dir)
+    }
+
+    fn import_file(file: &Path, dir: &Path) -> TreeFile {
+        let new = TempDir::new_in(dir).unwrap().keep().join("копие.dzhins");
+        let options = ImportOptions {
+            encoding: None,
+            split_patronymic: false,
+            language: "bg".into(),
+        };
+        import(file, &new, &options).unwrap().0
+    }
+
+    /// "Иван: Желеви от Петър; Петрови" for everybody, by name.
+    fn all_clans(tree: &TreeFile) -> Vec<String> {
+        let mut out: Vec<String> = tree
+            .list_people()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let mut clans = clans_of(tree, p.id);
+                clans.sort_unstable();
+                format!("{}: {}", p.name.given, clans.join("; "))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Петър (Желеви) → Иван (also Петрови) → Стоян (without Желеви) → Борис;
+    /// Петър → Васил, adopted, who inherits, and Георги, who does not.
+    fn clan_tree(dir: &Path) -> (TreeFile, i64) {
+        let mut tree = TreeFile::create(&dir.join("джинсове.dzhins")).unwrap();
+        let petar = man(&mut tree, "Петър");
+        let ivan = son(&mut tree, petar, "Иван");
+        let stoyan = son(&mut tree, ivan, "Стоян");
+        son(&mut tree, stoyan, "Борис");
+        son(&mut tree, petar, "Васил");
+        son(&mut tree, petar, "Георги");
+        let couple = couples(&tree, petar)[0];
+        let mut data = tree.get_family(couple).unwrap().data;
+        data.children[1].relation1 = ChildRelation::Adopted;
+        data.children[1].inherit1 = ClanInherit::On;
+        data.children[2].inherit1 = ClanInherit::Off;
+        tree.update_family(couple, data).unwrap();
+        let zhelevi = tree.create_clan(clan("Желеви"), Some(petar)).unwrap();
+        tree.create_clan(clan("Петрови"), Some(ivan)).unwrap();
+        tree.remove_person_clan(stoyan, zhelevi).unwrap();
+        (tree, ivan)
+    }
+
+    const CLAN_TREE: [&str; 6] = [
+        "Борис: Петрови от Иван",
+        "Васил: Желеви от Петър",
+        "Георги: ",
+        "Иван: Желеви от Петър; Петрови",
+        "Петър: Желеви",
+        "Стоян: Петрови от Иван",
+    ];
+
+    #[test]
+    fn clans_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let (tree, _) = clan_tree(dir.path());
+        assert_eq!(all_clans(&tree), CLAN_TREE);
+        for format in [ExportFormat::Gedcom551, ExportFormat::Gedzip] {
+            for language in ["bg", "en"] {
+                let options = ExportOptions {
+                    language: language.into(),
+                    ..options(format)
+                };
+                let mut copy = copy_of(&tree, dir.path(), &options);
+                assert_eq!(all_clans(&copy), CLAN_TREE, "{format:?} {language}");
+                assert_eq!(tree.read_data().unwrap(), copy.read_data().unwrap());
+                // The removal and the grants are real, not only what is shown.
+                let people = copy.list_people().unwrap();
+                let id = |given: &str| people.iter().find(|p| p.name.given == given).unwrap().id;
+                let clans = copy.clans().unwrap().clans;
+                let zhelevi = clans.iter().find(|c| c.data.name == "Желеви").unwrap().id;
+                copy.add_person_clan(id("Стоян"), zhelevi).unwrap();
+                assert_eq!(
+                    clans_of(&copy, id("Борис")),
+                    ["Желеви от Петър", "Петрови от Иван"]
+                );
+                copy.close().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn clans_as_lines() {
+        let dir = TempDir::new().unwrap();
+        let (tree, _) = clan_tree(dir.path());
+        let target = dir.path().join("а.ged");
+        export(&tree, &target, &options(ExportFormat::Gedcom551)).unwrap();
+        let text = fs::read_to_string(&target).unwrap();
+        assert!(text.contains(
+            "1 SEX M\r\n1 FACT Желеви\r\n2 TYPE Джинс\r\n1 FACT Петрови\r\n2 TYPE Джинс\r\n"
+        ));
+        assert!(text.contains("2 _FCLAN Y\r\n"));
+        assert!(text.contains("2 _FCLAN N\r\n"));
+        assert!(!text.contains("_MCLAN"));
+        assert!(!text.contains("_CLANS"));
+
+        // Another program that keeps the facts: nobody is said to lack a clan.
+        let other = text.replace("1 SOUR DZHINS", "1 SOUR OTHER");
+        fs::write(&target, other).unwrap();
+        let copy = import_file(&target, dir.path());
+        assert!(all_clans(&copy).contains(&"Стоян: Желеви от Петър; Петрови от Иван".into()));
+        assert!(all_clans(&copy).contains(&"Борис: Желеви от Петър; Петрови от Иван".into()));
+    }
+
+    #[test]
+    fn clans_of_living_people_are_not_told_and_not_taken_off() {
+        let dir = TempDir::new().unwrap();
+        let (mut tree, ivan) = clan_tree(dir.path());
+        // Only Петър and Борис are deceased.
+        for person in tree.list_people().unwrap() {
+            if ["Петър", "Борис"].contains(&person.name.given.as_str()) {
+                let mut data = tree.get_person(person.id).unwrap().data;
+                data.living = LivingStatus::Deceased;
+                tree.update_person(person.id, data).unwrap();
+            }
+        }
+        let options = ExportOptions {
+            living: LivingPeople::NamesOnly,
+            ..options(ExportFormat::Gedcom7)
+        };
+        let target = dir.path().join("файл.ged");
+        let copy = copy_of(&tree, dir.path(), &options);
+        let text = fs::read_to_string(&target).unwrap();
+        assert_eq!(text.matches("1 FACT ").count(), 2, "Петър and Борис");
+        assert_eq!(text.matches("1 _CLANS OMITTED\r\n").count(), 4);
+        assert_eq!(
+            all_clans(&copy),
+            [
+                // He surely lacks Желеви, which now would reach him through Стоян.
+                "Борис: Петрови",
+                "Васил: Желеви от Петър",
+                "Георги: ",
+                "Иван: Желеви от Петър",
+                "Петър: Желеви",
+                "Стоян: Желеви от Петър",
+            ]
+        );
+
+        // A tree without clans has nothing to say.
+        for clan in tree.clans().unwrap().clans {
+            tree.delete_clan(clan.id).unwrap();
+        }
+        export(&tree, &target, &options).unwrap();
+        assert!(!fs::read_to_string(&target).unwrap().contains("_CLANS"));
+        assert!(tree.get_person(ivan).is_ok());
+    }
+
+    #[test]
+    fn a_branch_keeps_the_clans_without_the_founder() {
+        let dir = TempDir::new().unwrap();
+        let (tree, ivan) = clan_tree(dir.path());
+        let options = ExportOptions {
+            branch: Some(Branch {
+                person: ivan,
+                kind: BranchKind::Descendants,
+                generations: None,
+                partners: true,
+            }),
+            ..options(ExportFormat::Gedcom551)
+        };
+        let copy = copy_of(&tree, dir.path(), &options);
+        assert_eq!(
+            all_clans(&copy),
+            [
+                "Борис: Петрови от Иван",
+                "Иван: Желеви; Петрови",
+                "Стоян: Петрови от Иван",
+            ]
+        );
+    }
+
+    #[test]
+    fn clans_of_a_strange_file() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("чужд.ged");
+        // Иван and Петър are each other's fathers; Стоян is a son of Петър.
+        let long = "я".repeat(60);
+        fs::write(
+            &file,
+            format!(
+                "0 HEAD
+1 SOUR DZHINS
+1 GEDC
+2 VERS 5.5.1
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Иван
+1 SEX M
+1 FACT Желеви
+2 TYPE джинс
+2 DATE 1900
+0 @I2@ INDI
+1 NAME Петър
+1 SEX M
+1 FACT ЖЕЛЕВИ
+2 TYPE Джинс
+0 @I3@ INDI
+1 NAME Стоян
+1 SEX M
+1 FACT Желеви
+2 TYPE Джинс
+0 @I4@ INDI
+1 NAME Ана
+1 SEX F
+1 EVEN Желеви
+2 TYPE Джинс
+1 FACT
+2 TYPE Джинс
+1 FACT {long}
+2 TYPE Джинс
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 @F2@ FAM
+1 HUSB @I2@
+1 CHIL @I1@
+1 CHIL @I3@
+0 TRLR
+"
+            ),
+        )
+        .unwrap();
+        let tree = import_file(&file, dir.path());
+        let clipped = "я".repeat(50);
+        assert_eq!(
+            all_clans(&tree),
+            [
+                format!("Ана: {clipped}"),
+                "Иван: Желеви".into(),
+                "Петър: Желеви от Иван".into(),
+                "Стоян: Желеви от Иван".into(),
+            ]
+        );
+        let data = tree.read_data().unwrap();
+        assert_eq!(data.people[3].events.len(), 2, "EVEN and the empty FACT");
+        assert!(data.people[0].note.contains("FACT › DATE 1900"));
+        let clans = tree.clans().unwrap().clans;
+        assert_ne!(clans[0].data.color, clans[1].data.color);
     }
 }

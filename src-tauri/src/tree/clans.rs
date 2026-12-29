@@ -6,6 +6,7 @@
 //! between a child and a parent, whether the child inherits ([`ClanInherit`]). This is
 //! the only place that knows the rule; everything else asks [`Lines`].
 
+use super::exchange::clip;
 use super::families::{ClanInherit, PersonBrief, person_brief};
 use super::history::{Action, ChangeLabel, Edit};
 use super::labels::LABEL_COLORS;
@@ -319,6 +320,103 @@ pub(super) fn set_mark(
         }
         (None, None) => Ok(()),
     }
+}
+
+/// What a file says about the clans of a person.
+pub(super) struct ClanFacts<'a> {
+    pub person: i64,
+    /// The names of all clans the person has, however they came by them.
+    pub clans: &'a [String],
+    /// Whether a clan that is not in `clans` is one the person does not have.
+    pub complete: bool,
+}
+
+/// Turns the clans people have into the clans they were given (spec 8.1.2): one that the
+/// father line brings anyway stays inherited, the rest are by hand. Somebody who for sure
+/// lacks a clan of an inheriting father gets a removal. Call it after the couples are in.
+pub(super) fn import_clans(edit: &mut Edit<'_>, facts: &[ClanFacts<'_>]) -> AppResult<()> {
+    // The clans by lower-case name, in the order the file names them.
+    let mut order: Vec<(String, BTreeSet<i64>)> = Vec::new();
+    let mut by_name: HashMap<String, usize> = HashMap::new();
+    for fact in facts {
+        for name in fact.clans {
+            let name = clip(name, MAX_CLAN_CHARS);
+            if name.is_empty() {
+                continue;
+            }
+            let at = *by_name.entry(name.to_lowercase()).or_insert_with(|| {
+                order.push((name.clone(), BTreeSet::new()));
+                order.len() - 1
+            });
+            order[at].1.insert(fact.person);
+        }
+    }
+    if order.is_empty() {
+        return Ok(());
+    }
+
+    let complete: HashSet<i64> = facts
+        .iter()
+        .filter(|fact| fact.complete)
+        .map(|fact| fact.person)
+        .collect();
+    let mut children: HashMap<i64, Vec<i64>> = HashMap::new();
+    for link in Lines::load(edit.conn())?.links {
+        if link.inherits {
+            children.entry(link.parent).or_default().push(link.child);
+        }
+    }
+    // Adds to `found` everybody the clan reaches from `start`, except those in `stop`.
+    let walk = |start: i64, found: &mut HashSet<i64>, stop: &dyn Fn(i64) -> bool| {
+        let mut left = vec![start];
+        found.insert(start);
+        while let Some(person) = left.pop() {
+            for &child in children.get(&person).into_iter().flatten() {
+                if !stop(child) && found.insert(child) {
+                    left.push(child);
+                }
+            }
+        }
+    };
+
+    for (index, (name, have)) in order.iter().enumerate() {
+        let data = ClanData {
+            name: name.clone(),
+            color: LABEL_COLORS[index % LABEL_COLORS.len()].to_string(),
+            note: String::new(),
+        };
+        let clan = insert_clan(edit, &data)?;
+        let lacks = |person: i64| complete.contains(&person) && !have.contains(&person);
+
+        // Everybody who has it, or may: the file says nothing of some.
+        let mut reach = HashSet::new();
+        for &person in have {
+            if !reach.contains(&person) {
+                walk(person, &mut reach, &lacks);
+            }
+        }
+        let below: BTreeSet<i64> = reach
+            .iter()
+            .filter_map(|person| children.get(person))
+            .flatten()
+            .copied()
+            .collect();
+        for &person in below.iter().filter(|&&person| lacks(person)) {
+            set_mark(edit, person, clan, Some(false))?;
+        }
+
+        // First those with no father to get it from. Who is left after them comes from a
+        // circle of fathers (a broken file), which a grant to one of them fills.
+        let mut held = HashSet::new();
+        let tops = have.iter().filter(|person| !below.contains(person));
+        for &person in tops.chain(have) {
+            if !held.contains(&person) {
+                set_mark(edit, person, clan, Some(true))?;
+                walk(person, &mut held, &lacks);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Runs a change that takes links between a father and a child away (or a whole person,

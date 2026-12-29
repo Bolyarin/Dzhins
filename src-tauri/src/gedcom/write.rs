@@ -10,7 +10,7 @@ use crate::tree::exchange::{
     TreeData, XAssociation, XCitation, XEvent, XFamily, XMedia, XPerson, XPlace, XRepository,
     XSource,
 };
-use crate::tree::families::{ChildRelation, FamilyKind};
+use crate::tree::families::{ChildRelation, ClanInherit, FamilyKind};
 use crate::tree::media::MediaKind;
 use crate::tree::people::{LivingStatus, NameFields, OtherNameKind, Sex};
 use std::collections::HashMap;
@@ -41,6 +41,13 @@ const MAX_VALUE_BYTES: usize = 200;
 const MONTHS: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
 ];
+
+/// `HEAD.SOUR` of the files of this app.
+pub(super) const PROGRAM_ID: &str = "DZHINS";
+/// `TYPE` of a `FACT` that is a clan, the same in both languages (spec 8.2.2).
+pub(super) const CLAN_TYPE: &str = "Джинс";
+/// Value of `_CLANS` for a person whose clans the privacy options left out.
+pub(super) const CLANS_OMITTED: &str = "OMITTED";
 
 /// The GEDCOM text of a tree.
 pub fn write(data: &TreeData, options: &WriteOptions<'_>) -> String {
@@ -231,7 +238,7 @@ impl Writer<'_> {
             }
             Version::V7 => self.line(2, "VERS", "7.0"),
         }
-        self.line(1, "SOUR", "DZHINS");
+        self.line(1, "SOUR", PROGRAM_ID);
         self.line(2, "VERS", env!("CARGO_PKG_VERSION"));
         self.line(2, "NAME", self.label("Джинс", "Dzhins"));
         self.line(1, "DATE", &format!("{day} {month} {year}"));
@@ -294,6 +301,13 @@ impl Writer<'_> {
         self.line(1, "SEX", sex);
         for event in &person.events {
             self.event(event);
+        }
+        for clan in &person.clans {
+            self.line(1, "FACT", clan);
+            self.line(2, "TYPE", CLAN_TYPE);
+        }
+        if person.clans_omitted {
+            self.line(1, "_CLANS", CLANS_OMITTED);
         }
         // Deceased by hand, with nothing that says so: "died, details unknown".
         if person.living == LivingStatus::Deceased
@@ -587,6 +601,18 @@ impl Writer<'_> {
             if father != mother || special(father) {
                 self.line(2, "_FREL", relation_word(father));
                 self.line(2, "_MREL", relation_word(mother));
+            }
+            let (father, mother) = if swap {
+                (child.inherit2, child.inherit1)
+            } else {
+                (child.inherit1, child.inherit2)
+            };
+            for (tag, inherit) in [("_FCLAN", father), ("_MCLAN", mother)] {
+                match inherit {
+                    ClanInherit::On => self.line(2, tag, "Y"),
+                    ClanInherit::Off => self.line(2, tag, "N"),
+                    ClanInherit::Auto => {}
+                }
             }
         }
         for event in &family.events {
