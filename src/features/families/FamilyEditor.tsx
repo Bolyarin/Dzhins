@@ -310,7 +310,13 @@ export function FamilyEditor({ familyId, onDone }: FamilyEditorProps) {
               update({
                 children: [
                   ...form.children,
-                  { personId, relation1: "biological", relation2: "biological" },
+                  {
+                    personId,
+                    relation1: "biological",
+                    relation2: "biological",
+                    inherit1: "auto",
+                    inherit2: "auto",
+                  },
                 ],
               });
             }}

@@ -14,6 +14,10 @@ export type FamilyKind = (typeof FAMILY_KINDS)[number];
 export const CHILD_RELATIONS = ["biological", "adopted", "step", "foster", "unknown"] as const;
 export type ChildRelation = (typeof CHILD_RELATIONS)[number];
 
+/** Whether a child takes the clans of a father; "auto" goes by the relation (spec 5.13). */
+export const CLAN_INHERITS = ["auto", "on", "off"] as const;
+export type ClanInherit = (typeof CLAN_INHERITS)[number];
+
 /** What the quick-add buttons add (spec 6.4). */
 export const RELATIVE_KINDS = ["father", "mother", "partner", "child", "sibling"] as const;
 export type RelativeKind = (typeof RELATIVE_KINDS)[number];
@@ -24,6 +28,10 @@ export interface ChildData {
   relation1: ChildRelation;
   /** The relation to partner 2. */
   relation2: ChildRelation;
+  /** Whether the child takes the clans of partner 1. */
+  inherit1: ClanInherit;
+  /** Whether the child takes the clans of partner 2. */
+  inherit2: ClanInherit;
 }
 
 /** Everything the family form changes. */
