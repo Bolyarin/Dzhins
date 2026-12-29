@@ -101,6 +101,28 @@ describe("the local kinship words in the settings", () => {
     expect(wordSetsSetting.get().active).toBeNull();
   });
 
+  it("shorten a long name when copying, so that the copy fits the limit", async () => {
+    const user = userEvent.setup();
+    // 60 characters; the cut for the first copy falls in the middle of the last character of
+    // the first part (two UTF-16 units) and the cut for the second right after a space.
+    const name = `${"а".repeat(49)} б🌳${"в".repeat(7)}`;
+    addSet(name);
+    renderApp("/settings");
+
+    const button = await screen.findByRole("button", { name: `Копирай „${name}“` });
+    await user.click(button);
+    await user.click(button);
+    await user.click(button);
+    const names = wordSetsSetting.get().sets.map((set) => set.name);
+    expect(names).toEqual([
+      name,
+      `${"а".repeat(49)} б (копие)`,
+      `${"а".repeat(49)} (копие 2)`,
+      `${"а".repeat(49)} (копие 3)`,
+    ]);
+    for (const copied of names) expect(copied.length).toBeLessThanOrEqual(60);
+  });
+
   it("are used by the relationship tool in Bulgarian only", async () => {
     const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
     const [petar, georgi, ivan] = backend.addPeople(
