@@ -50,6 +50,10 @@ Checks: `npm run lint`, `npm run typecheck` and `npm test`; `cargo clippy` and `
 
 The [specification](docs/spec.md), the [plan](docs/plan.md) and more notes for developers in the [Bulgarian README](README.bg.md) are in Bulgarian.
 
+## Contact
+
+You can reach the author at [bolyarin3@gmail.com](mailto:bolyarin3@gmail.com).
+
 ## Licence
 
 [MIT](LICENSE). The licences of the libraries and the font in the app are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). After a dependency changes, regenerate it with `npm ci` and `npm run notices` (this also needs Rust).
