@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clansApi } from "../../api/clans";
 import i18n from "../../i18n";
 import { FakeBackend, eventData, familyData, personData, treeItem } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
@@ -28,6 +29,7 @@ function openTree() {
 const clanList = () => screen.findByRole("list", { name: "Джинсове" });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   peopleColumnsSetting.set(DEFAULT_COLUMNS);
   boxSetting.set(DEFAULT_BOX_SETTINGS);
 });
@@ -225,6 +227,91 @@ describe("the description of a clan", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(backend.clans.get(clan)?.note).toBe("От Жельо.");
   });
+
+  async function editNote(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await clanButton());
+    const card = await screen.findByRole("dialog", { name: "Желеви" });
+    await user.click(within(card).getByRole("button", { name: "Редактирай описанието" }));
+    return { card, field: within(card).getByRole("textbox") };
+  }
+
+  /** `update_clan` waits until it is let through or made to fail. */
+  function holdSave() {
+    const update = clansApi.update;
+    const held = { release: () => {}, fail: () => {} };
+    vi.spyOn(clansApi, "update").mockImplementationOnce(
+      (id, data) =>
+        new Promise((resolve, reject) => {
+          held.release = () => void update(id, data).then(resolve, reject);
+          held.fail = () => reject({ code: "database", message: "test failure" });
+        }),
+    );
+    return held;
+  }
+
+  it("shows the saved text before the data is reloaded", async () => {
+    const user = userEvent.setup();
+    const { backend, clan } = openProfile("");
+    const { card, field } = await editNote(user);
+    await user.type(field, "  От Жельо.  ");
+    // The reload does not come.
+    const reload = vi.spyOn(clansApi, "all").mockReturnValue(new Promise(() => {}));
+    await user.click(within(card).getByRole("button", { name: "Запази" }));
+    const text = await within(card).findByRole("region", { name: "Описание на Желеви" });
+    expect(reload).toHaveBeenCalled();
+    expect(text.textContent).toBe("От Жельо.");
+
+    await user.click(within(card).getByRole("button", { name: "Редактирай описанието" }));
+    const again = within(card).getByRole("textbox");
+    expect(again).toHaveValue("От Жельо.");
+    await user.type(again, " От Баня.");
+    await user.click(within(card).getByRole("button", { name: "Запази" }));
+    await waitFor(() => expect(backend.clans.get(clan)?.note).toBe("От Жельо. От Баня."));
+    await waitFor(() =>
+      expect(within(card).getByRole("region").textContent).toBe("От Жельо. От Баня."),
+    );
+  });
+
+  it("cannot be typed in while it is being saved", async () => {
+    const user = userEvent.setup();
+    const { backend, clan } = openProfile("");
+    const { card, field } = await editNote(user);
+    await user.type(field, "От Жельо.");
+    const held = holdSave();
+    await user.click(within(card).getByRole("button", { name: "Запази" }));
+    expect(field).toHaveAttribute("readonly");
+    await user.type(field, " Баня.");
+    expect(field).toHaveValue("От Жельо.");
+    held.release();
+    await waitFor(() => expect(backend.clans.get(clan)?.note).toBe("От Жельо."));
+  });
+
+  // The save may fail before the link takes the page away, or after it.
+  it.each(["before", "after"])(
+    "tells that it was not saved, failing %s the page changes",
+    async (when) => {
+      const user = userEvent.setup();
+      const { backend, clan } = openProfile("");
+      const { field } = await editNote(user);
+      await user.type(field, "От Жельо.");
+      const held = holdSave();
+      const link = within(await clanList()).getByRole("link", { name: "Петър Желев" });
+      if (when === "before") {
+        await user.pointer({ keys: "[MouseLeft>]", target: link });
+        held.fail();
+        await waitFor(() => expect(field).toBeInvalid());
+        expect(screen.queryByText(/не е запазено/)).toBeNull();
+        await user.pointer({ keys: "[/MouseLeft]", target: link });
+      } else {
+        await user.click(link);
+      }
+      await screen.findByRole("heading", { level: 2, name: "Петър Желев" });
+      if (when === "after") held.fail();
+      expect(await screen.findByText(/^Описанието на Желеви не е запазено\./)).toBeInTheDocument();
+      expect(screen.getAllByText(/не е запазено/)).toHaveLength(1);
+      expect(backend.clans.get(clan)?.note).toBe("");
+    },
+  );
 
   it("speaks English too", async () => {
     await i18n.changeLanguage("en");

@@ -638,6 +638,7 @@
     "noNote": "No description",
     "editNote": "Edit the description",
     "saveNote": "Save",
+    "noteNotSaved": "The description of {{name}} was not saved. {{error}}",
     "nameOf": "Name of the clan {{name}}",
     "colorOf": "Colour of {{name}}",
     "count_one": "{{count, number}} person",

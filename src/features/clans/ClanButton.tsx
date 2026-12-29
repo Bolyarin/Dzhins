@@ -9,10 +9,11 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { IconPencil } from "@tabler/icons-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { clansApi, MAX_CLAN_NOTE_CHARS } from "../../api/clans";
+import { type Clan, clansApi, MAX_CLAN_NOTE_CHARS } from "../../api/clans";
 import { useNameFormat } from "../people/names";
 import { labelColor } from "../relations/labelTexts";
 import { useOpenTree } from "../trees/treeContext";
@@ -21,6 +22,10 @@ import { ClanHint } from "./ClanHint";
 import classes from "./Clans.module.css";
 import { clanError, clanOrigin } from "./clanTexts";
 import type { PersonClan } from "./useClans";
+
+function notifyNotSaved(message: string) {
+  notifications.show({ color: "red", message, autoClose: 8000 });
+}
 
 /**
  * A clan of a person (spec 5.13): pointing at it shows the description, a click opens a small
@@ -47,26 +52,48 @@ export function ClanButton({
   const [edited, setEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The description just saved, shown until the data reloads. */
+  const [saved, setSaved] = useState<{ clan: Clan; note: string } | null>(null);
+  const note = saved?.clan === clan ? saved.note : clan.note;
   // One click outside may come as two events; it is still one save.
   const saving = useRef(false);
+  // Leaving the page may take the panel and the reason with it; then a notification tells.
+  const gone = useRef(false);
+  const failure = useRef<string | null>(null);
+
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (failure.current !== null) notifyNotSaved(failure.current);
+    };
+  }, []);
 
   const stopEditing = () => {
     setDraft(null);
     setError(null);
+    failure.current = null;
     setEdited(true);
   };
 
   /** Whether the draft is saved (or there was nothing to save). */
   const save = async (): Promise<boolean> => {
     if (saving.current) return false;
-    if (draft !== null && draft.trim() !== clan.note) {
+    failure.current = null;
+    if (draft !== null && draft.trim() !== note) {
       saving.current = true;
       setBusy(true);
       try {
         const { name, color } = clan;
-        changed(await clansApi.update(clan.id, { name, color, note: draft }));
+        const history = await clansApi.update(clan.id, { name, color, note: draft });
+        setSaved({ clan, note: draft.trim() });
+        changed(history);
       } catch (err) {
-        setError(clanError(t, err));
+        const reason = clanError(t, err);
+        setError(reason);
+        const message = t("clans.noteNotSaved", { name: clan.name, error: reason });
+        if (gone.current) notifyNotSaved(message);
+        else failure.current = message;
         return false;
       } finally {
         saving.current = false;
@@ -106,7 +133,7 @@ export function ClanButton({
         maw={360}
         disabled={opened}
         events={{ hover: true, focus: true, touch: false }}
-        label={<ClanHint clan={clan} origin={origin} />}
+        label={<ClanHint clan={{ ...clan, note }} origin={origin} />}
       >
         <Popover.Target>
           <UnstyledButton
@@ -131,7 +158,7 @@ export function ClanButton({
           </Text>
           {draft === null ? (
             <>
-              {clan.note ? (
+              {note ? (
                 <Text
                   size="sm"
                   className={`${classes.note} ${classes.noteScroll}`}
@@ -140,7 +167,7 @@ export function ClanButton({
                   role="region"
                   aria-label={t("clans.noteOf", { name: clan.name })}
                 >
-                  {clan.note}
+                  {note}
                 </Text>
               ) : (
                 <Text size="sm" c="dimmed" fs="italic">
@@ -154,7 +181,7 @@ export function ClanButton({
                   leftSection={<IconPencil size={14} />}
                   data-autofocus
                   autoFocus={edited}
-                  onClick={() => setDraft(clan.note)}
+                  onClick={() => setDraft(note)}
                 >
                   {t("clans.editNote")}
                 </Button>
@@ -178,6 +205,7 @@ export function ClanButton({
                 minRows={4}
                 maxRows={12}
                 autoFocus
+                readOnly={busy}
                 onChange={(event) => {
                   setDraft(event.currentTarget.value);
                   setError(null);
