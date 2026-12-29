@@ -98,6 +98,8 @@ pub enum Action {
     /// A task marked done and open again.
     CompleteTask,
     ReopenTask,
+    /// Another tree added into this one (spec 8.3); the subject is its file's name.
+    AddTree,
     /// Made-up people for testing (development only); the subject is their number.
     AddSamplePeople,
 }

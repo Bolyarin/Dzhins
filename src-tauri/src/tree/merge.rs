@@ -81,7 +81,7 @@ fn pick<T>(side: MergeSide, keep: T, other: T) -> T {
 }
 
 /// Two notes (HTML) as chosen; both together one after the other.
-fn notes(choice: MergeBoth, keep: String, other: String) -> String {
+pub(super) fn notes(choice: MergeBoth, keep: String, other: String) -> String {
     match choice {
         MergeBoth::Keep => keep,
         MergeBoth::Other => other,

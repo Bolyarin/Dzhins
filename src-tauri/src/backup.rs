@@ -31,6 +31,9 @@ pub const UPGRADE_SUFFIX: &str = " преди обновяване";
 /// Added to the file name of the copy made before the first merge of a session.
 pub const MERGE_SUFFIX: &str = " преди сливане";
 
+/// Added to the file name of the copy made before another tree is added.
+pub const ADD_SUFFIX: &str = " преди добавяне";
+
 const TIME_FORMAT: &str = "%Y-%m-%d %H-%M-%S";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +153,8 @@ pub struct BackupInfo {
     pub before_upgrade: bool,
     /// Made before merging duplicates (kept until deleted by hand).
     pub before_merge: bool,
+    /// Made before adding another tree (kept until deleted by hand).
+    pub before_add: bool,
     /// In the second folder, not next to the tree.
     pub in_second_folder: bool,
 }
@@ -301,6 +306,15 @@ pub fn before_merge(
     kept_copy(tree, time, MERGE_SUFFIX, copy)
 }
 
+/// The copy made every time before another tree is added into this one (spec 8.3).
+pub fn before_add(
+    tree: &Path,
+    time: DateTime<Local>,
+    copy: impl FnOnce(&Path) -> AppResult<()>,
+) -> AppResult<PathBuf> {
+    kept_copy(tree, time, ADD_SUFFIX, copy)
+}
+
 fn kept_copy(
     tree: &Path,
     time: DateTime<Local>,
@@ -336,6 +350,7 @@ pub fn list(tree: &Path, config: &BackupConfig) -> AppResult<Vec<BackupInfo>> {
                 path: path.to_string_lossy().into_owned(),
                 before_upgrade: stem.starts_with(&name) && stem.contains(UPGRADE_SUFFIX),
                 before_merge: stem.starts_with(&name) && stem.contains(MERGE_SUFFIX),
+                before_add: stem.starts_with(&name) && stem.contains(ADD_SUFFIX),
                 modified: modified_millis(&path),
                 size: entry.metadata().map_or(0, |metadata| metadata.len()),
                 file_name,
@@ -405,7 +420,7 @@ pub fn rename(config: &BackupConfig, old_tree: &Path, new_tree: &Path) {
             let file_name = entry.file_name().to_string_lossy().into_owned();
             let renamed = if is_automatic_backup(&old_name, &file_name)
                 || file_name.starts_with(&format!("{old_name} "))
-                    && file_name.contains(UPGRADE_SUFFIX)
+                    && (file_name.contains(UPGRADE_SUFFIX) || file_name.contains(ADD_SUFFIX))
             {
                 format!("{new_name}{}", &file_name[old_name.len()..])
             } else {

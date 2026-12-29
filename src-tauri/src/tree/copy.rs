@@ -1,5 +1,5 @@
 //! Copies people from one tree into another (spec 4.4), with everything that belongs to
-//! them and with new ids.
+//! them and with new ids, or a whole tree into the open one (spec 8.3).
 //!
 //! The rows are copied as they are, so nothing is lost on the way. [`Plan`] decides which
 //! rows go along, [`copy_media_files`] copies the contents of the files (outside the
@@ -8,11 +8,13 @@
 
 use super::TreeFile;
 use super::clans::{Holders, Lines, held, holders, set_mark};
-use super::history::Edit;
-use super::people::person_missing;
+use super::history::{Action, ChangeLabel, Edit};
+use super::merge::{MergeBoth, notes};
+use super::people::{person_missing, tree_note};
 use crate::error::{AppError, AppResult, ErrorCode};
 use rusqlite::types::Value;
 use rusqlite::{Connection, params_from_iter};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// How the rows of a table are copied.
@@ -260,6 +262,8 @@ pub(super) struct Plan {
     rows: HashMap<&'static str, Vec<i64>>,
     /// The clans of the chosen people in the old tree.
     held: Holders,
+    /// Whether labels and clans become one with those of the same name in the target.
+    join_names: bool,
 }
 
 impl Plan {
@@ -455,7 +459,32 @@ impl Plan {
         .map(|(table, ids)| (table, ids.into_iter().collect()))
         .chain([("place", places)])
         .collect();
-        Ok(Self { rows, held })
+        Ok(Self {
+            rows,
+            held,
+            join_names: false,
+        })
+    }
+
+    /// Everything in the tree, also what nobody uses, to go into a tree that has records.
+    pub fn everything(conn: &Connection) -> AppResult<Self> {
+        let mut all = HashMap::new();
+        for table in TABLES {
+            let ids = rows(conn, &format!("SELECT id FROM {} ORDER BY id", table.name))?;
+            all.insert(table.name, ids.into_iter().filter_map(|[id]| id).collect());
+        }
+        let parents: Vec<[Option<i64>; 2]> = rows(conn, "SELECT id, parent_id FROM place")?;
+        let places: BTreeSet<i64> = parents.iter().filter_map(|&[id, _]| id).collect();
+        let parents = parents
+            .into_iter()
+            .filter_map(|[id, parent]| id.zip(parent))
+            .collect();
+        all.insert("place", parents_first(&places, &parents));
+        Ok(Self {
+            rows: all,
+            held: holders(conn)?,
+            join_names: true,
+        })
     }
 
     fn rows(&self, table: &str) -> &[i64] {
@@ -545,7 +574,17 @@ pub(super) fn copy_records(
     mut ids: NewIds,
 ) -> AppResult<NewIds> {
     for table in TABLES {
-        copy_table(source, edit, table, plan.rows(table.name), &mut ids)?;
+        let rows = plan.rows(table.name);
+        match table.name {
+            "label" | "clan" if plan.join_names => {
+                copy_or_join(source, edit, table, rows, &mut ids)?;
+            }
+            "person_label" | "person_clan" if plan.join_names => {
+                let rows = without_repeats(source, table, rows, &ids)?;
+                copy_table(source, edit, table, &rows, &mut ids)?;
+            }
+            _ => copy_table(source, edit, table, rows, &mut ids)?,
+        }
     }
     forget_choices_for_nobody(edit, &ids)?;
     keep_held_clans(edit, &plan.held, &ids)?;
@@ -597,6 +636,80 @@ fn copy_table(
         ids.add(table.name, old, new);
     }
     Ok(())
+}
+
+/// Copies labels or clans. One whose name is already there (ignoring case, as the app
+/// compares them) becomes that one, which keeps its colour; the notes of both clans stay.
+fn copy_or_join(
+    source: &Connection,
+    edit: &mut Edit<'_>,
+    table: &Table,
+    rows: &[i64],
+    ids: &mut NewIds,
+) -> AppResult<()> {
+    let has_note = table.plain.contains(&"note");
+    let note = |conn: &Connection, id: i64| -> AppResult<String> {
+        let sql = format!("SELECT note FROM {} WHERE id = ?1", table.name);
+        Ok(conn.query_row(&sql, [id], |row| row.get(0))?)
+    };
+    let mut by_name: HashMap<String, i64> = edit
+        .conn()
+        .prepare(&format!("SELECT name, id FROM {}", table.name))?
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?
+        .map(|row| row.map(|(name, id)| (name.to_lowercase(), id)))
+        .collect::<Result<_, _>>()?;
+    let mut read = source.prepare(&format!("SELECT name FROM {} WHERE id = ?1", table.name))?;
+    for &old in rows {
+        let name: String = read.query_row([old], |row| row.get(0))?;
+        let name = name.to_lowercase();
+        if let Some(&same) = by_name.get(&name) {
+            ids.add(table.name, old, same);
+            if has_note {
+                let both = notes(
+                    MergeBoth::Both,
+                    note(edit.conn(), same)?,
+                    note(source, old)?,
+                );
+                edit.update(table.name, same, &[("note", both.into())])?;
+            }
+            continue;
+        }
+        copy_table(source, edit, table, &[old], ids)?;
+        by_name.extend(ids.get(table.name, old).map(|new| (name, new)));
+    }
+    Ok(())
+}
+
+/// The rows of `person_label` or `person_clan` without those that would repeat a pair,
+/// because two names of the source became one.
+fn without_repeats(
+    source: &Connection,
+    table: &Table,
+    rows: &[i64],
+    ids: &NewIds,
+) -> AppResult<Vec<i64>> {
+    let columns: Vec<&str> = table.ids.iter().map(|(column, _)| *column).collect();
+    let mut read = source.prepare(&format!(
+        "SELECT {} FROM {} WHERE id = ?1",
+        columns.join(", "),
+        table.name
+    ))?;
+    let mut seen = HashSet::new();
+    let mut kept = Vec::with_capacity(rows.len());
+    for &row in rows {
+        let pair = read.query_row([row], |found| {
+            table
+                .ids
+                .iter()
+                .enumerate()
+                .map(|(index, (_, to))| Ok(ids.get(to, found.get(index)?)))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        if seen.insert(pair) {
+            kept.push(row);
+        }
+    }
+    Ok(kept)
 }
 
 /// "Inherits the clan" is said of one father; without him it goes back to automatic, so
@@ -730,7 +843,61 @@ fn copy_not_duplicates(source: &Connection, edit: &mut Edit<'_>, ids: &NewIds) -
     Ok(())
 }
 
+/// The highest ids of a tree (0 for none): records added later have higher ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastIds {
+    pub person: i64,
+    pub place: i64,
+    pub source: i64,
+}
+
+impl LastIds {
+    fn load(conn: &Connection) -> AppResult<Self> {
+        let last = |table: &str| {
+            let sql = format!("SELECT coalesce(max(id), 0) FROM {table}");
+            conn.query_row(&sql, [], |row| row.get(0))
+        };
+        Ok(Self {
+            person: last("person")?,
+            place: last("place")?,
+            source: last("source")?,
+        })
+    }
+}
+
+/// What came with an added tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedTree {
+    pub people: usize,
+    /// The last records from before the add; the pairs between old and added records
+    /// have one on each side of these.
+    pub last: LastIds,
+}
+
 impl TreeFile {
+    /// Adds everything from another tree as one step of the history, after a copy of
+    /// this one (spec 8.3). `name` is the name of the added file. The main person stays.
+    pub fn add_tree(&mut self, source: &TreeFile, name: &str) -> AppResult<AddedTree> {
+        let plan = Plan::everything(&source.conn)?;
+        let note = tree_note(&source.conn)?;
+        let added = AddedTree {
+            people: plan.rows("person").len(),
+            last: LastIds::load(&self.conn)?,
+        };
+        crate::backup::before_add(&self.path, chrono::Local::now(), |target| {
+            self.copy_to(target)
+        })?;
+        let files = copy_media_files(&source.conn, &mut self.conn, &plan)?;
+        self.edit(ChangeLabel::new(Action::AddTree, name), |edit| {
+            copy_records(&source.conn, edit, &plan, files)?;
+            let both = notes(MergeBoth::Both, tree_note(edit.conn())?, note);
+            edit.update("tree_setting", 1, &[("note", both.into())])
+        })?;
+        Ok(added)
+    }
+
     /// Copies the people into `target`, a new tree. The main person stays the same one,
     /// if copied.
     pub fn copy_people_to(&self, people: &[i64], target: &mut TreeFile) -> AppResult<()> {
@@ -748,7 +915,6 @@ impl TreeFile {
 mod tests {
     use super::*;
     use crate::tree::clans::tests::{child, clan, clans_of, couples, man, son};
-    use crate::tree::history::{Action, ChangeLabel};
     use crate::tree::people::Sex;
     use crate::tree::people::tests::new_tree;
     use tempfile::TempDir;
@@ -1317,6 +1483,280 @@ mod tests {
         assert_eq!(clans(&copied, "Иван"), ["Желеви"]);
         assert_eq!(clans(&copied, "Стоян"), ["Желеви от Иван"]);
         assert_eq!(clans(&copied, "Ана"), ["Желеви от Иван"]);
+    }
+
+    // ---- a whole tree into another (spec 8.3) --------------------------------------
+
+    /// What nobody uses, and couples of one or nobody.
+    const UNUSED: &str = "
+        INSERT INTO label (id, name, color) VALUES (203, 'Ничий', 'pink');
+        INSERT INTO clan (id, name, color) VALUES (213, 'Празен', 'lime');
+        INSERT INTO repository (id, name, address, note) VALUES (223, 'Сама', '', '');
+        INSERT INTO source (id, title, author, publication, note) VALUES (234, 'Сам', '', '', '');
+        INSERT INTO place (id, parent_id, kind, name, note)
+            VALUES (230, 244, 'village', 'Под', ''), (244, NULL, 'town', 'Над', '');
+        INSERT INTO media_file (id, sha256, size, mime) VALUES (268, x'09', 1, 'text/plain');
+        INSERT INTO media_chunk (id, file_id, seq, data) VALUES (269, 268, 0, x'0A');
+        INSERT INTO media (id, file_id, kind, file_name, title, description, note, added_at)
+            VALUES (275, 268, 'document', 'd.txt', '', '', '', 15);
+        INSERT INTO family (id, kind, partner1_id, partner2_id, note)
+            VALUES (314, 'unknown', 106, NULL, 'Сам'), (315, 'unknown', NULL, NULL, '');
+        INSERT INTO task (id, title, description, created_at) VALUES (398, 'Свободна', '', 34);
+    ";
+
+    fn count(tree: &TreeFile, table: &str) -> usize {
+        read(tree, &format!("SELECT id FROM {table}")).len()
+    }
+
+    /// The rows of the tables that undo restores: the files stay until the tree closes,
+    /// and the avatars are a cache.
+    fn records(tree: &TreeFile) -> Vec<(String, Vec<String>)> {
+        let mut all = dump(tree);
+        let own = ["media_file", "media_chunk", "media_avatar"];
+        all.retain(|(table, _)| !own.contains(&table.as_str()));
+        all
+    }
+
+    fn assert_whole(tree: &TreeFile) {
+        let broken = read(
+            tree,
+            "SELECT \"table\", rowid FROM pragma_foreign_key_check",
+        );
+        assert!(broken.is_empty(), "{broken:?}");
+    }
+
+    fn copies_before_adding(tree: &TreeFile) -> Vec<std::path::PathBuf> {
+        let name = format!("{}{}", tree.name(), crate::backup::FOLDER_SUFFIX);
+        let folder = tree.path().with_file_name(name);
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return Vec::new();
+        };
+        entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.to_string_lossy().contains(crate::backup::ADD_SUFFIX))
+            .collect()
+    }
+
+    #[test]
+    fn adds_everything_from_another_tree_as_one_step() {
+        let (_dir, source) = sample();
+        source.conn.execute_batch(UNUSED).unwrap();
+        // The same ids are taken in the open tree.
+        let (_dir2, mut tree) = sample();
+        let source_before = dump(&source);
+        let before = records(&tree);
+        let counts: Vec<usize> = TABLES
+            .iter()
+            .map(|table| count(&tree, table.name))
+            .collect();
+
+        let added = tree.add_tree(&source, "Петрови").unwrap();
+        assert_eq!(added.people, 6);
+        let last = LastIds {
+            person: 106,
+            place: 249,
+            source: 233,
+        };
+        assert_eq!(added.last, last);
+        assert_whole(&tree);
+        assert_eq!(dump(&source), source_before, "the added tree is the same");
+
+        for (table, before) in TABLES.iter().zip(counts) {
+            let expected = match table.name {
+                // Those with the same name became one.
+                "label" | "clan" => before + 1,
+                name => before + count(&source, name),
+            };
+            assert_eq!(count(&tree, table.name), expected, "{}", table.name);
+        }
+        for (table, expected) in [
+            ("media_file", 4),
+            ("media_chunk", 5),
+            ("dismissed_issue", 10),
+            ("not_duplicate", 10),
+        ] {
+            assert_eq!(count(&tree, table), expected, "{table}");
+        }
+        // The columns too: the added rows of each table are those of the source.
+        for table in TABLES.iter().filter(|table| !table.plain.is_empty()) {
+            if ["label", "clan"].contains(&table.name) {
+                continue;
+            }
+            let sorted = |tree: &TreeFile, last: &str| {
+                let sql = format!(
+                    "SELECT {} FROM {} WHERE id > {last}",
+                    table.plain.join(", "),
+                    table.name
+                );
+                let mut rows = read(tree, &sql);
+                rows.sort();
+                rows
+            };
+            let old = &before
+                .iter()
+                .find(|(name, _)| name == table.name)
+                .unwrap()
+                .1;
+            let last = old
+                .iter()
+                .map(|row| row.split('|').next().unwrap().parse::<i64>().unwrap())
+                .max()
+                .unwrap();
+            assert_eq!(
+                sorted(&tree, &last.to_string()),
+                sorted(&source, "0"),
+                "{}",
+                table.name
+            );
+        }
+        // A place is written after the one it lies in, also when its id was lower.
+        assert_eq!(
+            read(
+                &tree,
+                "SELECT up.name FROM place p JOIN place up ON up.id = p.parent_id
+                 WHERE p.name = 'Под'"
+            ),
+            ["Над"]
+        );
+        assert_eq!(tree.main_person().unwrap(), Some(102));
+        assert_eq!(
+            tree.tree_note().unwrap(),
+            "За дървото",
+            "the same note once"
+        );
+
+        // The copy has the tree from before.
+        let copies = copies_before_adding(&tree);
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let copy = TreeFile::open(&copies[0]).unwrap();
+        assert_eq!(records(&copy), before);
+        copy.close().unwrap();
+
+        // One step back and forth.
+        let after = dump(&tree);
+        let label = tree.history_state().undo.unwrap();
+        assert_eq!(label, ChangeLabel::new(Action::AddTree, "Петрови"));
+        assert!(tree.undo().unwrap());
+        assert_eq!(tree.history_state().undo, None);
+        assert_eq!(records(&tree), before);
+        assert!(tree.redo().unwrap());
+        assert_eq!(dump(&tree), after);
+        assert_whole(&tree);
+
+        // Every add makes a copy.
+        tree.add_tree(&source, "Петрови").unwrap();
+        assert_eq!(copies_before_adding(&tree).len(), 2);
+    }
+
+    #[test]
+    fn labels_and_clans_with_the_same_name_become_one() {
+        let (_dir, source) = new_tree();
+        // The app does not allow two names that differ only by case; a file may have them.
+        source
+            .conn
+            .execute_batch(
+                "INSERT INTO person (id, sex, created_at, updated_at)
+                     VALUES (1, 'male', 0, 0), (2, 'male', 0, 0);
+                 INSERT INTO person_name (person_id, kind, given)
+                     VALUES (1, 'main', 'Иван'), (2, 'main', 'Петър');
+                 INSERT INTO label (id, name, color)
+                     VALUES (1, 'ПРОВЕРЕН', 'red'), (2, 'проверен', 'lime'),
+                            (3, 'Нов', 'red'), (4, 'НОВ', 'blue');
+                 INSERT INTO person_label (person_id, label_id)
+                     VALUES (1, 1), (1, 2), (1, 3), (1, 4), (2, 2);
+                 INSERT INTO clan (id, name, color, note)
+                     VALUES (1, 'желеви', 'red', 'От Баня'), (2, 'ЖЕЛЕВИ', 'blue', ''),
+                            (3, 'Други', 'pink', 'Нови');
+                 INSERT INTO person_clan (person_id, clan_id, granted)
+                     VALUES (1, 1, 0), (1, 2, 1), (2, 3, 1);
+                 UPDATE tree_setting SET note = 'Добавено', main_person_id = 1;",
+            )
+            .unwrap();
+        let (_dir2, mut tree) = new_tree();
+        tree.conn
+            .execute_batch(
+                "INSERT INTO label (id, name, color) VALUES (7, 'Проверен', 'green');
+                 INSERT INTO clan (id, name, color, note) VALUES (8, 'Желеви', 'green', 'Наши');
+                 UPDATE tree_setting SET note = 'Старо';",
+            )
+            .unwrap();
+        tree.add_tree(&source, "x").unwrap();
+
+        assert_eq!(
+            read(&tree, "SELECT name, color FROM label ORDER BY id"),
+            ["Проверен|green", "Нов|red"]
+        );
+        assert_eq!(
+            read(
+                &tree,
+                "SELECT n.given, l.name FROM person_label p JOIN label l ON l.id = p.label_id
+                 JOIN person_name n ON n.person_id = p.person_id ORDER BY 1, l.id"
+            ),
+            ["Иван|Проверен", "Иван|Нов", "Петър|Проверен"]
+        );
+        assert_eq!(
+            read(&tree, "SELECT name, color, note FROM clan ORDER BY id"),
+            ["Желеви|green|Наши\nОт Баня", "Други|pink|Нови"]
+        );
+        // Taken off one of the two names, but held by the other.
+        assert_eq!(clans(&tree, "Иван"), ["Желеви"]);
+        assert_eq!(clans(&tree, "Петър"), ["Други"]);
+        assert_eq!(count(&tree, "person_clan"), 2);
+        assert_eq!(tree.tree_note().unwrap(), "Старо\nДобавено");
+        assert_eq!(tree.main_person().unwrap(), None);
+
+        tree.undo().unwrap();
+        assert_eq!(read(&tree, "SELECT note FROM clan"), ["Наши"]);
+        assert_eq!(tree.tree_note().unwrap(), "Старо");
+    }
+
+    #[test]
+    fn a_tree_without_people_can_be_added() {
+        let (_dir, source) = new_tree();
+        source
+            .conn
+            .execute_batch("INSERT INTO place (kind, name, note) VALUES ('town', 'Елена', '')")
+            .unwrap();
+        let (_dir2, mut tree) = new_tree();
+        let added = tree.add_tree(&source, "места").unwrap();
+        assert_eq!((added.people, added.last.place), (0, 0));
+        assert_eq!(read(&tree, "SELECT name FROM place"), ["Елена"]);
+    }
+
+    #[test]
+    fn nothing_is_added_without_a_copy() {
+        let (_dir, source) = sample();
+        let (_dir2, mut tree) = new_tree();
+        let name = format!("{}{}", tree.name(), crate::backup::FOLDER_SUFFIX);
+        std::fs::write(tree.path().with_file_name(name), "in the way").unwrap();
+        let before = dump(&tree);
+        tree.add_tree(&source, "x").unwrap_err();
+        assert_eq!(dump(&tree), before);
+        assert!(!tree.has_changes());
+    }
+
+    #[test]
+    fn adds_ten_thousand_people_to_ten_thousand_quickly() {
+        const PEOPLE: usize = 10_000;
+        let (_dir, mut source) = new_tree();
+        source.add_sample_people(PEOPLE as u32, 1).unwrap();
+        let (_dir2, mut tree) = new_tree();
+        tree.add_sample_people(PEOPLE as u32, 2).unwrap();
+        let timed = |what: &str, f: &mut dyn FnMut()| {
+            let started = std::time::Instant::now();
+            f();
+            let time = started.elapsed();
+            println!("{what}: {time:?}");
+            assert!(time.as_secs_f64() < 10.0, "{what} took {time:?}");
+        };
+        timed("add", &mut || {
+            tree.add_tree(&source, "x").unwrap();
+        });
+        assert_eq!(count(&tree, "person"), 2 * PEOPLE);
+        timed("undo", &mut || assert!(tree.undo().unwrap()));
+        assert_eq!(count(&tree, "person"), PEOPLE);
+        timed("redo", &mut || assert!(tree.redo().unwrap()));
+        assert_eq!(count(&tree, "person"), 2 * PEOPLE);
     }
 
     #[test]
