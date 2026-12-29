@@ -122,6 +122,8 @@ export function ClanButton({
       // While editing, Escape only gives up the changes.
       closeOnEscape={draft === null}
       position="bottom-start"
+      // When it fits neither below nor above the clan, it moves over it to stay in the window.
+      middlewares={{ shift: { crossAxis: true, padding: 5 }, size: { padding: 5 } }}
       shadow="md"
       width={360}
       withinPortal
@@ -145,7 +147,7 @@ export function ClanButton({
           </UnstyledButton>
         </Popover.Target>
       </Tooltip>
-      <Popover.Dropdown>
+      <Popover.Dropdown className={classes.panel}>
         <Stack gap="xs">
           <Group gap={8} wrap="nowrap">
             <ColorSwatch color={labelColor(clan.color)} size={14} aria-hidden />
