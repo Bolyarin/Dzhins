@@ -84,6 +84,27 @@ describe("family section", () => {
     expect(dialog.getByText("р. 1925")).toBeVisible();
   });
 
+  it("says that the parents of siblings are unknown", async () => {
+    const { backend, ids } = openTree(
+      personData("Стоян", "Желев", { sex: "male" }),
+      personData("Христо", "Желев", { sex: "male" }),
+    );
+    backend.addFamilies(familyData(null, null, ids));
+    renderApp(`/people/${ids[0]}`);
+
+    expect(await screen.findByText("Неизвестни")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Христо Желев" })).toBeVisible();
+    expect(screen.queryByText("Няма въведени родители.")).not.toBeInTheDocument();
+  });
+
+  it("says that no parents are entered without a family of the parents", async () => {
+    const { ids } = openTree(personData("Стоян", "Желев", { sex: "male" }));
+    renderApp(`/people/${ids[0]}`);
+
+    expect(await screen.findByText("Няма въведени родители.")).toBeVisible();
+    expect(screen.queryByText("Неизвестни")).not.toBeInTheDocument();
+  });
+
   it("adds a father with a suggested surname, in one undo step", async () => {
     const user = userEvent.setup();
     const { backend, ids } = openTree(personData("Мария", "Петрова", { sex: "female" }));

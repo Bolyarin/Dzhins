@@ -153,6 +153,11 @@ export function FamilySection({
                         </Group>
                       ),
                   )}
+                  {!parents.partner1 && !parents.partner2 && (
+                    <Text size="sm" c="dimmed">
+                      {t("relatives.unknownParents")}
+                    </Text>
+                  )}
                   <CoupleFacts family={parents} formatDate={formatDate} />
                 </Stack>
                 {editButton(parents.id)}
