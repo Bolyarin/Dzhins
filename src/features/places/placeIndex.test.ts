@@ -7,6 +7,7 @@ const place = (
   name: string,
   parentId: number | null = null,
   otherNames: string[] = [],
+  eventCount = 0,
 ): PlaceSummary => ({
   id,
   parentId,
@@ -15,7 +16,7 @@ const place = (
   otherNames,
   latitude: null,
   longitude: null,
-  eventCount: 0,
+  eventCount,
 });
 
 const index = buildPlaceIndex([
@@ -64,8 +65,22 @@ describe("place index", () => {
     expect(exactPlace(index, "")).toBeUndefined();
   });
 
+  it("adds up the events of a place and all places inside it", () => {
+    const { byId } = buildPlaceIndex([
+      place(3, "Света Неделя", 2, [], 2),
+      place(1, "България"),
+      place(2, "София", 1, [], 5),
+      place(4, "Варна", 1, [], 1),
+      place(5, "Гърция"),
+    ]);
+    const totals = [1, 2, 3, 4, 5].map((id) => byId.get(id)?.totalEvents);
+    expect(totals).toEqual([8, 7, 2, 1, 0]);
+    expect(byId.get(2)?.place.eventCount).toBe(5);
+  });
+
   it("survives a loop in the data", () => {
-    const broken = buildPlaceIndex([place(1, "A", 2), place(2, "B", 1)]);
+    const broken = buildPlaceIndex([place(1, "A", 2, [], 1), place(2, "B", 1, [], 2)]);
+    expect(broken.byId.get(1)?.totalEvents).toBe(3);
     expect(broken.byId.get(1)?.title.split(", ").length).toBeLessThanOrEqual(20);
   });
 });

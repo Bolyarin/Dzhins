@@ -36,6 +36,35 @@ async function expandPlovdiv() {
   await user.click(await screen.findByRole("button", { name: "Покажи местата в „Пловдив“" }));
 }
 
+/** България > София (5 events) > Света Неделя (2 events), and Варна (1 event) in България. */
+function openTreeWithTotals() {
+  const backend = new FakeBackend([treeItem("Желеви", { isOpen: true })]).install();
+  const [bulgaria] = backend.addPlaces(placeData("България", "country")) as [number];
+  const [sofia, varna] = backend.addPlaces(
+    placeData("София", "town", bulgaria),
+    placeData("Варна", "town", bulgaria),
+  ) as [number, number];
+  const [church] = backend.addPlaces(placeData("Света Неделя", "other", sofia)) as [number];
+  const born = (id: number, count: number) =>
+    Array.from({ length: count }, () =>
+      personData("Иван", "Петров", {
+        events: [eventData("birth", { kind: "plain", start: { year: 1890 } }, { id })],
+      }),
+    );
+  backend.addPeople(...born(sofia, 5), ...born(church, 2), ...born(varna, 1));
+}
+
+/** The names of the visible places with their counts, from top to bottom. */
+const visibleCounts = () =>
+  screen.getAllByRole("treeitem").map((item) => {
+    // The first count in the item could be of a place inside it, so look only in its own row.
+    const row = item.firstElementChild as HTMLElement;
+    return [
+      item.getAttribute("aria-label"),
+      within(row).queryByText(/събити[ея]$/)?.textContent ?? null,
+    ];
+  });
+
 describe("places view", () => {
   it("shows the places as a hierarchy that opens and closes", async () => {
     const user = userEvent.setup();
@@ -83,6 +112,85 @@ describe("places view", () => {
     await user.clear(screen.getByRole("textbox", { name: "Търсене на места" }));
     await user.type(screen.getByRole("textbox", { name: "Търсене на места" }), "Захари");
     expect(await screen.findByText("Никой не отговаря на „Захари“.")).toBeVisible();
+  });
+
+  it("counts the events inside a closed place, and only its own when it is open", async () => {
+    const user = userEvent.setup();
+    openTreeWithTotals();
+    renderApp("/places");
+
+    await screen.findByRole("tree", { name: "Места" });
+    expect(visibleCounts()).toEqual([
+      ["България", null],
+      ["Варна", "1 събитие"],
+      ["София", "7 събития"],
+    ]);
+    await user.hover(screen.getByText("7 събития"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("5 тук и 2 в местата в него");
+
+    await user.click(screen.getByRole("button", { name: "Покажи местата в „София“" }));
+    expect(visibleCounts()).toEqual([
+      ["България", null],
+      ["Варна", "1 събитие"],
+      ["София", "5 събития"],
+      ["Света Неделя", "2 събития"],
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Скрий местата в „България“" }));
+    expect(visibleCounts()).toEqual([["България", "8 събития"]]);
+  });
+
+  it("opens and closes the whole hierarchy with the two buttons", async () => {
+    const user = userEvent.setup();
+    openTreeWithTotals();
+    renderApp("/places");
+
+    const expandAll = await screen.findByRole("button", { name: "Разгъни всички" });
+    const collapseAll = screen.getByRole("button", { name: "Свий всички" });
+    const names = () => visibleCounts().map(([name]) => name);
+
+    await user.click(expandAll);
+    expect(names()).toEqual(["България", "Варна", "София", "Света Неделя"]);
+    await user.click(collapseAll);
+    expect(names()).toEqual(["България"]);
+    // Every level is closed, not only the top one.
+    await user.click(screen.getByRole("button", { name: "Покажи местата в „България“" }));
+    expect(names()).toEqual(["България", "Варна", "София"]);
+    // A place opened or closed by hand does not change what the buttons do.
+    await user.click(expandAll);
+    expect(names()).toEqual(["България", "Варна", "София", "Света Неделя"]);
+  });
+
+  it("shows only the own events of the places found", async () => {
+    const user = userEvent.setup();
+    openTreeWithTotals();
+    renderApp("/places");
+
+    await user.type(await screen.findByRole("textbox", { name: "Търсене на места" }), "София");
+    const results = await screen.findByRole("list", { name: "Намерени места" });
+    const row = within(results).getByText("София, България").closest("li") as HTMLElement;
+    expect(within(row).getByText("5 събития")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Разгъни всички" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Свий всички" })).toBeDisabled();
+  });
+
+  it("updates the totals when a place moves under another one", async () => {
+    const user = userEvent.setup();
+    openTreeWithTotals();
+    renderApp("/places");
+
+    await screen.findByRole("tree", { name: "Места" });
+    const dialog = await openPlace("Варна");
+    await user.clear(dialog.getByLabelText("Част от"));
+    await user.type(dialog.getByLabelText("Част от"), "София");
+    await user.click(await screen.findByRole("option", { name: /^София, България/ }));
+    await user.click(dialog.getByRole("button", { name: "Запази" }));
+
+    expect(await screen.findByText("8 събития")).toBeVisible();
+    expect(visibleCounts()).toEqual([
+      ["България", null],
+      ["София", "8 събития"],
+    ]);
   });
 
   it("adds a place inside another one", async () => {

@@ -1,15 +1,18 @@
-import { MantineProvider, Popover, createTheme, mergeThemeOverrides } from "@mantine/core";
+import { MantineProvider, Popover, Tooltip, createTheme, mergeThemeOverrides } from "@mantine/core";
 import { render } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { colorSchemeManager, theme } from "../app/theme";
 import { routes } from "../app/routes";
 
-// jsdom has no layout, so every menu target looks off-screen and Mantine would hide the
-// dropdown ("detached"). Tests keep dropdowns visible instead.
+// jsdom has no layout, so every menu or tooltip target looks off-screen and Mantine would
+// hide the dropdown or the tooltip ("detached"). Tests keep them visible instead.
 const testTheme = mergeThemeOverrides(
   theme,
   createTheme({
-    components: { Popover: Popover.extend({ defaultProps: { hideDetached: false } }) },
+    components: {
+      Popover: Popover.extend({ defaultProps: { hideDetached: false } }),
+      Tooltip: Tooltip.extend({ defaultProps: { hideDetached: false } }),
+    },
   }),
 );
 

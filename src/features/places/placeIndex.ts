@@ -9,6 +9,8 @@ export interface PlaceItem {
   title: string;
   /** All names of the place and its title, ready for matching a search. */
   searchKey: string;
+  /** The events at the place and at every place inside it, at any depth. */
+  totalEvents: number;
 }
 
 /** All places of the tree, for the "Places" view and the place suggestions. */
@@ -35,9 +37,26 @@ export function buildPlaceIndex(places: readonly PlaceSummary[]): PlaceIndex {
     return parts.join(", ");
   };
 
+  const totals = new Map<number, number>();
+  for (const place of places) {
+    // Each place counts once for itself and for every place around it, even if the data has a loop.
+    const counted = new Set<number>();
+    let current: PlaceSummary | undefined = place;
+    while (current && !counted.has(current.id)) {
+      counted.add(current.id);
+      totals.set(current.id, (totals.get(current.id) ?? 0) + place.eventCount);
+      current = current.parentId === null ? undefined : summaries.get(current.parentId);
+    }
+  }
+
   const items = places.map((place) => {
     const title = titleOf(place);
-    return { place, title, searchKey: searchKey([title, ...place.otherNames].join(" ")) };
+    return {
+      place,
+      title,
+      searchKey: searchKey([title, ...place.otherNames].join(" ")),
+      totalEvents: totals.get(place.id) ?? place.eventCount,
+    };
   });
   const byId = new Map(items.map((item) => [item.place.id, item]));
   const children = new Map<number | null, PlaceItem[]>();
