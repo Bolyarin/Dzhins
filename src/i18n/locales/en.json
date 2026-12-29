@@ -896,6 +896,15 @@
   },
   "charts": {
     "generations": "Generations",
+    "direction": {
+      "label": "Oldest",
+      "sides": {
+        "top": "top",
+        "bottom": "bottom",
+        "left": "left",
+        "right": "right"
+      }
+    },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fit": "Fit to screen",

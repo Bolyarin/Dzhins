@@ -33,6 +33,7 @@ import { usePersonActions } from "../family/usePersonActions";
 import { formatName, useNameFormat } from "../people/names";
 import { PersonEditor } from "../people/PersonEditor";
 import { useStoredValue } from "../settings/preferences";
+import { directionSettings, SIDES } from "./direction";
 import { GENERATION_CHOICES, generationSettings } from "./generations";
 import { useOpenTree } from "../trees/treeContext";
 import classes from "./Chart.module.css";
@@ -53,6 +54,7 @@ import {
   type Area,
   type ChartKind,
   type ChartLayout,
+  type Side,
   type TreeChartKind,
 } from "./layout";
 
@@ -99,6 +101,9 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
   // The whole tree has no number of generations (spec 6.13).
   const generationSetting = generationSettings[kind === "whole" ? "ancestors" : kind];
   const generations = useStoredValue(generationSetting);
+  // The fan has no direction (spec 6.1).
+  const directionSetting = directionSettings[kind === "fan" ? "ancestors" : kind];
+  const direction = useStoredValue(directionSetting);
   const [creating, setCreating] = useState(false);
   const show = useShowPerson(`/${kind}`, focus);
 
@@ -121,6 +126,18 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
       allowDeselect={false}
     />
   );
+  const directionPicker = (
+    <div data-direction>
+      <Select
+        w={130}
+        label={t("charts.direction.label")}
+        data={SIDES.map((side) => ({ value: side, label: t(`charts.direction.sides.${side}`) }))}
+        value={direction}
+        onChange={(value) => value && directionSetting.set(value)}
+        allowDeselect={false}
+      />
+    </div>
+  );
 
   return (
     <Stack gap="md">
@@ -131,6 +148,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
         centre={known ? focus : "loading"}
       >
         {kind !== "whole" && generationPicker}
+        {kind !== "fan" && directionPicker}
       </ViewHeader>
       {!known ? (
         <Center h={200}>
@@ -153,6 +171,7 @@ export function ChartPage({ kind }: { kind: ChartKind }) {
           path={tree.path}
           focus={focus}
           generations={generations}
+          direction={direction}
           mainPerson={mainPerson}
           total={people?.options.length ?? 0}
           show={show}
@@ -178,6 +197,7 @@ function Chart({
   path,
   focus,
   generations,
+  direction,
   mainPerson,
   total,
   show,
@@ -188,6 +208,8 @@ function Chart({
   path: string;
   focus: number;
   generations: number;
+  /** The side of the oldest generation (the fan ignores it). */
+  direction: Side;
   mainPerson: number | null;
   /** How many people the tree has (the whole tree shows how many it holds). */
   total: number;
@@ -241,10 +263,12 @@ function Chart({
   const layout = useMemo((): ChartLayout | null => {
     const chart = data?.chart;
     if (!chart || chart.kind === "fan") return null;
-    if (chart.kind === "hourglass") return layoutHourglass(chart.ancestors, chart.descendants);
-    if (chart.kind === "whole") return layoutWhole(chart.tree);
-    return layoutChart(chart.kind, chart.root);
-  }, [data]);
+    if (chart.kind === "hourglass") {
+      return layoutHourglass(chart.ancestors, chart.descendants, direction);
+    }
+    if (chart.kind === "whole") return layoutWhole(chart.tree, direction);
+    return layoutChart(chart.kind, chart.root, direction);
+  }, [data, direction]);
   const fan = useMemo(
     () => (data?.chart.kind === "fan" ? layoutFan(data.chart.root, data.generations) : null),
     [data],
@@ -374,12 +398,14 @@ function Chart({
   }, [bounds]);
 
   // A new chart is fitted to the screen: another person (the chart is mounted again)
-  // or another number of generations. After an edit the view keeps its place. A whole
-  // tree too big to read when fitted shows the person in the normal size instead.
-  const fittedFor = useRef<number | null>(null);
+  // or another number of generations or direction. After an edit the view keeps its place.
+  // A whole tree too big to read when fitted shows the person in the normal size instead.
+  const fittedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!data || fittedFor.current === data.generations) return;
-    fittedFor.current = data.generations;
+    if (!data) return;
+    const shape = `${data.generations}:${direction}`;
+    if (fittedFor.current === shape) return;
+    fittedFor.current = shape;
     const svg = svgRef.current;
     const behavior = zoomRef.current;
     const person = layout?.boxes.find((box) => box.person.id === focus);
@@ -393,7 +419,7 @@ function Chart({
       }
     }
     fit();
-  }, [data, fit, kind, layout, bounds, focus]);
+  }, [data, direction, fit, kind, layout, bounds, focus]);
 
   // "Go to person" and "In tree" (spec 6.1), after the chart is fitted: it moves to the
   // person in the same zoom. The fan moves only if the place is outside the screen.

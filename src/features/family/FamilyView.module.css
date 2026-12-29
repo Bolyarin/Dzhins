@@ -36,6 +36,13 @@
   }
 }
 
+/* The charts have up to two more fields in the header. */
+@media (max-width: 1150px) {
+  [data-direction] ~ .goTo {
+    width: 180px;
+  }
+}
+
 .layout {
   display: flex;
   align-items: flex-start;
