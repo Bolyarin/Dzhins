@@ -807,7 +807,8 @@
     "inOther": "In Bulgarian: {{term}} / {{back}}",
     "path": "Path",
     "commonParent": "common parent: {{names}}",
-    "commonParents": "common parents: {{names}}"
+    "commonParents": "common parents: {{names}}",
+    "unknownParents": "Parents unknown"
   },
   "search": {
     "placeholder": "Search for a person by name…",

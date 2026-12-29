@@ -807,7 +807,8 @@
     "inOther": "На английски: {{term}} / {{back}}",
     "path": "Път",
     "commonParent": "общ родител: {{names}}",
-    "commonParents": "общи родители: {{names}}"
+    "commonParents": "общи родители: {{names}}",
+    "unknownParents": "Родителите са неизвестни"
   },
   "search": {
     "placeholder": "Търси човек по име…",
