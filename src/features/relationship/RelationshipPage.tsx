@@ -36,6 +36,7 @@ import { PersonPicker } from "../people/PersonPicker";
 import { usePeopleIndex } from "../people/usePeopleIndex";
 import { useOpenTree } from "../trees/treeContext";
 import { kinshipPath, kinshipTerm, reversed, stepTerms } from "./kinship";
+import { useKinshipWords } from "./kinshipWordSets";
 
 /** Marks the words of the relationship in a translated sentence. */
 const MARK = "\u2063";
@@ -238,9 +239,14 @@ function PathCard({
   const name = (person: PersonBrief) => formatName(person.name, nameFormat) || t("people.unnamed");
   const kinship = kinshipPath(path);
   const other: Language = language === "bg" ? "en" : "bg";
-  const term = kinshipTerm(kinship, language);
-  const back = kinshipTerm(reversed(kinship), language);
-  const steps = stepTerms(kinship, language);
+  // The local words are for the Bulgarian interface only.
+  const words = useKinshipWords();
+  const local = language === "bg" ? words : undefined;
+  const term = kinshipTerm(kinship, language, local);
+  const back = kinshipTerm(reversed(kinship), language, local);
+  const steps = stepTerms(kinship, language, local);
+  const standardTerm = kinshipTerm(kinship, language);
+  const standardBack = kinshipTerm(reversed(kinship), language);
   const marked = (words: string) => `${MARK}${words}${MARK}`;
 
   return (
@@ -253,6 +259,8 @@ function PathCard({
           <Sentence text={t("relationship.sentence", { a, b, term: marked(term) })} />
           <Sentence text={t("relationship.sentence", { a: b, b: a, term: marked(back) })} />
           <Text size="sm" c="dimmed">
+            {(term !== standardTerm || back !== standardBack) &&
+              `${t("relationship.inStandard", { term: standardTerm, back: standardBack })} · `}
             {t("relationship.inOther", {
               term: kinshipTerm(kinship, other),
               back: kinshipTerm(reversed(kinship), other),
