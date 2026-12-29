@@ -84,10 +84,13 @@ describe("research tasks", () => {
     await user.click(screen.getByRole("radio", { name: "Готови (1)" }));
     expect(await within(await taskList()).findByText(/^готова /)).toBeVisible();
 
-    // Changed and deleted in the form.
+    // Changed and deleted in the form. It can open before the names of the people are
+    // there, so they are held back here and the test has to wait for them.
+    const releasePeople = backend.hold("list_people");
     await user.click(within(await taskList()).getByRole("button", { name: "Акт за раждане" }));
     const edit = within(await screen.findByRole("dialog", { name: "Задача" }));
-    await user.click(edit.getByRole("button", { name: "Махни Иван Желев" }));
+    releasePeople();
+    await user.click(await edit.findByRole("button", { name: "Махни Иван Желев" }));
     expect(edit.getByText("Не е свързана с хора.")).toBeVisible();
     await user.click(edit.getByRole("button", { name: "Изтрий" }));
     expect(await screen.findByText(/^Още няма задачи/)).toBeVisible();
@@ -127,9 +130,13 @@ describe("research tasks", () => {
     await user.click(screen.getByRole("checkbox", { name: "Готово: Венчавката" }));
     expect(await screen.findByText("и 2 готови задачи")).toBeVisible();
 
+    // The page can name the person before it has the tasks to count, so they are held
+    // back here and the test has to wait for them.
+    const releaseTasks = backend.hold("list_tasks");
     await user.click(screen.getByRole("link", { name: "Всички задачи за човека" }));
     expect(await screen.findByText("Задачи за Иван Желев")).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: "Всички (4)" }));
+    releaseTasks();
+    await user.click(await screen.findByRole("radio", { name: "Всички (4)" }));
     expect(titles(await taskList())).toEqual([
       "Гробът",
       "Акт за раждане",
