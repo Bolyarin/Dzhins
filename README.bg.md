@@ -112,6 +112,10 @@ DZHINS_GEDCOM_SAMPLES=C:/път/до/папката cargo test sample_files -- -
 2. Слей промяната в `main`, после `git tag v<версия>` и `git push origin v<версия>`.
 3. GitHub Actions (`.github/workflows/release.yml`) прави инсталаторите и ги качва в чернова на Release. Провери я и я публикувай.
 
+## Контакт
+
+Можеш да пишеш на автора на [bolyarin3@gmail.com](mailto:bolyarin3@gmail.com).
+
 ## Лиценз
 
 [MIT](LICENSE). Лицензите на библиотеките и шрифта в приложението са в [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). След промяна на зависимост го обнови с `npm ci` и `npm run notices` (нужен е и Rust).
