@@ -2,6 +2,7 @@
 
 use super::TreeFile;
 use super::charts::{MAX_GENERATIONS, chart_parents};
+use super::clans::{all_clans, holders};
 use super::dates::DateValue;
 use super::events::{EventData, EventKind, PlaceRef};
 use super::families::{
@@ -59,6 +60,15 @@ pub struct ReportSource {
     pub page: String,
 }
 
+/// A clan of the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportClan {
+    pub name: String,
+    /// Whom it comes from down the father line; none when given by hand.
+    pub founder: Option<PersonBrief>,
+}
+
 /// A couple of the person in a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +87,8 @@ pub struct ProfileCouple {
 pub struct ProfileReport {
     pub person: ReportPerson,
     pub other_names: Vec<ReportName>,
+    /// By id (the UI sorts them).
+    pub clans: Vec<ReportClan>,
     pub parents: Vec<PersonBrief>,
     /// By birth.
     pub siblings: Vec<SiblingBrief>,
@@ -280,6 +292,20 @@ impl TreeFile {
             }
         }
 
+        let held = holders(conn)?.remove(&id).unwrap_or_default();
+        let mut clans = Vec::new();
+        for clan in all_clans(conn)? {
+            if let Some(held) = held.iter().find(|held| held.clan_id == clan.id) {
+                clans.push(ReportClan {
+                    name: clan.data.name,
+                    founder: held
+                        .founder
+                        .map(|founder| person_brief(conn, founder))
+                        .transpose()?,
+                });
+            }
+        }
+
         Ok(ProfileReport {
             person: ReportPerson {
                 person: family.person,
@@ -294,6 +320,7 @@ impl TreeFile {
                     date: name.date.clone(),
                 })
                 .collect(),
+            clans,
             parents,
             siblings: family.siblings,
             couples,
@@ -419,6 +446,7 @@ impl TreeFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::clans::ClanData;
     use crate::tree::dates::DateKind;
     use crate::tree::dates::tests::{date, on, year};
     use crate::tree::families::{NewRelative, RelativeKind, RelativeRef};
@@ -574,6 +602,34 @@ mod tests {
             vec!["с. 12", "с. 40"]
         );
         assert!(tree.report_profile(9999).is_err());
+    }
+
+    #[test]
+    fn a_profile_names_the_clans_and_whom_they_come_from() {
+        let (_dir, mut tree, [ivan, georgi, ..]) = family_tree();
+        assert!(tree.report_profile(ivan).unwrap().clans.is_empty());
+        for (name, person) in [("Петрови", georgi), ("Иванови", ivan)] {
+            let clan = ClanData {
+                name: name.to_string(),
+                color: "red".to_string(),
+                note: String::new(),
+            };
+            tree.create_clan(clan, Some(person)).unwrap();
+        }
+        let clans: Vec<_> = tree
+            .report_profile(ivan)
+            .unwrap()
+            .clans
+            .into_iter()
+            .map(|clan| (clan.name, clan.founder.map(|founder| founder.name.given)))
+            .collect();
+        assert_eq!(
+            clans,
+            vec![
+                ("Петрови".to_string(), Some("Георги".to_string())),
+                ("Иванови".to_string(), None),
+            ]
+        );
     }
 
     #[test]

@@ -775,6 +775,7 @@ export class FakeBackend {
         name: { ...other.name },
         date: other.date ?? null,
       })),
+      clans: [],
       parents,
       siblings: family.siblings,
       couples: family.couples.map((couple) => ({
@@ -881,6 +882,8 @@ export class FakeBackend {
       lifespanByCentury: [],
       oldest: [],
       birthsByDecade: [],
+      clans: [],
+      withoutClan: people,
     };
   }
 

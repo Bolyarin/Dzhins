@@ -137,6 +137,7 @@ describe("report documents", () => {
           ],
         },
         otherNames: [],
+        clans: [],
         parents: [georgi, mara],
         siblings: [{ person: stoyanka, half: true, position: "older" }],
         couples: [
@@ -207,6 +208,7 @@ describe("report documents", () => {
           ],
         },
         otherNames: [],
+        clans: [],
         parents: [],
         siblings: [],
         couples: [
@@ -241,6 +243,7 @@ describe("report documents", () => {
       {
         person: withLife(vela),
         otherNames: [],
+        clans: [],
         parents: [],
         siblings: [],
         couples: [],
