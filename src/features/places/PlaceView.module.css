@@ -1,0 +1,25 @@
+.scroller {
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 6px var(--mantine-spacing-sm);
+}
+
+.row:not(:last-child) {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}

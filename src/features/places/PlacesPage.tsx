@@ -25,6 +25,7 @@ import { useOpenTree } from "../trees/treeContext";
 import { PlaceEditor } from "./PlaceEditor";
 import { findPlaces, type PlaceIndex, type PlaceItem } from "./placeIndex";
 import classes from "./PlacesPage.module.css";
+import { PlaceView } from "./PlaceView";
 import { usePlaceIndex } from "./usePlaceIndex";
 
 /** The "Places" view: the hierarchy of places, with search (spec 6.5). */
@@ -38,8 +39,10 @@ export function PlacesPage() {
   const [levels, setLevels] = useState<"top" | "all" | "none">("top");
   // The places flipped by a click since then.
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
+  // The place whose events are shown.
+  const [viewed, setViewed] = useState<number | null>(null);
   const [editor, setEditor] = useState<{ placeId: number | null } | null>(null);
-  // `?place=5` opens that place (links from the media form lead here).
+  // `?place=5` opens that place (links from other views lead here).
   const [params, setParams] = useSearchParams();
   const linked = params.get("place");
 
@@ -70,7 +73,10 @@ export function PlacesPage() {
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  const open = (placeId: number) => setEditor({ placeId });
+  const closeView = () => {
+    setViewed(null);
+    if (linked !== null) setParams({});
+  };
   const total = index?.items.length ?? 0;
 
   return (
@@ -159,7 +165,7 @@ export function PlacesPage() {
             >
               {found.map((item) => (
                 <li key={item.place.id}>
-                  <PlaceRow item={item} title={item.title} onOpen={open} />
+                  <PlaceRow item={item} title={item.title} onOpen={setViewed} />
                 </li>
               ))}
             </ul>
@@ -170,22 +176,34 @@ export function PlacesPage() {
               index={index}
               isOpen={isOpen}
               onToggle={toggle}
-              onOpen={open}
+              onOpen={setViewed}
             />
           )}
         </Paper>
       )}
 
       {index && (
-        <PlaceEditor
-          opened={editor !== null || linked !== null}
-          placeId={linked !== null ? Number(linked) : (editor?.placeId ?? null)}
-          index={index}
-          onClose={() => {
-            setEditor(null);
-            if (linked !== null) setParams({});
-          }}
-        />
+        <>
+          <PlaceEditor
+            opened={editor !== null}
+            placeId={editor?.placeId ?? null}
+            index={index}
+            onClose={() => setEditor(null)}
+          />
+          {/* While the form that replaced the view is open, the focus stays in the form; after it
+              the view gives it back to the place in the list. The view is second, so that a form
+              opened by "Add place" gives the focus back first. */}
+          <PlaceView
+            placeId={linked !== null ? Number(linked) : viewed}
+            index={index}
+            onEdit={(placeId) => {
+              closeView();
+              setEditor({ placeId });
+            }}
+            onClose={closeView}
+            returnFocus={editor === null}
+          />
+        </>
       )}
     </Stack>
   );

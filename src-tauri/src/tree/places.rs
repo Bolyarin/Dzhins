@@ -143,6 +143,29 @@ pub struct PlaceUse {
     pub date: Option<DateValue>,
 }
 
+/// A person an event belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceEventPerson {
+    pub id: i64,
+    pub name: NameFields,
+}
+
+/// An event at a place or at a place inside it, shown in the view of the place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceEvent {
+    pub id: i64,
+    /// Where it happened: the place itself or a place inside it.
+    pub place_id: i64,
+    /// The person the event belongs to, or each partner of the couple.
+    pub people: Vec<PlaceEventPerson>,
+    pub kind: EventKind,
+    pub custom_kind: String,
+    pub both_rites: bool,
+    pub date: Option<DateValue>,
+}
+
 /// A place as the place form gets it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -318,6 +341,70 @@ impl TreeFile {
             },
             usage,
         })
+    }
+
+    /// The events at a place and at every place inside it, at any depth, by date
+    /// (undated last).
+    pub fn place_events(&self, id: i64) -> AppResult<Vec<PlaceEvent>> {
+        if !place_exists(&self.conn, id)? {
+            return Err(place_missing(id));
+        }
+        // UNION drops places already found, so a loop in broken data ends too.
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE inside (id) AS (
+                 SELECT ?1
+                 UNION
+                 SELECT p.id FROM place p JOIN inside i ON p.parent_id = i.id
+             )
+             SELECT e.id, e.place_id, e.person_id, f.partner1_id, f.partner2_id,
+                    e.kind, e.custom_kind, e.date, e.both_rites
+             FROM inside i JOIN event e ON e.place_id = i.id
+                  LEFT JOIN family f ON f.id = e.family_id
+             ORDER BY e.date_sort IS NULL, e.date_sort, e.time IS NULL, e.time, e.id",
+        )?;
+        let rows = stmt.query_map([id], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                [
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                ],
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, Option<String>>(7)?,
+                row.get::<_, bool>(8)?,
+            ))
+        })?;
+        // One person often has many events in a large place.
+        let mut names: HashMap<i64, NameFields> = HashMap::new();
+        let mut events = Vec::new();
+        for row in rows {
+            let (id, place_id, owners, kind, custom_kind, date, both_rites) = row?;
+            let mut people = Vec::new();
+            for person in owners.into_iter().flatten() {
+                let name = match names.get(&person) {
+                    Some(name) => name.clone(),
+                    None => {
+                        let name = main_name(&self.conn, person)?;
+                        names.insert(person, name.clone());
+                        name
+                    }
+                };
+                people.push(PlaceEventPerson { id: person, name });
+            }
+            events.push(PlaceEvent {
+                id,
+                place_id,
+                people,
+                kind: EventKind::parse(&kind)?,
+                custom_kind,
+                both_rites,
+                date: date_from_column(date)?,
+            });
+        }
+        Ok(events)
     }
 
     /// Adds a place and returns the new id.
@@ -577,6 +664,7 @@ pub(super) mod tests {
     use crate::tree::dates::DateKind;
     use crate::tree::dates::tests::{date, text, year};
     use crate::tree::events::{EventData, PlaceRef};
+    use crate::tree::families::{ChildRelation, NewRelative, RelativeKind, RelativeRef};
     use crate::tree::people::tests::{new_tree, person};
 
     pub fn place(name: &str, kind: PlaceKind, parent_id: Option<i64>) -> PlaceData {
@@ -884,6 +972,82 @@ pub(super) mod tests {
         assert_eq!(usage[0].names[0].given, "Иван");
         assert_eq!(usage[0].kind, EventKind::Birth);
         assert_eq!(usage[0].date, Some(date(DateKind::Plain, year(1890))));
+    }
+
+    #[test]
+    fn lists_the_events_of_a_place_and_of_the_places_inside_it() {
+        let (_dir, mut tree) = new_tree();
+        let mut add = |name: &str, parent| {
+            tree.create_place(place(name, PlaceKind::Other, parent))
+                .unwrap()
+        };
+        let country = add("България", None);
+        let town = add("София", Some(country));
+        let church = add("Света Неделя", Some(town));
+        let elsewhere = add("Гърция", None);
+        let at = |kind, place, in_year: Option<i32>| EventData {
+            date: in_year.map(|value| date(DateKind::Plain, year(value))),
+            ..event_at(kind, PlaceRef::Id(place))
+        };
+
+        let mut ivan = person("Иван", "Петров");
+        ivan.events = vec![
+            at(EventKind::Residence, town, None),
+            at(EventKind::Death, elsewhere, Some(1960)),
+            at(EventKind::Birth, town, Some(1890)),
+        ];
+        let ivan = tree.create_person(ivan).unwrap();
+        let maria = tree
+            .add_relative(
+                ivan,
+                NewRelative {
+                    kind: RelativeKind::Partner,
+                    person: RelativeRef::New(Box::new(person("Мария", "Петрова"))),
+                    family_id: None,
+                    relation: ChildRelation::Biological,
+                },
+            )
+            .unwrap();
+        let mut wedding = at(EventKind::CivilMarriage, church, Some(1915));
+        wedding.both_rites = true;
+        let family = tree.person_family(ivan).unwrap().couples[0].id;
+        let mut couple = tree.get_family(family).unwrap().data;
+        couple.events = vec![wedding];
+        tree.update_family(family, couple).unwrap();
+
+        let events = tree.place_events(country).unwrap();
+        let rows: Vec<_> = events
+            .iter()
+            .map(|event| {
+                let people: Vec<i64> = event.people.iter().map(|person| person.id).collect();
+                (event.kind, event.place_id, people, event.both_rites)
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (EventKind::Birth, town, vec![ivan], false),
+                (EventKind::CivilMarriage, church, vec![ivan, maria], true),
+                (EventKind::Residence, town, vec![ivan], false),
+            ],
+            "by date, the undated last, nothing from other places"
+        );
+        assert_eq!(events[1].people[1].name.given, "Мария");
+        assert_eq!(tree.place_events(town).unwrap(), events);
+        assert_eq!(tree.place_events(church).unwrap(), events[1..2]);
+        assert_eq!(
+            tree.place_events(99).unwrap_err().code,
+            ErrorCode::RecordNotFound
+        );
+
+        // A loop in broken data does not hang the view.
+        tree.conn
+            .execute(
+                "UPDATE place SET parent_id = ?1 WHERE id = ?2",
+                [church, country],
+            )
+            .unwrap();
+        assert_eq!(tree.place_events(town).unwrap(), events);
     }
 
     #[test]
