@@ -12,10 +12,18 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { IconCopy, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { currentLanguage } from "../../i18n";
 import { useStoredValue } from "../settings/preferences";
-import { guessDefinite, STANDARD_WORDS, WORD_GROUPS, type WordId } from "./kinshipWords";
+import { ENTRY_PATHS, explainPath } from "./kinshipExplanations";
+import {
+  guessDefinite,
+  STANDARD_WORDS,
+  withLocalWords,
+  WORD_GROUPS,
+  type WordId,
+} from "./kinshipWords";
 import {
   activateSet,
   addSet,
@@ -260,6 +268,8 @@ function NameForm({
 /** All the words of a set. Every change is saved as it is typed. */
 function WordsForm({ set, onClose }: { set: WordSet; onClose: () => void }) {
   const { t } = useTranslation();
+  const language = currentLanguage();
+  const words = useMemo(() => withLocalWords(set.words), [set.words]);
   return (
     <Stack gap="lg">
       <Text size="sm" c="dimmed">
@@ -278,9 +288,10 @@ function WordsForm({ set, onClose }: { set: WordSet; onClose: () => void }) {
           >
             <Table.Thead>
               <Table.Tr>
-                <Table.Th w="40%">{t("kinshipWords.relative")}</Table.Th>
+                <Table.Th w="26%">{t("kinshipWords.relative")}</Table.Th>
                 <Table.Th>{t("kinshipWords.word")}</Table.Th>
                 <Table.Th>{t("kinshipWords.definite")}</Table.Th>
+                <Table.Th w="32%">{t("glossary.explanation")}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -291,6 +302,7 @@ function WordsForm({ set, onClose }: { set: WordSet; onClose: () => void }) {
                   id={id}
                   word={set.words[id]?.word ?? ""}
                   definite={set.words[id]?.definite}
+                  explanation={explainPath(ENTRY_PATHS[id], language, words)}
                 />
               ))}
             </Table.Tbody>
@@ -309,11 +321,13 @@ const WordRow = memo(function WordRow({
   id,
   word,
   definite,
+  explanation,
 }: {
   setId: number;
   id: WordId;
   word: string;
   definite: string | undefined;
+  explanation: string;
 }) {
   const { t } = useTranslation();
   const relative = t(`kinshipWords.relatives.${id}`);
@@ -337,6 +351,11 @@ const WordRow = memo(function WordRow({
           disabled={!word}
           onType={(typed) => setDefinite(setId, id, typed)}
         />
+      </Table.Td>
+      <Table.Td style={{ overflowWrap: "anywhere" }}>
+        <Text size="sm" c="dimmed">
+          {explanation}
+        </Text>
       </Table.Td>
     </Table.Tr>
   );

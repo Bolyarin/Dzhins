@@ -811,6 +811,13 @@
     "unknownParents": "Parents unknown",
     "inStandard": "Standard: {{term}} / {{back}}"
   },
+  "glossary": {
+    "open": "Glossary",
+    "title": "Glossary of kinship words",
+    "set": "Word set: {{name}}",
+    "explanation": "Explanation",
+    "derived": "Derived words (examples)"
+  },
   "search": {
     "placeholder": "Search for a person by name…",
     "nothingFound": "Nobody matches.",

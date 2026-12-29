@@ -1,0 +1,7 @@
+/* A kinship word that shows its explanation. */
+.word {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  border-radius: var(--mantine-radius-xs);
+}
