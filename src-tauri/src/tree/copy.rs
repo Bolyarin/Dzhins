@@ -931,6 +931,8 @@ mod tests {
     use crate::tree::clans::tests::{child, clan, clans_of, couples, man, son};
     use crate::tree::people::Sex;
     use crate::tree::people::tests::new_tree;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use tempfile::TempDir;
 
     /// Иван (102) with his father Петър (101), wife Мария (103), son Стоян (104), grandson
@@ -1887,6 +1889,17 @@ mod tests {
         assert_eq!(count(&tree, "person"), 2 * PEOPLE);
     }
 
+    /// Counts the instructions SQLite runs on a connection from now on, in hundreds.
+    /// Unlike the time, this does not depend on how busy the machine is.
+    fn count_work(conn: &mut Connection, work: &Arc<AtomicU64>) {
+        let work = Arc::clone(work);
+        let handler = move || {
+            work.fetch_add(1, Ordering::Relaxed);
+            false
+        };
+        conn.progress_handler(100, Some(handler)).unwrap();
+    }
+
     #[test]
     fn copies_ten_thousand_people_quickly() {
         const PEOPLE: i64 = 10_000;
@@ -1907,12 +1920,20 @@ mod tests {
         let half: Vec<i64> = (1..=PEOPLE).filter(|id| id % 2 == 0).collect();
         for people in [everybody, half] {
             let (_dir2, mut target) = new_tree();
-            let started = std::time::Instant::now();
+            let work = Arc::new(AtomicU64::new(0));
+            count_work(&mut tree.conn, &work);
+            count_work(&mut target.conn, &work);
             tree.copy_people_to(&people, &mut target).unwrap();
-            let time = started.elapsed();
-            println!("copy of {}: {time:?}", people.len());
+            let work = work.load(Ordering::Relaxed);
+            println!("copy of {}: {work} hundred instructions", people.len());
             assert_eq!(target.clans().unwrap().people.len(), people.len());
-            assert!(time.as_secs_f64() < 10.0, "took {time:?}");
+            // A few hundred instructions for each person. One query that reads a whole
+            // table for each of them would take hundreds of times as many.
+            let limit = PEOPLE as u64 * 20;
+            assert!(
+                work < limit,
+                "{work} hundred instructions, the limit is {limit}"
+            );
         }
     }
 }
