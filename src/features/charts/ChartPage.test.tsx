@@ -455,3 +455,110 @@ describe("going to a person", () => {
     expect(within(region).getByRole("button", { name: /Даря/ })).toHaveAttribute("data-central");
   });
 });
+
+describe("the direction of a chart", () => {
+  const field = () => screen.findByLabelText("Най-старите", { selector: "input" });
+  const choose = async (user: ReturnType<typeof userEvent.setup>, side: string) => {
+    await user.click(await field());
+    await user.click(await screen.findByRole("option", { name: side }));
+  };
+  const place = (region: HTMLElement, name: RegExp) => {
+    const box = within(region).getByRole("button", { name });
+    const [, x, y] = /translate\((.+),(.+)\)/.exec(box.getAttribute("transform") ?? "") ?? [];
+    return { x: Number(x), y: Number(y) };
+  };
+  const blinking = (region: HTMLElement, id: number | undefined) =>
+    region.querySelectorAll(`[data-blink="${id}"]`);
+
+  it.each([
+    ["ancestors", "Предци", "вдясно"],
+    ["descendants", "Потомци", "горе"],
+    ["hourglass", "Пясъчен часовник", "горе"],
+    ["whole", "Цялото дърво", "горе"],
+  ])("can be chosen in the chart %s and is remembered", async (path, name, side) => {
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    const page = renderApp(`/${path}/${ids.georgi}`);
+    const region = await chart(name);
+    await within(region).findByRole("button", { name: /Георги/ });
+    expect(await field()).toHaveValue(side);
+    // Стоян is Георги's father and Иван his son.
+    const [parent, child] = path === "descendants" ? [/Георги/, /Иван/] : [/Стоян/, /Георги/];
+    const calls = () =>
+      ["ancestors", "descendants", "whole_tree"].map((command) => backend.callsTo(command).length);
+    const before = calls();
+    await user.click(within(region).getByRole("button", { name: child }));
+
+    await choose(user, "вляво");
+    await waitFor(() => expect(place(region, parent).x + 220).toBeLessThan(place(region, child).x));
+    await choose(user, "долу");
+    await waitFor(() =>
+      expect(place(region, parent).y).toBeGreaterThan(place(region, child).y + 72),
+    );
+    // The same chart, laid out again: nothing is loaded and the selected person stays.
+    expect(calls()).toEqual(before);
+    expect(within(region).getByRole("button", { name: child })).toHaveAttribute("data-selected");
+    expect(localStorage.getItem(`dzhins.chart.${path}.direction`)).toBe('"bottom"');
+
+    page.unmount();
+    renderApp(`/${path}/${ids.georgi}`);
+    const again = await chart(name);
+    expect(await field()).toHaveValue("долу");
+    expect(place(again, parent).y).toBeGreaterThan(place(again, child).y + 72);
+  });
+
+  it("is kept for each chart; the fan has none", async () => {
+    const user = userEvent.setup();
+    const { ids } = openTree();
+    renderApp(`/hourglass/${ids.ivan}`);
+    await choose(user, "вляво");
+    await user.click(screen.getByRole("link", { name: "Потомци" }));
+    await chart("Потомци");
+    expect(await field()).toHaveValue("горе");
+    await user.click(screen.getByRole("link", { name: "Ветрило" }));
+    await chart("Ветрило");
+    expect(screen.queryByLabelText("Най-старите", { selector: "input" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Пясъчен часовник" }));
+    await chart("Пясъчен часовник");
+    expect(await field()).toHaveValue("вляво");
+  });
+
+  it("is the default one when the stored value is damaged", async () => {
+    localStorage.setItem("dzhins.chart.ancestors.direction", '"up"');
+    const { ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+    expect(await field()).toHaveValue("вдясно");
+  });
+
+  it.each(["горе", "долу", "вляво", "вдясно"])(
+    "goes to a person with the oldest at %s, from the chart and from the search",
+    async (side) => {
+      const user = userEvent.setup();
+      const { ids } = openTree();
+      renderApp(`/whole/${ids.petar}`);
+      const region = await chart("Цялото дърво");
+      await choose(user, side);
+      // The test window counts as 1 × 1: the middle of the person comes to 0.5, 0.5.
+      const inTheMiddle = (name: RegExp) => {
+        const transform = region.querySelector(":scope > g")?.getAttribute("transform") ?? "";
+        const [, x, y, k] = /translate\((.+),(.+)\) scale\((.+)\)/.exec(transform) ?? [];
+        const box = place(region, name);
+        expect(Number(x)).toBeCloseTo(0.5 - (box.x + 110) * Number(k));
+        expect(Number(y)).toBeCloseTo(0.5 - (box.y + 36) * Number(k));
+      };
+
+      await user.click(await screen.findByRole("textbox", { name: "Отиди на човек" }));
+      await user.type(screen.getByRole("textbox", { name: "Отиди на човек" }), "stoyan");
+      await user.click(await screen.findByRole("option", { name: /Стоян Петров/ }));
+      await waitFor(() => expect(blinking(region, ids.stoyan)).toHaveLength(1));
+      inTheMiddle(/Стоян/);
+
+      await user.keyboard("{Control>}k{/Control}");
+      await user.type(await screen.findByRole("textbox", { name: "Търси човек по име…" }), "boris");
+      await screen.findByRole("button", { name: /^В дървото: Борис Петров/ });
+      await user.keyboard("{Shift>}{Enter}{/Shift}");
+      await waitFor(() => expect(blinking(region, ids.boris)).toHaveLength(1));
+      inTheMiddle(/Борис/);
+    },
+  );
+});

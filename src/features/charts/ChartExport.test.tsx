@@ -10,6 +10,7 @@ import {
   treeItem,
 } from "../../test/fakeBackend";
 import { renderApp } from "../../test/renderApp";
+import { pngBase64 } from "./png";
 
 // The test window has no canvas to draw a PNG on.
 vi.mock("./png", () => ({ pngBase64: vi.fn(async () => btoa("PNG-from-canvas")) }));
@@ -123,6 +124,50 @@ describe("printing and exporting a chart", () => {
     expect(maria).toHaveAttribute("data-selected");
     expect(await save()).toBe(centreSelected);
   }, 30_000);
+
+  it("uses the chosen direction", async () => {
+    // Ivan at the top and his parents beside each other below him.
+    localStorage.setItem("dzhins.chart.ancestors.direction", '"bottom"');
+    const user = userEvent.setup();
+    const { backend, ids } = openTree();
+    renderApp(`/ancestors/${ids.ivan}`);
+    await screen.findByRole("region", { name: "Предци" });
+    await user.click(screen.getByRole("button", { name: "Печат и експорт" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    // 464 × 208 and the margins, the title and the footer.
+    const [width, height] = [528, 372];
+
+    await user.click(dialog.getByRole("radio", { name: "SVG" }));
+    backend.dialogResult = `${DESKTOP}\\предци.svg`;
+    await user.click(dialog.getByRole("button", { name: "Запази…" }));
+    await waitFor(() => expect(saved(backend)).toHaveLength(1));
+    const svg = new TextDecoder().decode(
+      Uint8Array.from(saved(backend)[0]?.text ?? "", (char) => char.charCodeAt(0)),
+    );
+    expect(svg).toContain(`width="${width}" height="${height}"`);
+    const places = [...svg.matchAll(/<g transform="translate\(([-\d.]+),([-\d.]+)\)"><rect/g)];
+    expect(places.map(([, x, y]) => [Number(x), Number(y)])).toEqual([
+      [-110, 0],
+      [-232, 136],
+      [12, 136],
+    ]);
+
+    await user.click(dialog.getByRole("radio", { name: "PNG" }));
+    backend.dialogResult = `${DESKTOP}\\предци.png`;
+    await user.click(dialog.getByRole("button", { name: "Запази…" }));
+    await waitFor(() => expect(saved(backend)).toHaveLength(2));
+    const [picture, pngWidth, pngHeight] = vi.mocked(pngBase64).mock.lastCall ?? [];
+    expect(picture).toContain('<g transform="translate(-232,136)">');
+    expect((pngWidth ?? 0) / (pngHeight ?? 1)).toBeCloseTo(width / height);
+
+    await user.click(dialog.getByRole("radio", { name: "PDF" }));
+    await user.click(dialog.getByRole("radio", { name: /Плакат/ }));
+    backend.dialogResult = `${DESKTOP}\\предци.pdf`;
+    await user.click(dialog.getByRole("button", { name: "Запази…" }));
+    await waitFor(() => expect(saved(backend)).toHaveLength(3), { timeout: 15_000 });
+    const box = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(saved(backend)[2]?.text ?? "");
+    expect(Number(box?.[1])).toBeGreaterThan(Number(box?.[2]));
+  }, 60_000);
 
   it("names the fan after its own chart and can leave out the title", async () => {
     const user = userEvent.setup();
