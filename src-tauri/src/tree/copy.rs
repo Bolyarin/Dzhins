@@ -1930,7 +1930,10 @@ mod tests {
             // A few hundred instructions for each person. One query that reads a whole
             // table for each of them would take hundreds of times as many.
             let limit = PEOPLE as u64 * 20;
-            assert!(work < limit, "{work} hundred instructions, the limit is {limit}");
+            assert!(
+                work < limit,
+                "{work} hundred instructions, the limit is {limit}"
+            );
         }
     }
 }
