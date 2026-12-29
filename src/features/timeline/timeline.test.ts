@@ -19,6 +19,8 @@ function brief(id: number, given: string, birth: DateValue | null = null): Perso
     birth,
     death: null,
     birthPlace: "",
+    birthTime: null,
+    birthRegistered: null,
     deceased: false,
     photo: null,
   };

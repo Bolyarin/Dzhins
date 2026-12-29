@@ -17,6 +17,8 @@ const person = (id: number, extra: Partial<PersonBrief> = {}): PersonBrief => ({
   birth: { kind: "plain", start: { year: 1890 } },
   death: null,
   birthPlace: "Копривщица",
+  birthTime: null,
+  birthRegistered: null,
   deceased: false,
   photo: null,
   ...extra,

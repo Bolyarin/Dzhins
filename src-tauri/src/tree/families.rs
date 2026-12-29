@@ -234,6 +234,9 @@ pub struct PersonBrief {
     pub death: Option<DateValue>,
     /// Where the first birth took place ("Баня, Пловдив, България"), or "".
     pub birth_place: String,
+    /// The time ("HH:MM") and the date of registration of that birth.
+    pub birth_time: Option<String>,
+    pub birth_registered: Option<DateValue>,
     /// Whether the person counts as deceased (spec 5.1).
     pub deceased: bool,
     pub photo: Option<ProfilePhoto>,
@@ -1007,6 +1010,8 @@ pub(super) fn person_brief(conn: &Connection, id: i64) -> AppResult<PersonBrief>
         sex: Sex::parse(&sex)?,
         name: main_name(conn, id)?,
         birth_place: birth.as_ref().map(|b| b.place.clone()).unwrap_or_default(),
+        birth_time: birth.as_ref().and_then(|b| b.time.clone()),
+        birth_registered: birth.as_ref().and_then(|b| b.registered.clone()),
         birth: birth.and_then(|b| b.date),
         death: death.and_then(|d| d.date),
         deceased,
@@ -1589,6 +1594,39 @@ mod tests {
         let father = son.parents[0].partner1.as_ref().unwrap();
         assert!(father.deceased);
         assert_eq!(father.birth_place, "Баня, България");
+    }
+
+    #[test]
+    fn a_brief_tells_the_time_and_the_registration_of_the_birth() {
+        let (_dir, mut tree) = new_tree();
+        let march = |day| {
+            let mut value = year(1890);
+            (value.month, value.day) = (Some(3), Some(day));
+            date(DateKind::Plain, value)
+        };
+        let mut ivan = born("Иван", Sex::Male, 1890);
+        ivan.events[0].date = Some(march(5));
+        ivan.events[0].time = Some("14:30".into());
+        ivan.events[0].registered = Some(march(9));
+        let ivan = tree.create_person(ivan).unwrap();
+        let mut son = born("Петър", Sex::Male, 1920);
+        son.events[0].date = None;
+        son.events[0].registered = Some(date(DateKind::Plain, year(1921)));
+        let son = add(&mut tree, ivan, RelativeKind::Child, son);
+
+        let one = tree.person_family(ivan).unwrap().person;
+        assert_eq!(one.birth, Some(march(5)));
+        assert_eq!(one.birth_time.as_deref(), Some("14:30"));
+        assert_eq!(one.birth_registered, Some(march(9)));
+        let other = tree.person_family(son).unwrap().person;
+        assert_eq!((other.birth, other.birth_time), (None, None));
+        let registered = Some(date(DateKind::Plain, year(1921)));
+        assert_eq!(other.birth_registered, registered);
+
+        // The same when everybody is read at once.
+        let all = super::super::people::all_briefs(&tree.conn).unwrap();
+        assert_eq!(all[&ivan], one);
+        assert_eq!(all[&son].birth_registered, registered);
     }
 
     #[test]

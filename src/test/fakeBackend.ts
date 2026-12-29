@@ -1115,7 +1115,8 @@ export class FakeBackend {
     const person = this.getPerson(personId);
     const date = (kind: EventData["kind"]) =>
       person.events.find((e) => e.kind === kind && e.date)?.date ?? null;
-    const birth = person.events.find((e) => e.kind === "birth");
+    const births = person.events.filter((e) => e.kind === "birth");
+    const birth = births.find((e) => e.date) ?? births[0];
     return {
       id: person.id,
       sex: person.sex,
@@ -1123,6 +1124,8 @@ export class FakeBackend {
       birth: date("birth"),
       death: date("death"),
       birthPlace: birth?.place && "id" in birth.place ? this.placeTitle(birth.place.id) : "",
+      birthTime: birth?.time ?? null,
+      birthRegistered: birth?.registered ?? null,
       deceased: this.toSummary(person).deceased,
       photo: person.photo ? structuredClone(person.photo) : null,
     };

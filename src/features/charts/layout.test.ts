@@ -19,6 +19,8 @@ function person(id: number, given: string, sex: PersonBrief["sex"] = "unknown"):
     birth: null,
     death: null,
     birthPlace: "",
+    birthTime: null,
+    birthRegistered: null,
     deceased: false,
     photo: null,
   };

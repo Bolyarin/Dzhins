@@ -42,6 +42,8 @@ function person(
     birth: null,
     death: null,
     birthPlace: "",
+    birthTime: null,
+    birthRegistered: null,
     deceased: false,
     photo: null,
     ...extra,

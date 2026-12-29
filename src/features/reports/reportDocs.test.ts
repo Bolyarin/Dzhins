@@ -38,6 +38,8 @@ function person(
     birth: born === null ? null : inYear(born),
     death: died === null ? null : inYear(died),
     birthPlace: "",
+    birthTime: null,
+    birthRegistered: null,
     // Living unless dead or born long ago, as in spec 5.1.
     deceased: died !== null || (born !== null && born < 1916),
     photo: null,
