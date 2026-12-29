@@ -230,6 +230,26 @@ describe("events of a place", () => {
 
     const dialog = await viewPlace("София", "София, България");
     expect(await dialog.findByRole("alert")).toBeVisible();
+    // Nothing is said about the number of events, and the place can still be edited.
+    expect(dialog.queryByText(/събити/)).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(dialog.getByRole("button", { name: "Редактирай" }));
+    const form = await findDialog("Редакция на място");
+    expect(await form.findByRole("textbox", { name: "Име" })).toHaveValue("София");
+  });
+
+  it("puts the focus in the name when the form loads after it opened", async () => {
+    const { backend } = openTree();
+    const answer = backend.hold("get_place");
+    renderApp("/places");
+
+    const form = await openPlace("Пловдив");
+    // The dialog has set the focus before there is a form in it.
+    const dialog = screen.getByRole("dialog", { name: "Редакция на място" });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    answer();
+    const name = await form.findByRole("textbox", { name: "Име" });
+    await waitFor(() => expect(name).toHaveFocus());
   });
 
   it("keeps only the visible rows of a long list in the page", async () => {

@@ -74,14 +74,7 @@ function ViewBody({
     };
   }, [placeId, revision]);
 
-  if (error !== null) {
-    return (
-      <Alert color="red" role="alert">
-        {errorMessage(t, error)}
-      </Alert>
-    );
-  }
-  if (!events) {
+  if (error === null && !events) {
     return (
       <Center h={200}>
         <Loader />
@@ -90,9 +83,13 @@ function ViewBody({
   }
 
   const place = index.byId.get(placeId)?.place;
-  const own = events.filter((event) => event.placeId === placeId).length;
-  const inside = events.length - own;
-  const count = t("places.events", { count: events.length });
+  const summary = (all: readonly PlaceEvent[]) => {
+    if (all.length === 0) return t("places.unused");
+    const own = all.filter((event) => event.placeId === placeId).length;
+    const inside = all.length - own;
+    const count = t("places.events", { count: all.length });
+    return inside > 0 ? t("places.eventsSummary", { events: count, own, inside }) : count;
+  };
   return (
     <Stack gap="md">
       <Group justify="space-between" wrap="nowrap">
@@ -102,13 +99,7 @@ function ViewBody({
               {t(`placeKinds.${place.kind}`)}
             </Text>
           )}
-          <Text size="sm">
-            {events.length === 0
-              ? t("places.unused")
-              : inside > 0
-                ? t("places.eventsSummary", { events: count, own, inside })
-                : count}
-          </Text>
+          {error === null && events && <Text size="sm">{summary(events)}</Text>}
         </div>
         <Button
           variant="default"
@@ -118,7 +109,12 @@ function ViewBody({
           {t("places.edit")}
         </Button>
       </Group>
-      {events.length > 0 && (
+      {error !== null && (
+        <Alert color="red" role="alert">
+          {errorMessage(t, error)}
+        </Alert>
+      )}
+      {error === null && events && events.length > 0 && (
         <EventList
           events={events}
           placeId={placeId}
@@ -181,13 +177,13 @@ function EventList({
               aria-setsize={events.length}
               aria-posinset={row.index + 1}
             >
-              <Text size="sm" truncate title={names}>
+              <Text size="sm" className={classes.names} title={names}>
                 {people.length === 0
                   ? t("people.unnamed")
                   : people.map(({ id, name }, position) => (
                       <Fragment key={id}>
-                        {position > 0 && t("relatives.and")}
-                        <Anchor component={Link} to={`/people/${id}`} inherit>
+                        {position > 0 && <span>{t("relatives.and")}</span>}
+                        <Anchor component={Link} to={`/people/${id}`} inherit truncate>
                           {name}
                         </Anchor>
                       </Fragment>

@@ -359,6 +359,7 @@ export class FakeBackend {
   /** Puts the records of the file `add_tree` adds into the open tree. */
   treeToAdd: () => void = () => {};
   private failures = new Map<string, AppError>();
+  private held = new Map<string, Promise<void>>();
   private nextId = 1;
   private undoStack: FakeChange[] = [];
   private redoStack: FakeChange[] = [];
@@ -379,6 +380,8 @@ export class FakeBackend {
           this.failures.delete(cmd);
           throw failure;
         }
+        const held = this.held.get(cmd);
+        if (held) return held.then(() => this.handle(cmd, args));
         return this.handle(cmd, args);
       },
       // `emit` from @tauri-apps/api/event reaches the listeners, as from the Rust side.
@@ -390,6 +393,16 @@ export class FakeBackend {
   /** Makes the next call of `cmd` fail with the given error code. */
   failNext(cmd: string, code: ErrorCode, message = "test failure"): void {
     this.failures.set(cmd, { code, message });
+  }
+
+  /** The calls of `cmd` get their answers only after the returned function is called. */
+  hold(cmd: string): () => void {
+    let release = () => {};
+    this.held.set(cmd, new Promise((resolve) => (release = resolve)));
+    return () => {
+      this.held.delete(cmd);
+      release();
+    };
   }
 
   callsTo(cmd: string): Record<string, unknown>[] {
