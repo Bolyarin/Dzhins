@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   Title,
+  Tooltip,
   UnstyledButton,
 } from "@mantine/core";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch } from "@tabler/icons-react";
@@ -33,7 +34,9 @@ export function PlacesPage() {
   const { index, error } = usePlaceIndex();
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
-  // Top-level places start open, the rest closed; a click flips one.
+  // Top-level places start open, the rest closed; the two buttons open or close all of them.
+  const [levels, setLevels] = useState<"top" | "all" | "none">("top");
+  // The places flipped by a click since then.
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
   const [editor, setEditor] = useState<{ placeId: number | null } | null>(null);
   // `?place=5` opens that place (links from the media form lead here).
@@ -54,7 +57,13 @@ export function PlacesPage() {
   }
   if (!tree) return <Navigate to="/" replace />;
 
-  const isOpen = (item: PlaceItem) => (item.place.parentId === null) !== toggled.has(item.place.id);
+  const startsOpen = (item: PlaceItem) =>
+    levels === "top" ? item.place.parentId === null : levels === "all";
+  const isOpen = (item: PlaceItem) => startsOpen(item) !== toggled.has(item.place.id);
+  const setAll = (next: "all" | "none") => {
+    setLevels(next);
+    setToggled(new Set());
+  };
   const toggle = (id: number) =>
     setToggled((current) => {
       const next = new Set(current);
@@ -85,17 +94,34 @@ export function PlacesPage() {
         </Button>
       </Group>
 
-      <TextInput
-        aria-label={t("places.search")}
-        placeholder={t("places.searchPlaceholder")}
-        leftSection={<IconSearch size={16} />}
-        value={query}
-        onChange={(event) => setQuery(event.currentTarget.value)}
-        rightSection={
-          query && <CloseButton aria-label={t("people.clearSearch")} onClick={() => setQuery("")} />
-        }
-        maw={480}
-      />
+      <Group gap="sm">
+        <TextInput
+          aria-label={t("places.search")}
+          placeholder={t("places.searchPlaceholder")}
+          leftSection={<IconSearch size={16} />}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          rightSection={
+            query && (
+              <CloseButton aria-label={t("people.clearSearch")} onClick={() => setQuery("")} />
+            )
+          }
+          flex={1}
+          miw={240}
+          maw={480}
+        />
+        {total > 0 && (
+          // The search results are a flat list, with nothing to open.
+          <Group gap="xs" wrap="nowrap">
+            <Button variant="default" disabled={found !== null} onClick={() => setAll("all")}>
+              {t("places.expandAll")}
+            </Button>
+            <Button variant="default" disabled={found !== null} onClick={() => setAll("none")}>
+              {t("places.collapseAll")}
+            </Button>
+          </Group>
+        )}
+      </Group>
 
       {error !== null && (
         <Alert color="red" role="alert">
@@ -230,6 +256,9 @@ interface PlaceRowProps {
 function PlaceRow({ item, title, depth = 0, toggle, onOpen }: PlaceRowProps) {
   const { t } = useTranslation();
   const { place } = item;
+  // A closed place also counts the events of the places hidden inside it.
+  const closed = toggle !== undefined && !toggle.open;
+  const events = closed ? item.totalEvents : place.eventCount;
   return (
     <Group gap={4} wrap="nowrap" className={classes.row} pl={depth * 24}>
       {toggle ? (
@@ -253,10 +282,18 @@ function PlaceRow({ item, title, depth = 0, toggle, onOpen }: PlaceRowProps) {
       <Text size="xs" c="dimmed">
         {t(`placeKinds.${place.kind}`)}
       </Text>
-      {place.eventCount > 0 && (
-        <Badge variant="light" size="sm">
-          {t("places.events", { count: place.eventCount })}
-        </Badge>
+      {events > 0 && (
+        <Tooltip
+          label={t("places.eventsInside", {
+            own: place.eventCount,
+            inside: events - place.eventCount,
+          })}
+          disabled={!closed}
+        >
+          <Badge variant="light" size="sm">
+            {t("places.events", { count: events })}
+          </Badge>
+        </Tooltip>
       )}
     </Group>
   );
