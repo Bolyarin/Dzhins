@@ -311,6 +311,14 @@ impl TreeFile {
                 })?;
         Ok(usize::try_from(before).unwrap_or_default())
     }
+
+    /// For everybody in [`TreeData::people`], whether they are among the chosen ones.
+    pub fn chosen_marks(&self, people: &[i64]) -> AppResult<Vec<bool>> {
+        let chosen = super::copy::chosen_people(&self.conn, people)?;
+        let mut stmt = self.conn.prepare("SELECT id FROM person ORDER BY id")?;
+        let marks = stmt.query_map([], |row| Ok(chosen.contains(&row.get(0)?)))?;
+        Ok(marks.collect::<Result<_, _>>()?)
+    }
 }
 
 /// Indices of the records in [`TreeData`] by database id.

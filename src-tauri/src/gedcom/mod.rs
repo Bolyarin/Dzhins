@@ -558,6 +558,7 @@ mod tests {
                         media: true,
                         language: "en".into(),
                         branch: None,
+                        people: None,
                     },
                 )
                 .unwrap();

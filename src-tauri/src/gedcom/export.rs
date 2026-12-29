@@ -4,13 +4,13 @@
 use super::write::{self, Version, WriteOptions};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::tree::TreeFile;
+use crate::tree::branch::Kin;
 use crate::tree::exchange::{TreeData, XCitation, XPerson, deceased_cutoff};
-use crate::tree::families::ChildRelation;
 use crate::tree::media::{mime_for_extension, safe_file_name};
 use crate::tree::people::NameFields;
 use chrono::{Datelike, Timelike};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -103,6 +103,9 @@ pub struct ExportOptions {
     /// Only a branch; the whole tree without one.
     #[serde(default)]
     pub branch: Option<Branch>,
+    /// Only these people (database ids, spec 4.4); not together with a branch.
+    #[serde(default)]
+    pub people: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -122,11 +125,20 @@ pub struct ExportReport {
 /// Writes the open tree to `target`. An existing file is replaced only when the new one
 /// is complete.
 pub fn export(tree: &TreeFile, target: &Path, options: &ExportOptions) -> AppResult<ExportReport> {
+    if options.branch.is_some() && options.people.is_some() {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "either a branch or chosen people, not both",
+        ));
+    }
     let mut data = tree.read_data()?;
     if let Some(branch) = &options.branch {
         let root = tree.person_index(branch.person)?;
         let keep = branch_people(&data, root, branch);
         keep_people(&mut data, &keep);
+    }
+    if let Some(people) = &options.people {
+        keep_people(&mut data, &tree.chosen_marks(people)?);
     }
     let bulgarian = options.language != "en";
     let living_limited = limit(&mut data, options, deceased_cutoff(), bulgarian);
@@ -303,68 +315,34 @@ fn percent_encode(path: &str) -> String {
 /// as in the relationship calculator) up to the generations asked for, and partners.
 fn branch_people(data: &TreeData, root: usize, branch: &Branch) -> Vec<bool> {
     let count = data.people.len();
-    let mut parents = vec![Vec::new(); count];
-    let mut children = vec![Vec::new(); count];
+    let mut kin = Kin::new();
     for family in &data.families {
         for child in &family.children {
             for (relation, partner) in [
                 (child.relation1, family.partner1),
                 (child.relation2, family.partner2),
             ] {
-                let counts = !matches!(relation, ChildRelation::Step | ChildRelation::Foster);
-                if let Some(parent) = partner.filter(|&parent| counts && parent < count)
-                    && child.person < count
-                {
-                    parents[child.person].push(parent);
-                    children[parent].push(child.person);
+                if let Some(parent) = partner {
+                    kin.add_child(child.person, parent, relation);
                 }
             }
         }
-    }
-    let mut keep = vec![false; count];
-    if root >= count {
-        return keep;
-    }
-    keep[root] = true;
-    let limit = branch
-        .generations
-        .map_or(usize::MAX, |generations| generations as usize);
-    let mut walk = |links: &[Vec<usize>]| {
-        let mut seen = vec![false; count];
-        seen[root] = true;
-        let mut queue = VecDeque::from([(root, 0)]);
-        while let Some((person, depth)) = queue.pop_front() {
-            if depth >= limit {
-                continue;
-            }
-            for &next in &links[person] {
-                if !seen[next] {
-                    seen[next] = true;
-                    keep[next] = true;
-                    queue.push_back((next, depth + 1));
-                }
-            }
+        if let (Some(a), Some(b)) = (family.partner1, family.partner2) {
+            kin.add_couple(a, b);
         }
-    };
+    }
+    let root = HashSet::from([root]);
+    let mut people = root.clone();
     if branch.kind != BranchKind::Descendants {
-        walk(&parents);
+        people.extend(kin.ancestors(&root, branch.generations));
     }
     if branch.kind != BranchKind::Ancestors {
-        walk(&children);
+        people.extend(kin.descendants(&root, branch.generations));
     }
     if branch.partners {
-        let core = keep.clone();
-        for family in &data.families {
-            if let (Some(a), Some(b)) = (family.partner1, family.partner2)
-                && a < count
-                && b < count
-            {
-                keep[a] |= core[b];
-                keep[b] |= core[a];
-            }
-        }
+        people = kin.with_partners(&people);
     }
-    keep
+    (0..count).map(|index| people.contains(&index)).collect()
 }
 
 /// Keeps the people marked in `keep`, the couples with two of them still in, and the
@@ -671,12 +649,14 @@ mod tests {
     use super::*;
     use crate::gedcom::{ImportOptions, import};
     use crate::tree::associations::AssociationRole;
+    use crate::tree::branch::Around;
     use crate::tree::clans::tests::{clan, clans_of, couples, man, son};
     use crate::tree::dates::{Calendar, DateKind, DatePart, DateValue};
     use crate::tree::events::EventKind;
     use crate::tree::exchange::{
         XAssociation, XChild, XEvent, XFamily, XMedia, XName, XPhoto, XPlace, XRepository, XSource,
     };
+    use crate::tree::families::ChildRelation;
     use crate::tree::families::{ClanInherit, FamilyKind};
     use crate::tree::media::{Crop, MediaKind, inspect_file};
     use crate::tree::people::{LivingStatus, OtherNameKind, Sex};
@@ -1056,6 +1036,7 @@ mod tests {
             media: true,
             language: "bg".into(),
             branch: None,
+            people: None,
         }
     }
 
@@ -1735,6 +1716,61 @@ mod tests {
                 "Стоян: Петрови от Иван",
             ]
         );
+    }
+
+    #[test]
+    fn chosen_people_are_exported_and_imported() {
+        let dir = TempDir::new().unwrap();
+        let (tree, ivan) = clan_tree(dir.path());
+        let people = tree
+            .extend_selection(&[ivan], Some(Around::Descendants))
+            .unwrap();
+        let chosen = |people: &[i64]| ExportOptions {
+            people: Some(people.to_vec()),
+            ..options(ExportFormat::Gedcom551)
+        };
+        let copy = copy_of(&tree, dir.path(), &chosen(&people));
+        // The same as the copy into a new tree.
+        let mut part = TreeFile::create(&dir.path().join("част.dzhins")).unwrap();
+        tree.copy_people_to(&people, &mut part).unwrap();
+        for copy in [&copy, &part] {
+            assert_eq!(
+                all_clans(copy),
+                [
+                    "Борис: Петрови от Иван",
+                    "Иван: Желеви; Петрови",
+                    "Стоян: Петрови от Иван",
+                ]
+            );
+        }
+        let shape = |tree: &TreeFile| {
+            let data = tree.read_data().unwrap();
+            let families: Vec<_> = data
+                .families
+                .iter()
+                .map(|family| {
+                    let children: Vec<usize> = family.children.iter().map(|c| c.person).collect();
+                    (family.partner1, family.partner2, children)
+                })
+                .collect();
+            let names: Vec<String> = data.people.iter().map(|p| p.name.given.clone()).collect();
+            (names, families)
+        };
+        assert_eq!(shape(&copy), shape(&part));
+        assert_eq!(shape(&copy).0.len(), people.len());
+
+        let code = |options: &ExportOptions| {
+            export(&tree, &dir.path().join("не.ged"), options)
+                .unwrap_err()
+                .code
+        };
+        assert_eq!(code(&chosen(&[])), ErrorCode::InvalidInput);
+        assert_eq!(code(&chosen(&[ivan, 999])), ErrorCode::RecordNotFound);
+        let both = ExportOptions {
+            branch: Some(branch(1, BranchKind::Both, None, true)),
+            ..chosen(&[ivan])
+        };
+        assert_eq!(code(&both), ErrorCode::InvalidInput);
     }
 
     #[test]

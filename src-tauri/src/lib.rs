@@ -94,6 +94,7 @@ pub fn run() {
             commands::gedcom::export_gedcom,
             commands::trees::take_launch_file,
             commands::people::list_people,
+            commands::people::extend_selection,
             commands::people::get_person,
             commands::people::create_person,
             commands::people::update_person,
