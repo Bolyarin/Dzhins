@@ -45,6 +45,7 @@ pub mod charts;
 pub mod checks;
 pub mod clans;
 pub mod connections;
+pub mod copy;
 pub mod dates;
 pub mod duplicates;
 pub mod events;
