@@ -1775,10 +1775,20 @@ mod tests {
         }
     }
 
+    /// Deletes the alike records `id` like older versions did: their marks stay.
     fn delete_alike(tree: &mut TreeFile, id: i64) {
+        tree.conn
+            .execute_batch("CREATE TEMP TABLE old_mark AS SELECT * FROM not_duplicate")
+            .unwrap();
         tree.delete_person(id).unwrap();
         tree.delete_place(id).unwrap();
         tree.delete_source(id).unwrap();
+        tree.conn
+            .execute_batch(
+                "INSERT OR IGNORE INTO not_duplicate SELECT * FROM old_mark;
+                 DROP TABLE old_mark;",
+            )
+            .unwrap();
     }
 
     #[test]

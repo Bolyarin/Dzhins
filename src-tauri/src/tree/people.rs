@@ -8,6 +8,7 @@ use super::checks::forget_dismissed;
 use super::clans::{keep_clans, remove_person_clans};
 use super::connections::{ConnectionMark, connection_marks};
 use super::dates::{self, DateValue, date_from_column, date_values};
+use super::duplicates::{DuplicateKind, forget_not_duplicates};
 use super::events::{EventData, EventKind, EventOwner, owner_events, save_events};
 use super::families::{PersonBrief, remove_person_from_families};
 use super::history::{Action, ChangeLabel, Edit, removed};
@@ -715,6 +716,7 @@ fn delete_person_rows(edit: &mut Edit<'_>, id: i64) -> AppResult<usize> {
         remove_person_clans(edit, id)?;
         forget_in_tasks(edit, TaskLink::Person, id)?;
         forget_dismissed(edit, id)?;
+        forget_not_duplicates(edit, DuplicateKind::Person, id)?;
         save_events(edit, EventOwner::Person(id), &[])?;
         save_citations(edit, CitationOwner::Person(id), &[])?;
         unlink_all(edit, MediaOwner::Person(id))?;
@@ -742,6 +744,7 @@ pub(super) fn insert_person(edit: &mut Edit<'_>, data: &PersonData, now: i64) ->
             ("updated_at", now.into()),
         ],
     )?;
+    forget_not_duplicates(edit, DuplicateKind::Person, id)?;
     let main_id = insert_name(edit, id, MAIN_KIND, &data.name, None)?;
     save_citations(edit, CitationOwner::Name(main_id), &data.name_citations)?;
     for other in &data.other_names {

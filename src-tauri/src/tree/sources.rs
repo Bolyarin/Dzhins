@@ -6,6 +6,7 @@
 //! the same step, like a new place in an event.
 
 use super::dates::{DateValue, date_from_column, date_values};
+use super::duplicates::{DuplicateKind, forget_not_duplicates};
 use super::events::EventKind;
 use super::history::{Action, ChangeLabel, Edit};
 use super::media::{MediaOwner, unlink_all};
@@ -215,9 +216,15 @@ fn resolve_source(edit: &mut Edit<'_>, source: &NamedRef) -> AppResult<i64> {
             if let Some(id) = find_by_name(edit.conn(), "source", "title", title)? {
                 return Ok(id);
             }
-            edit.insert("source", &[("title", Value::Text(title.clone()))])
+            insert_source(edit, &[("title", Value::Text(title.clone()))])
         }
     }
+}
+
+fn insert_source(edit: &mut Edit<'_>, values: &[(&'static str, Value)]) -> AppResult<i64> {
+    let id = edit.insert("source", values)?;
+    forget_not_duplicates(edit, DuplicateKind::Source, id)?;
+    Ok(id)
 }
 
 /// The repository of a source: one that exists, or the one with this name, created if
@@ -480,7 +487,7 @@ impl TreeFile {
             ChangeLabel::new(Action::AddSource, data.title.clone()),
             |edit| {
                 let values = source_values(edit, &data)?;
-                edit.insert("source", &values)
+                insert_source(edit, &values)
             },
         )
     }
@@ -516,6 +523,7 @@ impl TreeFile {
             }
             unlink_all(edit, MediaOwner::Source(id))?;
             forget_in_tasks(edit, TaskLink::Source, id)?;
+            forget_not_duplicates(edit, DuplicateKind::Source, id)?;
             edit.delete("source", id)
         })
     }
