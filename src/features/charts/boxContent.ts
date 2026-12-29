@@ -57,8 +57,8 @@ export function boxContent(
     firstLine: height / 2 - (lines.length * 15) / 2 + 2,
     avatar: settings.photo ? { x: PADDING, y: (height - AVATAR) / 2, size: AVATAR } : null,
     more:
-      moreAt === "right"
-        ? { x: BOX_WIDTH, y: height / 2 }
+      moreAt === "left" || moreAt === "right"
+        ? { x: moreAt === "left" ? 0 : BOX_WIDTH, y: height / 2 }
         : { x: BOX_WIDTH / 2, y: moreAt === "top" ? 0 : height },
     color: settings.colors[person.sex],
   };

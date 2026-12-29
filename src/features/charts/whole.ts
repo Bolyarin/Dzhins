@@ -1,28 +1,36 @@
 import type { PersonBrief, WholeTree } from "../../api/families";
-import { BOX_HEIGHT, BOX_WIDTH, type ChartLayout, type PlacedBox } from "./layout";
+import {
+  BOX_HEIGHT,
+  DEFAULT_OLDEST,
+  frameOf,
+  withBounds,
+  youngestSide,
+  type ChartLayout,
+  type PlacedBox,
+  type Side,
+} from "./layout";
 
 /** Between partners: room for the line of the couple. */
 const PARTNER_GAP = 32;
 /** Between groups of partners in a row. */
 const GROUP_GAP = 48;
 const ROW_GAP = 64;
-const ROW_HEIGHT = BOX_HEIGHT + ROW_GAP;
-/** Heights (from the middle of the gap) of the lines to the children of neighbouring couples. */
+/** Places (from the middle of the gap) of the lines to the children of neighbouring couples. */
 const BUS_STAGGER = [0, -10, 10];
 /** Rounds of ordering the rows and of moving the groups under their parents. */
 const ORDER_SWEEPS = 4;
 const PLACE_SWEEPS = 4;
 
+// A row is a generation. It is a column on the chart when the oldest generation is on the
+// left or on the right; the places below are along the row (`b`) and across the rows
+// (`d`), and the frame turns them at the end.
+
 /** People next to each other in a row: one person, or partners side by side. */
 interface Group {
   members: number[];
-  /** Left edge in chart coordinates. */
-  x: number;
+  /** Where the group starts along the row. */
+  b: number;
 }
-
-const groupWidth = (group: Group) =>
-  group.members.length * BOX_WIDTH + (group.members.length - 1) * PARTNER_GAP;
-const memberOffset = (index: number) => index * (BOX_WIDTH + PARTNER_GAP);
 
 function average(values: number[]): number | null {
   return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -102,16 +110,24 @@ function groupRow(row: number[], partnersOf: Map<number, number[]>): Group[] {
       for (const other of partnersOf.get(id) ?? []) if (seen.has(other)) walk(other);
     };
     walk(end);
-    groups.push({ members, x: 0 });
+    groups.push({ members, b: 0 });
   }
   return groups;
 }
 
 /**
  * Lays out the whole tree (spec 6.13): rows by generation, partners side by side, the
- * rows ordered and the groups moved so that children stand under their parents.
+ * rows ordered and the groups moved so that children stand under their parents. The
+ * oldest generation is on the chosen side.
  */
-export function layoutWhole(data: WholeTree): ChartLayout {
+export function layoutWhole(data: WholeTree, oldest: Side = DEFAULT_OLDEST.whole): ChartLayout {
+  const frame = frameOf(oldest, BOX_HEIGHT);
+  const boxBreadth = frame.breadth(BOX_HEIGHT);
+  const boxDepth = frame.depth(BOX_HEIGHT);
+  const groupWidth = (group: Group) =>
+    group.members.length * boxBreadth + (group.members.length - 1) * PARTNER_GAP;
+  const memberOffset = (index: number) => index * (boxBreadth + PARTNER_GAP);
+
   const byId = new Map<number, PersonBrief>(data.people.map((person) => [person.id, person]));
   const generation = generations(data);
 
@@ -181,29 +197,29 @@ export function layoutWhole(data: WholeTree): ChartLayout {
     for (let r = rows.length - 2; r >= 0; r--)
       reorder(rows[r] as Group[], childrenOf, levels[r] as number);
   }
-  // Places: packed left to right, then moved towards their parents (going down) and
+  // Places: packed one after another, then moved towards their parents (going down) and
   // their children (going up), keeping the order and the gaps.
   const centre = new Map<number, number>();
   const note = (row: Group[]) => {
     for (const group of row) {
       group.members.forEach((id, index) =>
-        centre.set(id, group.x + memberOffset(index) + BOX_WIDTH / 2),
+        centre.set(id, group.b + memberOffset(index) + boxBreadth / 2),
       );
     }
   };
   for (const row of rows) {
-    let x = 0;
+    let b = 0;
     for (const group of row) {
-      group.x = x;
-      x += groupWidth(group) + GROUP_GAP;
+      group.b = b;
+      b += groupWidth(group) + GROUP_GAP;
     }
-    const shift = (x - GROUP_GAP) / 2;
-    for (const group of row) group.x -= shift;
+    const shift = (b - GROUP_GAP) / 2;
+    for (const group of row) group.b -= shift;
     note(row);
   }
   const settle = (row: Group[], wanted: (group: Group) => number | null) => {
     if (row.length === 0) return;
-    const desired = row.map((group) => wanted(group) ?? group.x);
+    const desired = row.map((group) => wanted(group) ?? group.b);
     const widths = row.map(groupWidth);
     const left = desired.slice();
     for (let i = 1; i < row.length; i++) {
@@ -220,11 +236,11 @@ export function layoutWhole(data: WholeTree): ChartLayout {
       );
     }
     row.forEach((group, i) => {
-      group.x = ((left[i] as number) + (right[i] as number)) / 2;
+      group.b = ((left[i] as number) + (right[i] as number)) / 2;
     });
     note(row);
   };
-  // The left edge that puts the members over (or under) the people they belong with.
+  // The start of the group that puts the members over (or under) the people they belong with.
   const towards = (group: Group, neighbours: Map<number, number[]>, level: number) => {
     const wishes: number[] = [];
     group.members.forEach((id, index) => {
@@ -243,8 +259,8 @@ export function layoutWhole(data: WholeTree): ChartLayout {
       );
       const anchor =
         neighbours === childrenOf && partnerIndex >= 0
-          ? (memberOffset(index) + memberOffset(partnerIndex)) / 2 + BOX_WIDTH / 2
-          : memberOffset(index) + BOX_WIDTH / 2;
+          ? (memberOffset(index) + memberOffset(partnerIndex)) / 2 + boxBreadth / 2
+          : memberOffset(index) + boxBreadth / 2;
       wishes.push(target - anchor);
     });
     return average(wishes);
@@ -261,24 +277,23 @@ export function layoutWhole(data: WholeTree): ChartLayout {
   }
 
   const boxes: PlacedBox[] = [];
-  const at = new Map<number, { x: number; y: number }>();
+  const at = new Map<number, { b: number; d: number }>();
   rows.forEach((row, r) => {
-    const y = r * ROW_HEIGHT;
+    const d = r * (boxDepth + ROW_GAP);
     for (const group of row) {
       group.members.forEach((id, index) => {
         const person = byId.get(id);
         if (!person) return;
-        const x = group.x + memberOffset(index);
-        at.set(id, { x, y });
+        const b = group.b + memberOffset(index);
+        at.set(id, { b, d });
         boxes.push({
           key: String(id),
           person,
           partners: [],
           hasMore: false,
-          x,
-          y,
+          ...frame.box(b, d, BOX_HEIGHT),
           height: BOX_HEIGHT,
-          moreAt: "bottom",
+          moreAt: youngestSide(oldest),
           depth: (levels[r] as number) - minLevel,
         });
       });
@@ -286,42 +301,27 @@ export function layoutWhole(data: WholeTree): ChartLayout {
   });
 
   const links: ChartLayout["links"] = [];
-  const area = (points: [number, number][]) => ({
-    x0: Math.min(...points.map((p) => p[0])),
-    y0: Math.min(...points.map((p) => p[1])),
-    x1: Math.max(...points.map((p) => p[0])),
-    y1: Math.max(...points.map((p) => p[1])),
-  });
   // Where the lines to the children start: the middle of the couple's line, or the
-  // bottom of a lone parent.
+  // edge of a lone parent.
   const anchors: { family: WholeTree["families"][number]; anchor: [number, number] }[] = [];
   for (const family of data.families) {
     const partners = family.partners
       .map((id) => at.get(id))
-      .filter((p): p is { x: number; y: number } => p !== undefined)
-      .sort((a, b) => a.x - b.x);
+      .filter((p): p is { b: number; d: number } => p !== undefined)
+      .sort((p, q) => p.b - q.b);
     const [first, second] = partners;
     if (first && second) {
       // The line of the couple, between the facing sides of the two boxes.
-      const y1 = first.y + BOX_HEIGHT / 2;
-      const y2 = second.y + BOX_HEIGHT / 2;
-      const x1 = first.x + BOX_WIDTH;
-      const x2 = second.x;
-      links.push({
-        key: `couple:${family.id}`,
-        path: `M${x1},${y1}L${x2},${y2}`,
-        area: area([
-          [x1, y1],
-          [x2, y2],
-        ]),
-      });
-      anchors.push({ family, anchor: [(x1 + x2) / 2, (y1 + y2) / 2] });
+      const start: [number, number] = [first.b + boxBreadth, first.d + boxDepth / 2];
+      const end: [number, number] = [second.b, second.d + boxDepth / 2];
+      links.push({ key: `couple:${family.id}`, ...frame.line([start, end]) });
+      anchors.push({ family, anchor: [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2] });
     } else if (first) {
-      anchors.push({ family, anchor: [first.x + BOX_WIDTH / 2, first.y + BOX_HEIGHT] });
+      anchors.push({ family, anchor: [first.b + boxBreadth / 2, first.d + boxDepth] });
     }
   }
   // Couples next to each other in a row get their lines to the children at slightly
-  // different heights, so that the lines of two couples do not merge.
+  // different places in the gap, so that the lines of two couples do not merge.
   anchors.sort((a, b) => a.anchor[1] - b.anchor[1] || a.anchor[0] - b.anchor[0]);
   let previousRow = Number.NaN;
   let inRow = 0;
@@ -332,26 +332,14 @@ export function layoutWhole(data: WholeTree): ChartLayout {
     for (const child of family.children) {
       const to = at.get(child);
       if (!to) continue;
-      const cx = to.x + BOX_WIDTH / 2;
-      const bus = to.y - ROW_GAP / 2 + stagger;
+      const middle = to.b + boxBreadth / 2;
+      const bus = to.d - ROW_GAP / 2 + stagger;
       links.push({
         key: `child:${family.id}:${child}`,
-        path: `M${anchor[0]},${anchor[1]}V${bus}H${cx}V${to.y}`,
-        area: area([anchor, [anchor[0], bus], [cx, bus], [cx, to.y]]),
+        ...frame.line([anchor, [anchor[0], bus], [middle, bus], [middle, to.d]]),
       });
     }
   }
 
-  const minX = Math.min(...boxes.map((b) => b.x));
-  const minY = Math.min(...boxes.map((b) => b.y));
-  const maxX = Math.max(...boxes.map((b) => b.x + BOX_WIDTH));
-  const maxY = Math.max(...boxes.map((b) => b.y + BOX_HEIGHT));
-  return {
-    boxes,
-    links,
-    width: maxX - minX,
-    height: maxY - minY,
-    boxHeight: BOX_HEIGHT,
-    bounds: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-  };
+  return withBounds(boxes, links, BOX_HEIGHT);
 }

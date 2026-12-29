@@ -6,10 +6,11 @@ export const BOX_HEIGHT = 72;
 /** Descendant boxes have a line for the partners. */
 export const DESCENDANT_BOX_HEIGHT = 88;
 
-const ANCESTOR_GAP_X = 64;
-const ANCESTOR_GAP_Y = 16;
-const DESCENDANT_GAP_X = 24;
-const DESCENDANT_GAP_Y = 64;
+/** Between boxes of a generation: beside each other in a row, one under another in a column. */
+const ROW_GAP = 24;
+const COLUMN_GAP = 16;
+/** Between generations: room for the lines. */
+const GENERATION_GAP = 64;
 
 /** The charts of the tree (spec 6.11, 6.12). */
 export type ChartKind = "ancestors" | "descendants" | "hourglass" | "fan" | "whole";
@@ -18,8 +19,24 @@ export type GenerationChart = Exclude<ChartKind, "whole">;
 /** The charts made of boxes in a tidy tree. */
 export type TreeChartKind = "ancestors" | "descendants";
 
-/** Where the "more" mark of a box goes: towards the next generation. */
-export type MoreAt = "right" | "bottom" | "top";
+/** The charts with a direction (spec 6.1). */
+export type DirectedChart = Exclude<ChartKind, "fan">;
+
+/** A side of a chart or of a box. */
+export type Side = "top" | "bottom" | "left" | "right";
+
+/** Where the oldest generation is at first (spec 6.11–6.13). */
+export const DEFAULT_OLDEST: Record<DirectedChart, Side> = {
+  ancestors: "right",
+  descendants: "top",
+  hourglass: "top",
+  whole: "top",
+};
+
+const OPPOSITE: Record<Side, Side> = { top: "bottom", bottom: "top", left: "right", right: "left" };
+
+/** The side of the youngest generation. */
+export const youngestSide = (oldest: Side): Side => OPPOSITE[oldest];
 
 /** A rectangle in chart coordinates. */
 export interface Area {
@@ -45,7 +62,8 @@ export interface PlacedBox {
   y: number;
   /** Descendant boxes are taller: they have a line for the partners. */
   height: number;
-  moreAt: MoreAt;
+  /** Where the "more" mark goes: towards the next generation. */
+  moreAt: Side;
   depth: number;
 }
 
@@ -58,6 +76,60 @@ export interface ChartLayout {
   boxHeight: number;
   /** Bounds of everything, for "fit to screen". */
   bounds: { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * Turns a layout to its direction (spec 6.1). A layout is computed along the generations
+ * (`b`, the breadth) and across them (`d`, the depth, from the oldest to the youngest);
+ * the frame gives the size of the upright boxes that way and the places on the chart.
+ */
+export interface Frame {
+  /** The size of a box along its generation. */
+  breadth: (height: number) => number;
+  /** The size of a box across the generations. */
+  depth: (height: number) => number;
+  /** The top-left corner of a box from its smallest `b` and `d`. */
+  box: (b: number, d: number, height: number) => { x: number; y: number };
+  /** A line through points given as `b` and `d`. */
+  line: (points: [b: number, d: number][]) => { path: string; area: Area };
+}
+
+/** The frame that keeps a box of this height at `d = 0` in its place in every direction. */
+export function frameOf(oldest: Side, centreHeight: number): Frame {
+  const rows = oldest === "top" || oldest === "bottom";
+  const mirrored = oldest === "bottom" || oldest === "right";
+  const breadth = (height: number) => (rows ? BOX_WIDTH : height);
+  const depth = (height: number) => (rows ? height : BOX_WIDTH);
+  const extent = depth(centreHeight);
+  const place = (b: number, d: number, size: number) => {
+    const across = mirrored ? extent - d - size : d;
+    return rows ? { x: b, y: across } : { x: across, y: b };
+  };
+  return {
+    breadth,
+    depth,
+    box: (b, d, height) => place(b, d, depth(height)),
+    line: (points) => {
+      const corners = points.map(([b, d]) => place(b, d, 0));
+      const xs = corners.map((corner) => corner.x);
+      const ys = corners.map((corner) => corner.y);
+      const path = corners.map(({ x, y }, index) => {
+        const previous = corners[index - 1];
+        if (!previous) return `M${x},${y}`;
+        if (previous.y === y) return `H${x}`;
+        return previous.x === x ? `V${y}` : `L${x},${y}`;
+      });
+      return {
+        path: path.join(""),
+        area: {
+          x0: Math.min(...xs),
+          y0: Math.min(...ys),
+          x1: Math.max(...xs),
+          y1: Math.max(...ys),
+        },
+      };
+    },
+  };
 }
 
 interface ChartDatum {
@@ -86,82 +158,89 @@ function fromDescendants(node: DescendantNode): ChartDatum {
 }
 
 /**
- * Lays out a chart with d3-hierarchy's tidy tree (spec 6.11). Ancestors grow to the
- * right (father above mother), descendants grow downwards.
+ * Lays out one tree with d3-hierarchy's tidy tree, from the person at `d = 0` towards the
+ * older or the younger generations. The father (or the first child) has the smaller `b`.
  */
-export function layoutChart(kind: TreeChartKind, root: AncestorNode | DescendantNode): ChartLayout {
-  const data =
-    kind === "ancestors"
-      ? fromAncestors(root as AncestorNode)
-      : fromDescendants(root as DescendantNode);
-  const boxHeight = kind === "ancestors" ? BOX_HEIGHT : DESCENDANT_BOX_HEIGHT;
+function growTree(
+  data: ChartDatum,
+  towards: "older" | "younger",
+  oldest: Side,
+  height: number,
+  frame: Frame,
+): Pick<ChartLayout, "boxes" | "links"> {
+  const older = towards === "older";
+  const boxBreadth = frame.breadth(height);
+  const boxDepth = frame.depth(height);
+  const gap = oldest === "top" || oldest === "bottom" ? ROW_GAP : COLUMN_GAP;
+  const step = boxDepth + GENERATION_GAP;
   const nodes = hierarchy(data, (d) => d.next);
+  // d3 puts the breadth (of the middle of a box) in x and the depth in y.
   const layout = tree<ChartDatum>()
-    .nodeSize(
-      kind === "ancestors"
-        ? [BOX_HEIGHT + ANCESTOR_GAP_Y, BOX_WIDTH + ANCESTOR_GAP_X]
-        : [BOX_WIDTH + DESCENDANT_GAP_X, boxHeight + DESCENDANT_GAP_Y],
-    )
+    .nodeSize([boxBreadth + gap, step])
     .separation((a, b) => (a.parent === b.parent ? 1 : 1.2))(nodes);
+  const depthOf = (node: { depth: number }) => (older ? 0 - node.depth * step : node.depth * step);
 
-  // d3 puts the breadth in x and the depth in y; ancestors swap them.
-  const place = (node: { x: number; y: number }) =>
-    kind === "ancestors"
-      ? { x: node.y, y: node.x - BOX_HEIGHT / 2 }
-      : { x: node.x - BOX_WIDTH / 2, y: node.y };
-
+  // The two halves of the hourglass have different keys.
+  const sign = older ? "^" : "/";
   const keys = new Map<unknown, string>();
   const boxes: PlacedBox[] = [];
   layout.each((node) => {
     const parentKey = node.parent ? keys.get(node.parent) : "";
-    const key = `${parentKey}/${node.data.person.id}:${node.parent?.children?.indexOf(node) ?? 0}`;
+    const key = `${parentKey}${sign}${node.data.person.id}:${node.parent?.children?.indexOf(node) ?? 0}`;
     keys.set(node, key);
-    const { x, y } = place(node);
     boxes.push({
       key,
       person: node.data.person,
       partners: node.data.partners,
       hasMore: node.data.hasMore,
-      x,
-      y,
-      height: boxHeight,
-      moreAt: kind === "ancestors" ? "right" : "bottom",
+      ...frame.box(node.x - boxBreadth / 2, depthOf(node), height),
+      height,
+      moreAt: older ? oldest : youngestSide(oldest),
       depth: node.depth,
     });
   });
 
-  const links = layout.links().map((link) => {
-    const from = place(link.source);
-    const to = place(link.target);
-    let path: string;
-    if (kind === "ancestors") {
-      const x1 = from.x + BOX_WIDTH;
-      const y1 = from.y + BOX_HEIGHT / 2;
-      const x2 = to.x;
-      const y2 = to.y + BOX_HEIGHT / 2;
-      const middle = x1 + (x2 - x1) / 2;
-      path = `M${x1},${y1}H${middle}V${y2}H${x2}`;
-    } else {
-      const x1 = from.x + BOX_WIDTH / 2;
-      const y1 = from.y + boxHeight;
-      const x2 = to.x + BOX_WIDTH / 2;
-      const y2 = to.y;
-      const middle = y1 + (y2 - y1) / 2;
-      path = `M${x1},${y1}V${middle}H${x2}V${y2}`;
-    }
-    const area = {
-      x0: Math.min(from.x, to.x),
-      y0: Math.min(from.y, to.y),
-      x1: Math.max(from.x, to.x) + BOX_WIDTH,
-      y1: Math.max(from.y, to.y) + boxHeight,
+  // From the facing edges of the two boxes, turning in the middle of the gap.
+  const links = layout.links().map(({ source, target }) => {
+    const from = depthOf(source) + (older ? 0 : boxDepth);
+    const to = depthOf(target) + (older ? boxDepth : 0);
+    const middle = (from + to) / 2;
+    return {
+      key: `${keys.get(source)}>${keys.get(target)}`,
+      ...frame.line([
+        [source.x, from],
+        [source.x, middle],
+        [target.x, middle],
+        [target.x, to],
+      ]),
     };
-    return { key: `${keys.get(link.source)}>${keys.get(link.target)}`, path, area };
   });
-
-  return withBounds(boxes, links, boxHeight);
+  return { boxes, links };
 }
 
-function withBounds(
+/**
+ * The ancestors or the descendants of a person (spec 6.11), with the oldest generation
+ * on the chosen side.
+ */
+export function layoutChart(
+  kind: TreeChartKind,
+  root: AncestorNode | DescendantNode,
+  oldest: Side = DEFAULT_OLDEST[kind],
+): ChartLayout {
+  const ancestors = kind === "ancestors";
+  const height = ancestors ? BOX_HEIGHT : DESCENDANT_BOX_HEIGHT;
+  const { boxes, links } = growTree(
+    ancestors ? fromAncestors(root as AncestorNode) : fromDescendants(root as DescendantNode),
+    ancestors ? "older" : "younger",
+    oldest,
+    height,
+    frameOf(oldest, height),
+  );
+  return withBounds(boxes, links, height);
+}
+
+/** A finished layout with the bounds of its boxes. */
+export function withBounds(
   boxes: PlacedBox[],
   links: ChartLayout["links"],
   boxHeight: number,
@@ -181,66 +260,32 @@ function withBounds(
 }
 
 /**
- * The hourglass (spec 6.12): the descendant chart below the person and the ancestors
- * above, growing upwards with the father on the left.
+ * The hourglass (spec 6.12): the ancestors on the chosen side of the person and the
+ * descendants on the opposite one.
  */
-export function layoutHourglass(ancestors: AncestorNode, descendants: DescendantNode): ChartLayout {
-  const below = layoutChart("descendants", descendants);
-  const nodes = hierarchy(ancestors, (d) => d.parents);
-  const layout = tree<AncestorNode>()
-    .nodeSize([BOX_WIDTH + DESCENDANT_GAP_X, BOX_HEIGHT + DESCENDANT_GAP_Y])
-    .separation((a, b) => (a.parent === b.parent ? 1 : 1.2))(nodes);
-  // The person's box is the top box of the descendant chart; its x is d3's root (0).
-  const root = below.boxes[0];
-  const rootX = root ? root.x : -BOX_WIDTH / 2;
-  const place = (node: { x: number; depth: number }) => ({
-    x: rootX + node.x,
-    y: -node.depth * (BOX_HEIGHT + DESCENDANT_GAP_Y),
-  });
-
-  const keys = new Map<unknown, string>();
-  const boxes = [...below.boxes];
-  layout.each((node) => {
-    const parentKey = node.parent ? keys.get(node.parent) : "";
-    const key = `${parentKey}^${node.data.person.id}:${node.parent?.children?.indexOf(node) ?? 0}`;
-    keys.set(node, key);
-    if (!node.parent) return;
-    const { x, y } = place(node);
-    boxes.push({
-      key,
-      person: node.data.person,
-      partners: [],
-      hasMore: node.data.hasMore,
-      x,
-      y,
-      height: BOX_HEIGHT,
-      moreAt: "top",
-      depth: -node.depth,
-    });
-  });
-  const links = [
-    ...below.links,
-    ...layout.links().map((link) => {
-      const child = place(link.source);
-      const parent = place(link.target);
-      const x1 = child.x + BOX_WIDTH / 2;
-      const y1 = child.y;
-      const x2 = parent.x + BOX_WIDTH / 2;
-      const y2 = parent.y + BOX_HEIGHT;
-      const middle = y2 + (y1 - y2) / 2;
-      return {
-        key: `${keys.get(link.source)}<${keys.get(link.target)}`,
-        path: `M${x1},${y1}V${middle}H${x2}V${y2}`,
-        area: {
-          x0: Math.min(child.x, parent.x),
-          y0: parent.y,
-          x1: Math.max(child.x, parent.x) + BOX_WIDTH,
-          y1: child.y + BOX_HEIGHT,
-        },
-      };
-    }),
-  ];
-  return withBounds(boxes, links, DESCENDANT_BOX_HEIGHT);
+export function layoutHourglass(
+  ancestors: AncestorNode,
+  descendants: DescendantNode,
+  oldest: Side = DEFAULT_OLDEST.hourglass,
+): ChartLayout {
+  const frame = frameOf(oldest, DESCENDANT_BOX_HEIGHT);
+  const younger = growTree(
+    fromDescendants(descendants),
+    "younger",
+    oldest,
+    DESCENDANT_BOX_HEIGHT,
+    frame,
+  );
+  const older = growTree(fromAncestors(ancestors), "older", oldest, BOX_HEIGHT, frame);
+  // The person is in both halves; the box is the one with the partners.
+  const parents = older.boxes
+    .filter((box) => box.depth > 0)
+    .map((box) => ({ ...box, depth: -box.depth }));
+  return withBounds(
+    [...younger.boxes, ...parents],
+    [...younger.links, ...older.links],
+    DESCENDANT_BOX_HEIGHT,
+  );
 }
 
 /** The 3 px frame around the box of the person in the centre, in the box's coordinates. */
