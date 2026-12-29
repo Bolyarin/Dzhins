@@ -1853,9 +1853,12 @@ mod tests {
         let (_dir, source) = sample();
         let (_dir2, mut tree) = new_tree();
         let name = format!("{}{}", tree.name(), crate::backup::FOLDER_SUFFIX);
-        std::fs::write(tree.path().with_file_name(name), "in the way").unwrap();
+        let folder = tree.path().with_file_name(name);
+        std::fs::write(&folder, "in the way").unwrap();
         let before = dump(&tree);
-        tree.add_tree(&source, "x").unwrap_err();
+        let error = tree.add_tree(&source, "x").unwrap_err();
+        assert_eq!(error.code, ErrorCode::BackupFolder);
+        assert!(error.message.starts_with(&*folder.to_string_lossy()));
         assert_eq!(dump(&tree), before);
         assert!(!tree.has_changes());
     }

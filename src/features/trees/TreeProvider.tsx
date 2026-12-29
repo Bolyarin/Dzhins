@@ -1,6 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { errorMessage } from "../../api/errors";
 import { EMPTY_HISTORY, historyApi, type HistoryState } from "../../api/history";
 import { treesApi, type OpenTree } from "../../api/trees";
 import { TreeContext } from "./treeContext";
@@ -59,7 +60,8 @@ export function TreeProvider({ children }: { children: ReactNode }) {
             notifications.show({
               color: "red",
               title: t("backups.failed"),
-              message: warning.message,
+              message:
+                warning.code === "backupFolder" ? errorMessage(t, warning) : warning.message,
               autoClose: false,
             });
           }

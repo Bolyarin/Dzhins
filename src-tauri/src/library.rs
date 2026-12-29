@@ -858,7 +858,8 @@ mod tests {
         lib.close().unwrap();
         assert_eq!(lib.current().unwrap(), None);
         let warning = lib.take_backup_warning().unwrap();
-        assert!(warning.message.contains("резервни копия"), "{warning}");
+        assert_eq!(warning.code, ErrorCode::BackupFolder);
+        assert_eq!(warning.message.matches("резервни копия").count(), 1);
         assert_eq!(lib.take_backup_warning(), None, "only once");
         // The tree is closed and unlocked.
         lib.open(Path::new(&info.path)).unwrap();
